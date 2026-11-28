@@ -68,7 +68,7 @@ export default function OpenPositionsPage() {
                       <td className="px-4 py-3 text-right font-mono text-hive-text">${pos.entry_price.toLocaleString()}</td>
                       <td className="px-4 py-3 text-right font-mono text-hive-text">${pos.current_price?.toLocaleString() || '—'}</td>
                       <td className="px-4 py-3 text-right font-mono text-hive-text">{pos.sol_invested} SOL</td>
-                      <td className="px-4 py-3 text-right font-mono text-hive-text">${(pos.current_price || pos.entry_price) * pos.qty | 0}</td>
+                      <td className="px-4 py-3 text-right font-mono text-hive-text">${((pos.current_price || pos.entry_price) * pos.qty).toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
                       <td className="px-4 py-3 text-right font-mono" style={{ color: isProfitable ? '#00ff88' : '#ff3366' }}>
                         ${pnl.toFixed(2)}
                       </td>
