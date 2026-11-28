@@ -28,7 +28,7 @@ import {
   Brain,
   Network,
 } from 'lucide-react';
-import { useUIStore } from '@/store';
+import { useDataStore, useUIStore } from '@/store';
 
 const TABS = [
   { id: 'command-center' as const, label: 'Command Center', icon: LayoutDashboard, description: 'System overview & metrics' },
@@ -49,15 +49,13 @@ const TABS = [
 
 export function MainLayout({ children }: { children: React.ReactNode }) {
   const { activeTab, setActiveTab, sidebarOpen, setSidebarOpen } = useUIStore();
+  const { wsConnected, agents } = useDataStore();
   const pathname = usePathname();
   const [mounted, setMounted] = useState(false);
-  const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'disconnected'>('connecting');
+
 
   useEffect(() => {
     setMounted(true);
-    // Simulate WebSocket connection
-    const timer = setTimeout(() => setWsStatus('connected'), 1000);
-    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -156,22 +154,22 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
         <div className="p-3 border-t border-hive-border/50" style={{ display: sidebarOpen ? 'block' : 'none' }}>
           <div className="glass rounded-xl p-3 border border-hive-border/50">
             <div className="flex items-center gap-2 mb-2">
-              <span className={clsx('w-2 h-2 rounded-full', wsStatus === 'connected' ? 'bg-green animate-pulse' : 'bg-yellow')}></span>
+              <span className={clsx('w-2 h-2 rounded-full', wsConnected ? 'bg-green animate-pulse' : 'bg-yellow')}></span>
               <span className="text-xs font-mono text-hive-textMuted uppercase tracking-wider">
-                {wsStatus === 'connected' ? 'WS Connected' : wsStatus === 'connecting' ? 'Connecting...' : 'Disconnected'}
+                {wsConnected ? 'WS Connected' : !wsConnected ? 'WS Offline' : 'WS Offline'}
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="glass rounded-lg p-2">
-                <p className="text-lg font-bold font-mono text-gradient-cyan">8</p>
+                <p className="text-lg font-bold font-mono text-gradient-cyan">{agents.length}</p>
                 <p className="text-[10px] text-hive-textDim">Agents</p>
               </div>
               <div className="glass rounded-lg p-2">
-                <p className="text-lg font-bold font-mono text-gradient-green">15</p>
+                <p className="text-lg font-bold font-mono text-gradient-green">—</p>
                 <p className="text-[10px] text-hive-textDim">Links</p>
               </div>
               <div className="glass rounded-lg p-2">
-                <p className="text-lg font-bold font-mono text-gradient-purple">LIVE</p>
+                <p className="text-lg font-bold font-mono text-gradient-purple">PAPER</p>
                 <p className="text-[10px] text-hive-textDim">Mode</p>
               </div>
             </div>
@@ -233,9 +231,9 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
               {/* System indicators */}
               <div className="flex items-center gap-2">
                 <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full glass border border-hive-border/50">
-                  <span className={clsx('w-2 h-2 rounded-full', wsStatus === 'connected' ? 'bg-green animate-pulse' : 'bg-red')}></span>
-                  <span className={clsx('text-xs font-mono', wsStatus === 'connected' ? 'text-green' : 'text-red')}>
-                    {wsStatus === 'connected' ? 'LIVE' : 'OFFLINE'}
+                  <span className={clsx('w-2 h-2 rounded-full', wsConnected ? 'bg-green animate-pulse' : 'bg-red')}></span>
+                  <span className={clsx('text-xs font-mono', wsConnected ? 'text-green' : 'text-red')}>
+                    {wsConnected ? 'LIVE' : 'OFFLINE'}
                   </span>
                 </div>
                 <button className="w-10 h-10 rounded-lg glass flex items-center justify-center text-hive-textMuted hover:text-cyan hover:bg-cyan/10 transition-colors" aria-label="Notifications">
