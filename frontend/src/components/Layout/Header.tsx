@@ -3,10 +3,9 @@
 import React from 'react';
 import { useUIStore, useDataStore } from '@/store';
 import { clsx } from 'clsx';
-import type { PortfolioConfig } from '@/types';
 
 export function Header() {
-  const { portfolioConfig, wsConnected } = useDataStore();
+  const { portfolio, portfolioConfig, wsConnected } = useDataStore();
   const { commandPaletteOpen, openCommandPalette, closeCommandPalette, sidebarOpen, toggleSidebar } = useUIStore();
   const [time, setTime] = React.useState(new Date());
 
@@ -106,7 +105,7 @@ export function Header() {
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-full glass border border-hive-border/50">
           <span className="text-hive-textDim text-xs">POSITIONS</span>
           <span className="font-mono text-lg font-semibold">
-            {portfolioConfig?.max_positions ?? 3} / {portfolioConfig?.max_positions ?? 3}
+            {portfolio?.openPositions?.length ?? '—'} / {portfolioConfig?.max_positions ?? '—'}
           </span>
         </div>
       </div>
