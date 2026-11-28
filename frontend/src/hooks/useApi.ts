@@ -19,8 +19,8 @@ import type {
   WebSocketMessage,
 } from '@/types';
 
-const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'https://solana-hive-api.onrender.com').replace(/\\/$/, '');
-const WS_URL = (process.env.NEXT_PUBLIC_WS_URL || 'wss://solana-hive-api.onrender.com').replace(/\\/$/, '');
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'https://solana-hive-api.onrender.com').replace(/\\/+$/, '');
+const WS_URL = (process.env.NEXT_PUBLIC_WS_URL || 'wss://solana-hive-api.onrender.com').replace(/\\/+$/, '');
 
 async function fetchApi<T>(endpoint: string): Promise<T | null> {
   const route = endpoint.startsWith('/api/') ? endpoint.slice(4) : endpoint;
