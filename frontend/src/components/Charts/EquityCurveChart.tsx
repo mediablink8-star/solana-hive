@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useMemo } from 'react';
-import { createChart, IChartApi, ISeriesApi, UTCTimestamp, Time, LineStyle, CrosshairMode } from 'lightweight-charts';
+import { createChart, IChartApi, ISeriesApi, UTCTimestamp, Time, LineStyle, CrosshairMode, HistogramData, LineData } from 'lightweight-charts';
 import { clsx } from 'clsx';
 
 interface EquityDataPoint {
@@ -58,9 +58,9 @@ export function EquityCurveChart({
     if (!data || data.length === 0) return { equity: [], drawdown: [], pnl: [] };
 
     let peak = initialBalance;
-    const equity = data.map(d => ({ time: d.time, value: d.value }));
-    const drawdown: DrawdownDataPoint[] = [];
-    const pnl: PnLDataPoint[] = [];
+    const equity: LineData[] = data.map(d => ({ time: d.time, value: d.value }));
+    const drawdown: LineData[] = [];
+    const pnl: HistogramData[] = [];
 
     data.forEach((d, i) => {
       const value = d.value;
@@ -92,7 +92,7 @@ export function EquityCurveChart({
         fontSize: 11,
         fontFamily: 'JetBrains Mono, Fira Code, monospace',
         attributionLogo: false,
-      } as any,
+      },
       grid: {
         vertLines: { color: GRID_COLOR, style: 0 },
         horzLines: { color: GRID_COLOR, style: 0 },
@@ -129,8 +129,8 @@ export function EquityCurveChart({
 
     chartRef.current = chart;
 
-    // Equity curve line series
-    const equitySeries = chart.addLineSeries({
+    // Equity curve line series - using addSeries for v5
+    const equitySeries = chart.addSeries('Line', {
       color: CYAN,
       lineWidth: 2,
       lineStyle: LineStyle.Solid,
@@ -145,11 +145,11 @@ export function EquityCurveChart({
       lastValueVisible: true,
       title: 'Equity',
     });
-    equitySeriesRef.current = equitySeries;
+    equitySeriesRef.current = equitySeries as ISeriesApi<'Line'>;
 
     // Drawdown area (negative values)
     if (showDrawdown) {
-      const drawdownSeries = chart.addLineSeries({
+      const drawdownSeries = chart.addSeries('Line', {
         color: RED,
         lineWidth: 1,
         lineStyle: LineStyle.Solid,
@@ -158,19 +158,19 @@ export function EquityCurveChart({
         lastValueVisible: false,
         title: 'Drawdown %',
       });
-      drawdownSeriesRef.current = drawdownSeries;
+      drawdownSeriesRef.current = drawdownSeries as ISeriesApi<'Line'>;
     }
 
     // P&L histogram
     if (showPnL) {
-      const pnlSeries = chart.addHistogramSeries({
+      const pnlSeries = chart.addSeries('Histogram', {
         color: GREEN,
         base: 0,
         priceLineVisible: false,
         lastValueVisible: false,
         title: 'P&L',
       });
-      pnlSeriesRef.current = pnlSeries;
+      pnlSeriesRef.current = pnlSeries as ISeriesApi<'Histogram'>;
     }
 
     // Set data
