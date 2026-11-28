@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { SpiderHive } from '@/components/SpiderHive';
-import { useAgents, useDecisions, useWebSocket } from '@/hooks/useApi';
+import { useAgents, useDecisions } from '@/hooks/useApi';
+import { useDataStore } from '@/store';
 import { clsx } from 'clsx';
 import type { SpiderNode } from '@/types';
 
@@ -36,7 +37,7 @@ function AgentDetailPanel({ node, agents, decisions, onClose }: {
 }) {
   if (!node) return null;
 
-  const agent = agents.find(a => a.id === node.id);
+  const agent = agents.find(a => a.name === node.name);
   const agentDecisions = decisions.filter(d => d.agent === node.name).slice(0, 20);
   
   const stateColors: Record<string, string> = {
@@ -174,7 +175,7 @@ function AgentDetailPanel({ node, agents, decisions, onClose }: {
 export default function HiveNetworkPage() {
   const { agents } = useAgents();
   const { decisions } = useDecisions();
-  const { wsConnected } = useWebSocket();
+  const { wsConnected } = useDataStore();
   const [selectedNode, setSelectedNode] = useState<SpiderNode | null>(null);
 
   return (
@@ -189,7 +190,7 @@ export default function HiveNetworkPage() {
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-full glass border border-hive-border/50">
               <span className={clsx('w-2 h-2 rounded-full', wsConnected ? 'bg-green animate-pulse' : 'bg-red')} />
               <span className={clsx('text-xs font-mono', wsConnected ? 'text-green' : 'text-red')}>
-                {wsConnected ? 'LIVE' : 'OFFLINE'}
+                {wsConnected ? 'STREAM CONNECTED' : 'STREAM OFFLINE'}
               </span>
             </div>
           </div>
