@@ -156,7 +156,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2 mb-2">
               <span className={clsx('w-2 h-2 rounded-full', wsConnected ? 'bg-green animate-pulse' : 'bg-yellow')}></span>
               <span className="text-xs font-mono text-hive-textMuted uppercase tracking-wider">
-                {wsConnected ? 'WS Connected' : !wsConnected ? 'WS Offline' : 'WS Offline'}
+                {wsConnected ? 'WS Connected' : 'WS Offline'}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-center">
@@ -229,7 +229,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
                 <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full glass border border-hive-border/50">
                   <span className={clsx('w-2 h-2 rounded-full', wsConnected ? 'bg-green animate-pulse' : 'bg-red')}></span>
                   <span className={clsx('text-xs font-mono', wsConnected ? 'text-green' : 'text-red')}>
-                    {wsConnected ? 'LIVE' : 'OFFLINE'}
+                    {wsConnected ? 'STREAM' : 'OFFLINE'}
                   </span>
                 </div>
                 <button className="w-10 h-10 rounded-lg glass flex items-center justify-center text-hive-textMuted hover:text-cyan hover:bg-cyan/10 transition-colors" aria-label="Notifications">
