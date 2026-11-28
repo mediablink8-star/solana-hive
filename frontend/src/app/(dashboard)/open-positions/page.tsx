@@ -18,8 +18,8 @@ export default function OpenPositionsPage() {
           <p className="text-hive-textDim mt-1">Active trades and position management</p>
         </div>
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-full glass border border-hive-border/50">
-          <span className="w-2 h-2 rounded-full bg-green animate-pulse" />
-          <span className="text-xs font-mono text-green">{positions.length} Active</span>
+          <span className={clsx("w-2 h-2 rounded-full", positions.length ? "bg-green animate-pulse" : "bg-hive-textDim")} />
+          <span className="text-xs font-mono text-hive-textMuted">{positions.length} Open</span>
         </div>
       </div>
 
