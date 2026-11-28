@@ -6,7 +6,6 @@ import { clsx } from 'clsx';
 import { Brain, Shield, Zap, Search, Target, Users, TrendingUp, BarChart } from 'lucide-react';
 
 const AGENT_SPECS = [
-  { id: 'jarvis', name: 'JARVIS', role: 'Central Intelligence', icon: Brain, color: 'hive-cyan', description: 'Orchestrates all hive operations and coordinates agent communication' },
   { id: 'token-scout', name: 'Token Scout', role: 'Market Discovery', icon: Search, color: 'hive-green', description: 'Discovers new token launches and monitors liquidity pools' },
   { id: 'rug-detector', name: 'Rug Detector', role: 'Security Analysis', icon: Shield, color: 'hive-red', description: 'Analyzes contract risks, mint authorities, and liquidity locks' },
   { id: 'technical-analyst', name: 'Technical Analyst', role: 'Price Action', icon: TrendingUp, color: 'hive-purple', description: 'Computes technical indicators, chart patterns, and momentum signals' },
@@ -32,7 +31,7 @@ export default function AgentHQPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {AGENT_SPECS.map((spec, idx) => {
-          const agent = agents.find(a => a.id === spec.id);
+          const agent = agents.find(a => a.name === spec.name);
           const agentDecisions = decisions.filter(d => d.agent === spec.name);
           const successfulDecisions = agentDecisions.filter(d => d.recommendation === 'BUY').length;
           const totalDecisions = agentDecisions.length;
