@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useMemo } from 'react';
-import { createChart, IChartApi, ISeriesApi, UTCTimestamp, Time, LineStyle, CrosshairMode, HistogramData, LineData } from 'lightweight-charts';
+import { createChart, IChartApi, ISeriesApi, UTCTimestamp, Time, LineStyle, CrosshairMode, HistogramData, LineData, SeriesType } from 'lightweight-charts';
 import { clsx } from 'clsx';
 
 interface EquityDataPoint {
@@ -130,7 +130,7 @@ export function EquityCurveChart({
     chartRef.current = chart;
 
     // Equity curve line series - using addSeries for v5
-    const equitySeries = chart.addSeries('Line', {
+    const equitySeries = chart.addSeries(SeriesType.Line, {
       color: CYAN,
       lineWidth: 2,
       lineStyle: LineStyle.Solid,
@@ -149,7 +149,7 @@ export function EquityCurveChart({
 
     // Drawdown area (negative values)
     if (showDrawdown) {
-      const drawdownSeries = chart.addSeries('Line', {
+      const drawdownSeries = chart.addSeries(SeriesType.Line, {
         color: RED,
         lineWidth: 1,
         lineStyle: LineStyle.Solid,
@@ -163,7 +163,7 @@ export function EquityCurveChart({
 
     // P&L histogram
     if (showPnL) {
-      const pnlSeries = chart.addSeries('Histogram', {
+      const pnlSeries = chart.addSeries(SeriesType.Histogram, {
         color: GREEN,
         base: 0,
         priceLineVisible: false,
