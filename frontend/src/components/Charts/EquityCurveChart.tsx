@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef, useMemo } from 'react';
-import { createChart, IChartApi, ISeriesApi, UTCTimestamp, Time, LineStyle, CrosshairMode, HistogramData, LineData, SeriesType } from 'lightweight-charts';
+import { createChart, IChartApi, ISeriesApi, UTCTimestamp, Time, LineStyle, CrosshairMode, HistogramData, LineData, SeriesApi } from 'lightweight-charts';
+import { SeriesType } from 'lightweight-charts/api';
 import { clsx } from 'clsx';
 
 interface EquityDataPoint {
