@@ -1,6 +1,40 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { TabId, Agent, Token, AgentDecision, Position, Portfolio, PortfolioConfig, WebSocketMessage, SpiderNode, SpiderEdge } from '@/types';
+import type { PersistStorage } from 'zustand/middleware';
+
+// Custom storage that handles SSR
+const createSSRStorage = () => {
+  return {
+    getItem: (name: string) => {
+      if (typeof window === 'undefined') return null;
+      try {
+        return localStorage.getItem(name);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (name: string, value: string) => {
+      if (typeof window === 'undefined') return;
+      try {
+        localStorage.setItem(name, value);
+      } catch {
+        // Ignore write errors
+      }
+    },
+    removeItem: (name: string) => {
+      if (typeof window === 'undefined') return;
+      try {
+        localStorage.removeItem(name);
+      } catch {
+        // Ignore write errors
+      }
+    },
+  };
+};
+
+const ssrStorage = createSSRStorage() as any;
+const ssrDataStorage = createSSRStorage() as any;
 
 interface UIState {
   activeTab: TabId;
@@ -80,7 +114,7 @@ export const useUIStore = create<UIState>()(
           notifications: state.notifications.filter((n) => n.id !== id),
         })),
     }),
-    { name: 'solana-hive-ui', partialize: (state) => ({ activeTab: state.activeTab, sidebarOpen: state.sidebarOpen }) }
+    { name: 'solana-hive-ui', storage: ssrStorage, partialize: (state) => ({ activeTab: state.activeTab, sidebarOpen: state.sidebarOpen }) }
   )
 );
 
@@ -115,44 +149,9 @@ export const useDataStore = create<DataState>()(
           ),
         })),
     }),
-    { name: 'solana-hive-data', partialize: (state) => ({}) }
+    { name: 'solana-hive-data', storage: ssrDataStorage, partialize: (state) => ({}) }
   )
 );
-
-export const useSpiderStore = create<SpiderState>((set) => ({
-  nodes: [],
-  edges: [],
-  selectedNode: null,
-  hoveredNode: null,
-  cameraPosition: [0, 0, 50],
-  cameraTarget: [0, 0, 0],
-  setNodes: (nodes) => set({ nodes }),
-  setEdges: (edges) => set({ edges }),
-  updateNodeState: (nodeId, state, pulseIntensity = 1) =>
-    set((s) => ({
-      nodes: s.nodes.map((n) =>
-        n.id === nodeId ? { ...n, state, pulseIntensity } : n
-      ),
-    })),
-  updateEdgeIntensity: (source, target, intensity) =>
-    set((s) => ({
-      edges: s.edges.map((e) =>
-        e.source === source && e.target === target ? { ...e, intensity } : e
-      ),
-    })),
-  addEdgeParticle: (source, target, particle) =>
-    set((s) => ({
-      edges: s.edges.map((e) =>
-        e.source === source && e.target === target
-          ? { ...e, particles: [...e.particles.slice(-19), particle] }
-          : e
-      ),
-    })),
-  setSelectedNode: (id) => set({ selectedNode: id }),
-  setHoveredNode: (id) => set({ hoveredNode: id }),
-  setCameraPosition: (position) => set({ cameraPosition: position }),
-  setCameraTarget: (target) => set({ cameraTarget: target }),
-}));
 
 // Initial spider network configuration
 export const INITIAL_SPIDER_NODES: SpiderNode[] = [
@@ -251,6 +250,7 @@ export const INITIAL_SPIDER_NODES: SpiderNode[] = [
   },
 ];
 
+// Initial spider network configuration - moved to top of file before useSpiderStore
 export const INITIAL_SPIDER_EDGES: SpiderEdge[] = [
   { source: 'jarvis', target: 'token-scout', particles: [], intensity: 0 },
   { source: 'jarvis', target: 'rug-detector', particles: [], intensity: 0 },
@@ -268,3 +268,38 @@ export const INITIAL_SPIDER_EDGES: SpiderEdge[] = [
   { source: 'risk-manager', target: 'execution-trader', particles: [], intensity: 0 },
   { source: 'execution-trader', target: 'portfolio-manager', particles: [], intensity: 0 },
 ];
+
+export const useSpiderStore = create<SpiderState>((set) => ({
+  nodes: INITIAL_SPIDER_NODES,
+  edges: INITIAL_SPIDER_EDGES,
+  selectedNode: null,
+  hoveredNode: null,
+  cameraPosition: [0, 0, 85],
+  cameraTarget: [0, 0, 0],
+  setNodes: (nodes) => set({ nodes }),
+  setEdges: (edges) => set({ edges }),
+  updateNodeState: (nodeId, state, pulseIntensity = 1) =>
+    set((s) => ({
+      nodes: s.nodes.map((n) =>
+        n.id === nodeId ? { ...n, state, pulseIntensity } : n
+      ),
+    })),
+  updateEdgeIntensity: (source, target, intensity) =>
+    set((s) => ({
+      edges: s.edges.map((e) =>
+        e.source === source && e.target === target ? { ...e, intensity } : e
+      ),
+    })),
+  addEdgeParticle: (source, target, particle) =>
+    set((s) => ({
+      edges: s.edges.map((e) =>
+        e.source === source && e.target === target
+          ? { ...e, particles: [...e.particles.slice(-19), particle] }
+          : e
+      ),
+    })),
+  setSelectedNode: (id) => set({ selectedNode: id }),
+  setHoveredNode: (id) => set({ hoveredNode: id }),
+  setCameraPosition: (position) => set({ cameraPosition: position }),
+  setCameraTarget: (target) => set({ cameraTarget: target }),
+}));
