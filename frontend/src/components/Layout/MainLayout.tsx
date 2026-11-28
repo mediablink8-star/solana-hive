@@ -34,7 +34,7 @@ const TABS = [
   { id: 'command-center' as const, label: 'Command Center', icon: LayoutDashboard, description: 'System overview & metrics' },
   { id: 'hive-network' as const, label: 'Hive Network', icon: GitBranch, description: 'Agent collaboration graph' },
   { id: 'agent-hq' as const, label: 'Agent HQ', icon: Users, description: 'Individual agent profiles' },
-  { id: 'live-chat' as const, label: 'Live Chat', icon: MessageSquare, description: 'Agent communication log' },
+  { id: 'live-chat' as const, label: 'Live Activity', icon: MessageSquare, description: 'Backend event stream' },
   { id: 'token-scanner' as const, label: 'Token Scanner', icon: Search, description: 'Live market discovery' },
   { id: 'open-positions' as const, label: 'Open Positions', icon: Briefcase, description: 'Active trades' },
   { id: 'trade-history' as const, label: 'Trade History', icon: History, description: 'Completed trades' },
