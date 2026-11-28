@@ -220,7 +220,6 @@ export function usePortfolio() {
   const [error, setError] = useState<string | null>(null);
 
   const refetch = useCallback(async () => {
-    if (!portfolio) setLoading(true);
     const data = await fetchApi<Portfolio>('/portfolio');
     if (data !== null) {
       setPortfolio(data);
@@ -229,7 +228,7 @@ export function usePortfolio() {
       setError('Cannot reach the backend. Portfolio values are unavailable.');
     }
     setLoading(false);
-  }, [portfolio, setPortfolio]);
+  }, [setPortfolio]);
 
   useEffect(() => {
     void refetch();
