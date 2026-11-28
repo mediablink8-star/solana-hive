@@ -1,136 +1,31 @@
 'use client';
 
 import React from 'react';
+import { AlertTriangle, ShieldCheck, SlidersHorizontal, Wallet } from 'lucide-react';
 import { usePortfolio } from '@/hooks/useApi';
-import { clsx } from 'clsx';
-import { Shield, AlertTriangle, Target, BarChart2, Settings, SlidersHorizontal } from 'lucide-react';
+
+function Rule({ label, value, description }: { label: string; value: string; description: string }) {
+  return <div className="rounded-xl border border-hive-border/50 bg-hive-bg/40 p-4"><p className="text-xs font-mono uppercase tracking-wider text-hive-textDim">{label}</p><p className="mt-2 text-2xl font-bold font-mono text-hive-text">{value}</p><p className="mt-1 text-xs text-hive-textDim">{description}</p></div>;
+}
 
 export default function RiskManagementPage() {
-  const { portfolio } = usePortfolio();
+  const { portfolio, loading, error } = usePortfolio();
   const config = portfolio?.config;
+  const positions = portfolio?.openPositions || [];
+  const deployed = positions.reduce((sum,p) => sum + (Number(p.sol_invested) || 0), 0);
 
-  const riskMetrics = [
-    { label: 'Portfolio VaR (95%)', value: '2.3%', threshold: '< 5%', status: 'safe' as const, icon: Shield },
-    { label: 'Max Position Size', value: '18.5%', threshold: '< 20%', status: 'safe' as const, icon: Target },
-    { label: 'Correlation Risk', value: '0.34', threshold: '< 0.7', status: 'safe' as const, icon: BarChart2 },
-    { label: 'Leverage Ratio', value: '1.0x', threshold: '< 2.0x', status: 'safe' as const, icon: Settings },
-    { label: 'Liquidity Buffer', value: '15%', threshold: '> 10%', status: 'safe' as const, icon: Shield },
-    { label: 'Stop Loss Triggered', value: '0', threshold: '0', status: 'safe' as const, icon: AlertTriangle },
-  ];
-
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Risk Management</h1>
-          <p className="text-hive-textDim mt-1">Portfolio risk controls and exposure limits</p>
-        </div>
-      </div>
-
-      {/* Risk Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {riskMetrics.map((metric, idx) => {
-          const Icon = metric.icon;
-          const statusColors = { safe: 'text-green bg-green/10 border-green/20', warning: 'text-yellow bg-yellow/10 border-yellow/20', danger: 'text-red bg-red/10 border-red/20' };
-          return (
-            <div key={idx} className="glass rounded-2xl border border-hive-border/50 p-5">
-              <div className="flex items-start justify-between mb-3">
-                <div className={clsx('w-10 h-10 rounded-xl flex items-center justify-center', statusColors[metric.status])}>
-                  <Icon className="w-5 h-5" />
-                </div>
-                <span className={clsx('text-xs font-mono px-2 py-0.5 rounded-full', metric.status === 'safe' ? 'bg-green/20 text-green' : metric.status === 'warning' ? 'bg-yellow/20 text-yellow' : 'bg-red/20 text-red')}>
-                  {metric.status.toUpperCase()}
-                </span>
-              </div>
-              <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">{metric.label}</p>
-              <p className="text-2xl font-bold font-mono text-hive-text mb-1">{metric.value}</p>
-              <p className="text-hive-textDim text-xs">Threshold: {metric.threshold}</p>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Risk Configuration */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="glass rounded-2xl border border-hive-border/50 overflow-hidden">
-          <div className="px-5 py-4 border-b border-hive-border/50 flex items-center justify-between">
-            <h2 className="font-semibold text-hive-text flex items-center gap-2">
-              <SlidersHorizontal className="w-5 h-5 text-cyan" />
-              Risk Parameters
-            </h2>
-          </div>
-          <div className="p-5 space-y-6">
-            <div>
-              <label className="text-hive-textDim text-xs font-mono uppercase tracking-wider block mb-2">Max Positions</label>
-              <div className="flex items-center gap-4">
-                <input type="range" min="1" max="20" value={config?.max_positions || 10} className="flex-1 accent-cyan" />
-                <span className="text-lg font-bold font-mono text-cyan w-12 text-right">{config?.max_positions || 10}</span>
-              </div>
-            </div>
-            <div>
-              <label className="text-hive-textDim text-xs font-mono uppercase tracking-wider block mb-2">Max Allocation per Position</label>
-              <div className="flex items-center gap-4">
-                <input type="range" min="0.05" max="0.5" step="0.05" value={config?.max_alloc || 0.2} className="flex-1 accent-cyan" />
-                <span className="text-lg font-bold font-mono text-cyan w-16 text-right">{(config?.max_alloc || 0.2) * 100}%</span>
-              </div>
-            </div>
-            <div>
-              <label className="text-hive-textDim text-xs font-mono uppercase tracking-wider block mb-2">Stop Loss</label>
-              <div className="flex items-center gap-4">
-                <input type="range" min="0.05" max="0.3" step="0.01" value={config?.stop_loss || 0.15} className="flex-1 accent-cyan" />
-                <span className="text-lg font-bold font-mono text-cyan w-16 text-right">{(config?.stop_loss || 0.15) * 100}%</span>
-              </div>
-            </div>
-            <div>
-              <label className="text-hive-textDim text-xs font-mono uppercase tracking-wider block mb-2">Take Profit</label>
-              <div className="flex items-center gap-4">
-                <input type="range" min="0.2" max="1.0" step="0.05" value={config?.take_profit || 0.5} className="flex-1 accent-cyan" />
-                <span className="text-lg font-bold font-mono text-cyan w-16 text-right">{(config?.take_profit || 0.5) * 100}%</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="glass rounded-2xl border border-hive-border/50 overflow-hidden">
-          <div className="px-5 py-4 border-b border-hive-border/50">
-            <h2 className="font-semibold text-hive-text flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-orange" />
-              Risk Alerts
-            </h2>
-          </div>
-          <div className="p-5">
-            <div className="space-y-3">
-              <div className="glass rounded-xl p-4 border border-hive-border/50 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-green/10 flex items-center justify-center">
-                  <Shield className="w-5 h-5 text-green" />
-                </div>
-                <div>
-                  <p className="font-medium text-hive-text">All risk parameters within limits</p>
-                  <p className="text-hive-textDim text-xs">Last checked: 2 minutes ago</p>
-                </div>
-              </div>
-              <div className="glass rounded-xl p-4 border border-hive-border/50 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-green/10 flex items-center justify-center">
-                  <Target className="w-5 h-5 text-green" />
-                </div>
-                <div>
-                  <p className="font-medium text-hive-text">Position concentration healthy</p>
-                  <p className="text-hive-textDim text-xs">Largest position: 18.5% (SOL)</p>
-                </div>
-              </div>
-              <div className="glass rounded-xl p-4 border border-hive-border/50 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-green/10 flex items-center justify-center">
-                  <BarChart2 className="w-5 h-5 text-green" />
-                </div>
-                <div>
-                  <p className="font-medium text-hive-text">Correlation risk minimal</p>
-                  <p className="text-hive-textDim text-xs">Average correlation: 0.34</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+  return <div className="space-y-6">
+    <div><h1 className="text-gradient-cyan font-display text-3xl font-bold">Risk Management</h1><p className="mt-1 text-hive-textDim">Configured portfolio limits reported by the backend. These settings are read-only in this dashboard.</p></div>
+    {error && <div className="rounded-xl border border-amber-300/20 bg-amber-300/[.05] p-4 text-sm text-amber-100">Backend risk configuration could not be loaded.</div>}
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <Rule label="Maximum positions" value={config ? String(config.max_positions) : loading ? '…' : '—'} description="Configured concurrent position limit" />
+      <Rule label="Allocation per position" value={config ? `${(config.max_alloc * 100).toFixed(1)}%` : loading ? '…' : '—'} description="Configured maximum portfolio allocation" />
+      <Rule label="Stop loss" value={config ? `${(config.stop_loss * 100).toFixed(1)}%` : loading ? '…' : '—'} description="Configured stop-loss threshold" />
+      <Rule label="Take profit" value={config ? `${(config.take_profit * 100).toFixed(1)}%` : loading ? '…' : '—'} description="Configured take-profit threshold" />
     </div>
-  );
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="glass rounded-2xl border border-hive-border/50 p-5"><div className="mb-4 flex items-center gap-2"><SlidersHorizontal className="h-5 w-5 text-cyan" /><h2 className="font-semibold text-hive-text">Current exposure</h2></div><div className="space-y-4"><div className="flex items-center justify-between border-b border-hive-border/30 pb-3"><span className="text-sm text-hive-textDim">Open positions</span><span className="font-mono text-hive-text">{positions.length} / {config?.max_positions ?? '—'}</span></div><div className="flex items-center justify-between border-b border-hive-border/30 pb-3"><span className="text-sm text-hive-textDim">Capital deployed</span><span className="font-mono text-hive-text">{deployed.toFixed(4)} SOL</span></div><div className="flex items-center justify-between"><span className="text-sm text-hive-textDim">Available balance</span><span className="font-mono text-hive-text">{config ? `${config.balance.toFixed(4)} SOL` : '—'}</span></div></div></div>
+      <div className="glass rounded-2xl border border-amber-300/20 bg-amber-300/[.04] p-5"><div className="mb-3 flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-amber-200" /><h2 className="font-semibold text-amber-100">Risk visibility limits</h2></div><p className="text-sm leading-6 text-hive-textDim">The backend currently exposes portfolio limits and open positions, but not portfolio VaR, token correlation, liquidity-at-risk, leverage, or a full risk-event history. Those values are not estimated or invented here.</p><div className="mt-4 flex items-center gap-2 text-xs text-emerald-300"><ShieldCheck className="h-4 w-4" /> Configuration shown directly from API</div></div>
+    </div>
+  </div>;
 }
