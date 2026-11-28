@@ -82,7 +82,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
       <aside
         className={clsx(
           'fixed left-0 top-0 z-40 h-screen bg-hive-bgSecondary/95 backdrop-blur-xl border-r border-hive-border/50 transition-all duration-300 flex flex-col',
-          sidebarOpen ? 'w-72' : 'w-20'
+          sidebarOpen ? 'w-72 translate-x-0' : 'w-20 -translate-x-full lg:translate-x-0'
         )}
         aria-label="Main navigation"
       >
@@ -174,7 +174,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Mobile sidebar overlay */}
-      {!sidebarOpen && (
+      {sidebarOpen && (
         <div 
           className="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm lg:hidden" 
           onClick={() => setSidebarOpen(false)}
