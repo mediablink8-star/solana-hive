@@ -1,9 +1,8 @@
 'use client';
 
-import { useEffect } from 'react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { useTokens, useAgents, useDecisions, usePortfolio, useValidation, useWebSocket, usePerformance, useAnalysisCycle } from '@/hooks/useApi';
+import { useWebSocket } from '@/hooks/useApi';
 
 // Global error handler to catch useEffect errors
 if (typeof window !== 'undefined') {
@@ -24,15 +23,8 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // Initialize all data hooks at the layout level so they're available to all pages
-  useTokens();
-  useAgents();
-  useDecisions();
-  usePortfolio();
-  useValidation();
+  // Keep one shared socket connection for the entire dashboard.
   useWebSocket();
-  usePerformance();
-  useAnalysisCycle();
 
   return (
     <ErrorBoundary>
