@@ -159,14 +159,10 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
                 {wsConnected ? 'WS Connected' : !wsConnected ? 'WS Offline' : 'WS Offline'}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="grid grid-cols-2 gap-2 text-center">
               <div className="glass rounded-lg p-2">
                 <p className="text-lg font-bold font-mono text-gradient-cyan">{agents.length}</p>
                 <p className="text-[10px] text-hive-textDim">Agents</p>
-              </div>
-              <div className="glass rounded-lg p-2">
-                <p className="text-lg font-bold font-mono text-gradient-green">—</p>
-                <p className="text-[10px] text-hive-textDim">Links</p>
               </div>
               <div className="glass rounded-lg p-2">
                 <p className="text-lg font-bold font-mono text-gradient-purple">PAPER</p>
