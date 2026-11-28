@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Activity, Bot, BriefcaseBusiness, Coins, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
+import { Activity, Bot, Briefcase, Coins, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTokens, useAgents, useDecisions, usePortfolio, useAnalysisCycle } from '@/hooks/useApi';
 import { useDataStore } from '@/store';
@@ -79,7 +79,7 @@ export default function CommandCenterPage() {
     <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
       <Metric label="Available balance" value={available == null ? '—' : `${fmt(available, 4)} SOL`} note="Paper portfolio cash" icon={Wallet} />
       <Metric label="Capital deployed" value={`${fmt(deployed, 4)} SOL`} note="Open position cost basis" icon={Coins} tone="violet" />
-      <Metric label="Open positions" value={portfolioLoading ? '…' : String(positions.length)} note="Currently held paper positions" icon={BriefcaseBusiness} tone="amber" />
+      <Metric label="Open positions" value={portfolioLoading ? '…' : String(positions.length)} note="Currently held paper positions" icon={Briefcase} tone="amber" />
       <Metric label="Tracked tokens" value={tokensLoading ? '…' : String(tokens.length)} note="Backend scanner records" icon={Activity} tone="green" />
       <Metric label="Active agents" value={agentsLoading ? '…' : `${active} / ${agents.length}`} note="Non-idle backend states" icon={Bot} />
     </section>
