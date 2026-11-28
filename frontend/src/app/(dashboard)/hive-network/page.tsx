@@ -91,11 +91,14 @@ function AgentDetailPanel({ node, agents, decisions, onClose }: {
             <div className="flex items-center justify-between mb-2">
               <span className="text-hive-textDim text-xs font-mono uppercase tracking-wider">Current State</span>
               <span className={clsx('text-xs font-mono px-2 py-0.5 rounded-full border', stateColors[agent?.status || 'idle'], 'border-current/50')}>
-                {stateLabels[agent?.status || 'idle']}
+                {agent?.status ? stateLabels[agent.status] : node.id === 'jarvis' ? 'UI COORDINATOR' : 'IDLE'}
               </span>
             </div>
             {agent?.currentTask && (
               <p className="text-hive-textDim text-sm font-mono">{agent.currentTask}</p>
+            )}
+            {!agent && node.id === 'jarvis' && (
+              <p className="text-hive-textDim text-sm">Visual coordination hub. JARVIS is not currently registered as a backend agent.</p>
             )}
             {!agent?.currentTask && agent?.status === 'idle' && (
               <p className="text-hive-textDim text-sm">Waiting for task assignment...</p>
