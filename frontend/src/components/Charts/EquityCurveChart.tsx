@@ -87,7 +87,7 @@ export function EquityCurveChart({
       width: containerRef.current.clientWidth,
       height,
       layout: {
-        background: { type: 'color', color: BG_COLOR },
+        background: { color: BG_COLOR },
         textColor: TEXT_COLOR,
         fontSize: 11,
         fontFamily: 'JetBrains Mono, Fira Code, monospace',
