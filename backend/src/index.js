@@ -7,23 +7,6 @@ import { timingSafeEqual } from "crypto";
 const app = express();
 app.use(express.json());
 
-// Protect all HTTP API routes with a server-side shared secret. The frontend
-// must call the same-origin Next.js proxy; never expose this secret as NEXT_PUBLIC_*.
-app.use((req, res, next) => {
-  if (req.path === "/" || req.path === "/health") return next();
-  const expected = process.env.API_SECRET;
-  if (!expected) {
-    return res.status(503).json({ error: "API_AUTH_NOT_CONFIGURED", message: "Set API_SECRET before exposing the API." });
-  }
-  const supplied = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  const a = Buffer.from(supplied);
-  const e = Buffer.from(expected);
-  if (a.length !== e.length || !timingSafeEqual(a, e)) {
-    return res.status(401).json({ error: "UNAUTHORIZED" });
-  }
-  next();
-});
-
 // CORS for Vercel frontend
 app.use((req, res, next) => {
   const allowedOrigins = (process.env.CORS_ORIGINS || "").split(",").map(v => v.trim()).filter(Boolean);
@@ -37,6 +20,23 @@ app.use((req, res, next) => {
   res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
   if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+
+// Protect all HTTP API routes with a server-side shared secret. The frontend
+// must call the same-origin Next.js proxy; never expose this secret as NEXT_PUBLIC_*.
+app.use((req, res, next) => {
+  if (req.path === "/" || req.path === "/health") return next();
+  const expected = process.env.API_SECRET;
+  if (!expected || expected.length < 32) {
+    return res.status(503).json({ error: "API_AUTH_NOT_CONFIGURED", message: "Set a random API_SECRET of at least 32 characters before exposing the API." });
+  }
+  const supplied = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const a = Buffer.from(supplied);
+  const e = Buffer.from(expected);
+  if (a.length !== e.length || !timingSafeEqual(a, e)) {
+    return res.status(401).json({ error: "UNAUTHORIZED" });
+  }
   next();
 });
 
