@@ -725,7 +725,7 @@ export function SpiderHiveCanvas({ onNodeClick }: { onNodeClick: (node: SpiderNo
         />
         
         {/* Subtle grid floor */}
-        <gridHelper args={[200, 50, 'rgba(0, 229, 255, 0.13)', 'rgba(184, 125, 255, 0.10)']} position={[0, -45, 0]} />
+        <gridHelper args={[200, 50, 0x00e5ff, 0xb87dff]} position={[0, -45, 0]} />
         
         {/* Ground plane for depth */}
         <mesh position={[0, -45, 0]} rotation={[-Math.PI / 2, 0, 0]}>
