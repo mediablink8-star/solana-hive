@@ -196,7 +196,7 @@ export function TokenPriceChart({
 
     chartRef.current = chart;
 
-    const series = chart.addSeries('Candlestick' as any, {
+    const series = chart.addCandlestickSeries({
       upColor: GREEN,
       downColor: RED,
       borderUpColor: GREEN,
