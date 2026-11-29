@@ -130,7 +130,7 @@ export function EquityCurveChart({
     chartRef.current = chart;
 
     // Equity curve line series
-    const equitySeries = chart.addSeries('Line' as any, {
+    const equitySeries = chart.addLineSeries({
       color: CYAN,
       lineWidth: 2,
       lineStyle: LineStyle.Solid,
@@ -149,7 +149,7 @@ export function EquityCurveChart({
 
     // Drawdown area (negative values)
     if (showDrawdown) {
-      const drawdownSeries = chart.addSeries('Line' as any, {
+      const drawdownSeries = chart.addLineSeries({
         color: RED,
         lineWidth: 1,
         lineStyle: LineStyle.Solid,
@@ -163,7 +163,7 @@ export function EquityCurveChart({
 
     // P&L histogram
     if (showPnL) {
-      const pnlSeries = chart.addSeries('Histogram' as any, {
+      const pnlSeries = chart.addHistogramSeries({
         color: GREEN,
         base: 0,
         priceLineVisible: false,
