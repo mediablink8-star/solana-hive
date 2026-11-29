@@ -76,7 +76,7 @@ export function PerformanceMetricsChart({
 
     chartRef.current = chart;
 
-    const series = chart.addSeries('Line' as any, {
+    const series = chart.addLineSeries({
       color,
       lineWidth: 2,
       lineStyle: LineStyle.Solid,
