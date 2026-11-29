@@ -2,28 +2,28 @@
 
 import React from 'react';
 
-interface Props {
-  children: React.ReactNode;
-  fallback?: React.ReactNode;
-}
-
-interface State {
+interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
 }
 
-export class ErrorBoundary extends React.Component<Props, State> {
-  constructor(props: Props) {
+interface ErrorBoundaryProps {
+  children: React.ReactNode;
+  fallback?: React.ReactNode;
+}
+
+export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = { hasError: false, error: null };
   }
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { hasError: true, error };
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.error('ErrorBoundary caught:', error, errorInfo);
+    console.error('ErrorBoundary caught an error:', error, errorInfo);
   }
 
   render() {
@@ -32,17 +32,19 @@ export class ErrorBoundary extends React.Component<Props, State> {
         return this.props.fallback;
       }
       return (
-        <div className="min-h-screen bg-hive-bg flex items-center justify-center p-8">
-          <div className="glass p-8 rounded-2xl border border-red/50 max-w-2xl text-center">
-            <h2 className="text-red text-2xl font-bold mb-4">Application Error</h2>
-            <p className="text-hive-textDim mb-4">A client-side exception occurred:</p>
-            <pre className="text-left text-xs bg-hive-bg p-4 rounded border border-hive-border overflow-auto text-red max-h-64">
-              {this.state.error?.message}
-              {this.state.error?.stack && '\n\n' + this.state.error.stack}
-            </pre>
+        <div className="min-h-screen flex items-center justify-center bg-hive-bg p-8">
+          <div className="text-center max-w-md">
+            <div className="w-16 h-16 mx-auto mb-4 text-red">
+              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" className="w-full h-full">
+                <circle cx="12" cy="12" r="10" strokeWidth="2" />
+                <path d="M12 8v4M12 16h.01" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </div>
+            <h2 className="text-hive-text text-xl font-semibold mb-2">Something went wrong</h2>
+            <p className="text-hive-textDim mb-6">A rendering error occurred. The development team has been notified.</p>
             <button
               onClick={() => window.location.reload()}
-              className="mt-6 px-6 py-2 bg-cyan text-hive-bg font-mono rounded hover:bg-cyan/80 transition-colors"
+              className="bg-gradient-to-r from-cyan to-purple text-hive-bg px-6 py-3 rounded-xl font-medium hover:opacity-90 transition-opacity"
             >
               Reload Page
             </button>
@@ -53,4 +55,28 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
     return this.props.children;
   }
+}
+
+export function ThreeErrorBoundary({ children }: { children: React.ReactNode }) {
+  return (
+    <ErrorBoundary
+      fallback={
+        <div className="w-full h-full glass flex items-center justify-center">
+          <div className="text-center">
+            <div className="w-16 h-16 border-3 border-red/30 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+            <p className="text-hive-textMuted font-mono text-sm">Hive Network failed to load</p>
+            <p className="text-hive-textDim text-xs mt-1">WebGL context unavailable or Three.js error</p>
+            <button
+              onClick={() => window.location.reload()}
+              className="mt-4 bg-gradient-to-r from-red to-orange text-hive-bg px-4 py-2 rounded-lg font-medium text-sm hover:opacity-90 transition-opacity"
+            >
+              Reload to Retry
+            </button>
+          </div>
+        </div>
+      }
+    >
+      {children}
+    </ErrorBoundary>
+  );
 }
