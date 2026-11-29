@@ -149,7 +149,7 @@ export function EquityCurveChart({
 
     // Drawdown area (negative values)
     if (showDrawdown) {
-      const drawdownSeries = chart.addSeries('Line' as any, {
+      const drawdownSeries = chart.addLineSeries({
         color: RED,
         lineWidth: 1,
         lineStyle: LineStyle.Solid,
