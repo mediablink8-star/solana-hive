@@ -20,7 +20,7 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - name: Install backend dependencies
-        run: npm ci
+        run: npm install
         working-directory: backend
       - name: Check backend syntax
         run: node --check src/index.js
