@@ -17,7 +17,7 @@ import type {
   LedgerEntry,
 } from '@/types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://solana-hive-api.onrender.com';
+const API_BASE = '/api/backend';
 const WS_BASE = process.env.NEXT_PUBLIC_WS_URL || API_BASE.replace(/^http:/, 'ws:').replace(/^https:/, 'wss:');
 
 class ApiClient {
