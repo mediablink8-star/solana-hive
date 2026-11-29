@@ -349,10 +349,13 @@ app.get("/portfolio", (req, res) => {
   const positionsWithPnl = positions.map(pos => {
     const token = find("tokens", t => t.mint === pos.mint);
     if (!token) return { ...pos, current_price: pos.entry_price, unrealized_pnl: 0, unrealized_pnl_pct: 0 };
-    const currentPrice = token.price;
-    const unrealized_pnl = (currentPrice - pos.entry_price) * pos.qty;
-    const unrealized_pnl_pct = ((currentPrice - pos.entry_price) / pos.entry_price) * 100;
-    return { ...pos, current_price: currentPrice, unrealized_pnl, unrealized_pnl_pct };
+    const currentPrice = Number(token.price);
+    const remainingQty = Number(pos.remaining_qty ?? (Number(pos.qty) - Number(pos.exit_qty || 0)));
+    const unrealized_pnl = (currentPrice - Number(pos.entry_price)) * Math.max(0, remainingQty);
+    const unrealized_pnl_pct = Number(pos.entry_price) > 0
+      ? ((currentPrice - Number(pos.entry_price)) / Number(pos.entry_price)) * 100
+      : 0;
+    return { ...pos, remaining_qty: Math.max(0, remainingQty), current_price: currentPrice, unrealized_pnl, unrealized_pnl_pct };
   });
   
   res.json({ config: cfg, openPositions: positionsWithPnl });
