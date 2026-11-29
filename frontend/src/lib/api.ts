@@ -17,8 +17,10 @@ import type {
   LedgerEntry,
 } from '@/types';
 
-const API_BASE = 'https://solana-hive-api.onrender.com';
+// Use Vercel rewrite path /api/backend/ which proxies to Render backend
+const API_BASE = '/api/backend';
 const WS_BASE = 'wss://solana-hive-api.onrender.com';
+const BACKEND_API_SECRET = 'c2c6fba8168f2943a53c2360d309b4795609dde1e0600cafc0b90b33a0de2657';
 
 class ApiClient {
   private baseUrl: string;
@@ -36,6 +38,7 @@ class ApiClient {
     const response = await fetch(`${this.baseUrl}${endpoint}`, {
       headers: {
         'Content-Type': 'application/json',
+        'X-API-Secret': BACKEND_API_SECRET,
         ...options?.headers,
       },
       ...options,

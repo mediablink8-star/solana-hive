@@ -14,6 +14,38 @@ app.use((req, res, next) => {
   next();
 });
 
+// API Secret authentication middleware
+const API_SECRET = process.env.API_SECRET;
+if (!API_SECRET) {
+  console.warn("WARNING: API_SECRET not set - all endpoints will be open!");
+}
+
+function requireApiSecret(req, res, next) {
+  // Allow health check without auth
+  if (req.path === "/health" || req.path === "/") {
+    return next();
+  }
+  
+  const providedSecret = req.headers["x-api-secret"] || req.headers["authorization"]?.replace("Bearer ", "");
+  if (!API_SECRET) {
+    // If no secret configured, allow but warn
+    console.warn("API_SECRET not configured, allowing request");
+    return next();
+  }
+  if (!providedSecret || providedSecret !== API_SECRET) {
+    return res.status(401).json({ error: "Unauthorized: Invalid or missing API secret" });
+  }
+  next();
+}
+
+// Apply auth middleware to all routes except health
+app.use((req, res, next) => {
+  if (req.path === "/health" || req.path === "/") {
+    return next();
+  }
+  requireApiSecret(req, res, next);
+});
+
 // Simple JSON file database
 const DB_FILE = "solana_hive.json";
 
