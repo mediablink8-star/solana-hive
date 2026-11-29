@@ -1,0 +1,284 @@
+{
+  "agents": [
+    {
+      "id": "agent-219320a1-8849-418f-ade4-0af69aadf256",
+      "name": "Token Scout",
+      "role": "token_scout",
+      "status": "idle"
+    },
+    {
+      "id": "agent-5dd88929-5396-4a94-88c7-82f469e15403",
+      "name": "Rug Detector",
+      "role": "rug_detector",
+      "status": "idle"
+    },
+    {
+      "id": "agent-5e982c93-a0ff-420e-b1d6-4f6c56c265af",
+      "name": "Technical Analyst",
+      "role": "technical_analyst",
+      "status": "idle"
+    },
+    {
+      "id": "agent-8346d277-f7b4-47b6-a9fc-6ed2cb35a756",
+      "name": "Social Intelligence",
+      "role": "social_intelligence",
+      "status": "idle"
+    },
+    {
+      "id": "agent-04c58d41-56ee-49ae-8624-f921f72f03aa",
+      "name": "Strategy Analyst",
+      "role": "strategy_analyst",
+      "status": "idle"
+    },
+    {
+      "id": "agent-6d2bc89d-f7c3-4d76-96b1-e17cfd567716",
+      "name": "Risk Manager",
+      "role": "risk_manager",
+      "status": "idle"
+    },
+    {
+      "id": "agent-c63800a9-affe-4ec4-b664-c38c65b59d8f",
+      "name": "Execution Trader",
+      "role": "execution_trader",
+      "status": "idle"
+    },
+    {
+      "id": "agent-093b95cf-c497-44fd-97f7-176844749e4d",
+      "name": "Portfolio Manager",
+      "role": "portfolio_manager",
+      "status": "idle"
+    }
+  ],
+  "messages": [],
+  "events": [],
+  "tokens": [
+    {
+      "mint": "6Dyz9eEBoQaXMcU3SNhAva1rZ1EsfjADsaYJFMGnK52G",
+      "symbol": "Solana",
+      "name": "SOL",
+      "price": 74.23,
+      "liquidity": 1558700680.65,
+      "volume24h": 319608.55,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "AyiQP43hqPXRfJNH1kcRVS7jq1AjbCqXK2E4jxmWVP5u",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 104.35,
+      "liquidity": 2191049998.74,
+      "volume24h": 274813.8,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "5vhw96LZoKA4K8kbBkTJXBYvJSN1RWJzJgJbYEorBChv",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 76.064,
+      "liquidity": 1597167520.26,
+      "volume24h": 98325.92,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "6xKicXmEgJEZ8YeWUBKyh8iSU1kJ9fMEUbZJjQfF7dd9",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 119.86,
+      "liquidity": 2516856971.26,
+      "volume24h": 24.48,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "EPPiSnGoWRcAV8XhPEokxCw4y6CH2LV6nzSo1YsGSEnj",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 122.077,
+      "liquidity": 2563319155.13,
+      "volume24h": 24.17,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "5Sqq3NWD98JkcirdDBKRxZFsoZ8f1qqpFp6DSZkoTsHd",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 110.21,
+      "liquidity": 2314312037.4,
+      "volume24h": 24.17,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "Ec7QYcw4RtXBvGkAsTZnq11uMbKhoyoLkCHbkLJV8V2E",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 119.6,
+      "liquidity": 2511354238.92,
+      "volume24h": 24.17,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "FbLaAw9wKLVcvGpfE7eDL1DHmANyNUdn59dfkD4u31zC",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 103.75,
+      "liquidity": 2178464724.05,
+      "volume24h": 23.87,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "CkH8iAKJhdAvLj9EijKdYwpbhrq6wjmFRZLSu5Rgsjrp",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 102.83,
+      "liquidity": 2159225075.68,
+      "volume24h": 23.87,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "AvU2iYyDk3mwHkqaAqTahRXPniXvuJc5DmpBYRK97688",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 119.54,
+      "liquidity": 2510075141.2,
+      "volume24h": 23.85,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "Cqnm4mkL5tAfBmKqqSwvg4zT2SQWBUuT3DGxhgg21FmM",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 118.48,
+      "liquidity": 2487853483.21,
+      "volume24h": 23.85,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "97owM7j5K2ciCKjh1Efi8ix8Et9Tp7sjgnmLM2CHMamN",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 108.21,
+      "liquidity": 2272336434.86,
+      "volume24h": 23.85,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "FwtKA62k47DYe3jHmPNjspjVdc7PhipbqZjxTMfp81m6",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 121.068,
+      "liquidity": 2542177622.6,
+      "volume24h": 23.85,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "4CX9pg8hTJCqAnpY3Xqkvt6i7aQ6UtNPPifE64vMM8r1",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 70.38,
+      "liquidity": 7038809.61,
+      "volume24h": 562.33,
+      "priceChange24h": -0.16,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "sokhCSmzutMPPuNcxG1j6gYLowgiM8mswjJu8FBYm5r",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 92.43,
+      "liquidity": 901237.87,
+      "volume24h": 0.31,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "5XXn2PCJDCGUViEUcwKA6gLcTS5zG5ESnmTsfvEvDU4P",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 87.58,
+      "liquidity": 1177115.71,
+      "volume24h": 0.31,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "8F8FLuwv7iL26ecsQ1yXmYKJ6us6Y55QEpJDMFk11Wau",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 83.42,
+      "liquidity": 951101.84,
+      "volume24h": 0.31,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "672ArEjPuUx5uv6Py9bnGhsLkzAeAwnG1gbURkM185aP",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 81.1,
+      "liquidity": 1054417.05,
+      "volume24h": 0.31,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "A9ecbzftsKGF99cNf3bWxv1HvGt3zrG8hC2v7CaGn5Br",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 79.82,
+      "liquidity": 1077702.84,
+      "volume24h": 0.31,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "7AEEdoP2zhMad1tkFNYyDnDB9Hjy7sb1LSB2KxAQr3EV",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 85.019,
+      "liquidity": 1219101.48,
+      "volume24h": 0.31,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    },
+    {
+      "mint": "sosd5Q3DutGxMEaukBDmkPgsapMQz59jNjGWmhYcdTQ",
+      "symbol": "UNKNOWN",
+      "name": "Unknown Token",
+      "price": 143.2,
+      "liquidity": 2466900.08,
+      "volume24h": 0.31,
+      "priceChange24h": 0,
+      "updated_at": "2026-11-29T14:13:08.273Z"
+    }
+  ],
+  "positions": [],
+  "decisions": [],
+  "portfolio_config": {
+    "id": 1,
+    "balance": 1,
+    "max_positions": 3,
+    "max_alloc": 0.1,
+    "stop_loss": 0.15,
+    "take_profit": 0.3
+  },
+  "ledger": [],
+  "heartbeat": [],
+  "downtime": [],
+  "snapshots": [],
+  "experiment": {
+    "id": 1,
+    "start_time": "2026-11-29T14:12:49.368Z"
+  }
+}
