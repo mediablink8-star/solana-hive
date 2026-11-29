@@ -1,21 +1,30 @@
 import express from "express";
 import { WebSocketServer } from "ws";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
+import { dirname, join } from "path";
 
 const app = express();
 app.use(express.json());
 
 // CORS for Vercel frontend
 app.use((req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "*");
-  res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  const allowedOrigins = (process.env.CORS_ORIGINS || "").split(",").map(v => v.trim()).filter(Boolean);
+  const origin = req.headers.origin;
+  if (allowedOrigins.length === 0) {
+    res.header("Access-Control-Allow-Origin", "*");
+  } else if (origin && allowedOrigins.includes(origin)) {
+    res.header("Access-Control-Allow-Origin", origin);
+    res.header("Vary", "Origin");
+  }
+  res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  if (req.method === "OPTIONS") return res.sendStatus(200);
+  if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
 
 // Simple JSON file database
-const DB_FILE = "solana_hive.json";
+const DB_FILE = process.env.DB_FILE || (process.env.DATA_DIR ? join(process.env.DATA_DIR, "solana_hive.json") : "solana_hive.json");
+mkdirSync(dirname(DB_FILE), { recursive: true });
 
 function loadDb() {
   if (existsSync(DB_FILE)) {
@@ -203,60 +212,107 @@ app.post("/analysis-cycle", (req, res) => {
   const { mint } = req.body || {};
   const token = find("tokens", t => t.mint === mint);
   if (!token) return res.status(404).json({ error: "token not found" });
-  const agentNames = ["Token Scout","Rug Detector","Technical Analyst","Social Intelligence","Strategy Analyst","Risk Manager","Execution Trader","Portfolio Manager"];
-  for (const a of agentNames) {
-    const conf = Math.random() * 0.5 + 0.5;
-    const rec = a === "Risk Manager" && Math.random() < 0.3 ? "REJECT" : "BUY";
-    insert("decisions", {
-      mint,
-      agent: a,
-      findings: `Analysis by ${a} for ${token.symbol}`,
-      confidence: conf,
-      recommendation: rec,
-      created_at: new Date().toISOString()
-    });
-  }
-  res.json({ ok: true, mint, agents: agentNames.length });
+
+  // Do not manufacture agent decisions. The agent execution engine must be
+  // connected before this endpoint can claim that an analysis cycle ran.
+  return res.status(503).json({
+    ok: false,
+    code: "AGENT_ENGINE_NOT_CONFIGURED",
+    message: "No agent execution engine is configured. No decisions were generated.",
+    mint,
+    availableMarketData: {
+      price: Number.isFinite(token.price) ? token.price : null,
+      liquidity: Number.isFinite(token.liquidity) ? token.liquidity : null,
+      volume24h: Number.isFinite(token.volume24h) ? token.volume24h : null,
+      priceChange24h: Number.isFinite(token.priceChange24h) ? token.priceChange24h : null
+    }
+  });
 });
 
 app.post("/paper-trade", (req, res) => {
-  const { mint, solAmount } = req.body || {};
+  const { mint } = req.body || {};
   const token = find("tokens", t => t.mint === mint);
   if (!token) return res.status(404).json({ error: "token not found" });
+
   const cfg = db.portfolio_config;
+  const price = Number(token.price);
+  const requestedAmount = req.body?.solAmount === undefined ? null : Number(req.body.solAmount);
+  if (!Number.isFinite(price) || price <= 0) return res.status(400).json({ error: "token price is unavailable or invalid" });
+  if (requestedAmount !== null && (!Number.isFinite(requestedAmount) || requestedAmount <= 0)) {
+    return res.status(400).json({ error: "solAmount must be a positive number" });
+  }
+
   const openCount = findAll("positions", p => p.status === "open").length;
-  if (openCount >= cfg.max_positions) return res.status(400).json({ error: "max positions reached" });
-  const alloc = cfg.balance * cfg.max_alloc;
-  const amount = Math.min(solAmount || alloc, alloc);
-  const slippage = 0.01; const fee = 0.0025;
-  const execPrice = token.price * (1 + slippage);
-  const qty = (amount * (1 - fee)) / execPrice;
-  const positionId = Date.now();
-  insert("positions", { id: positionId, mint, qty, entry_price: execPrice, sol_invested: amount, status: "open", created_at: new Date().toISOString() });
-  cfg.balance -= amount;
-  // Record ledger entry
-  insert("ledger", { type: "trade_open", amount: -amount, balance: cfg.balance, created_at: new Date().toISOString() });
+  if (openCount >= Number(cfg.max_positions)) return res.status(400).json({ error: "max positions reached" });
+
+  const balance = Number(cfg.balance);
+  const maxAlloc = Number(cfg.max_alloc);
+  if (!Number.isFinite(balance) || balance <= 0 || !Number.isFinite(maxAlloc) || maxAlloc <= 0 || maxAlloc > 1) {
+    return res.status(400).json({ error: "portfolio configuration is invalid" });
+  }
+  const allocationLimit = balance * maxAlloc;
+  const amount = requestedAmount === null ? allocationLimit : requestedAmount;
+  if (amount > allocationLimit + 1e-12) return res.status(400).json({ error: "requested amount exceeds the configured per-trade allocation limit" });
+  if (amount > balance) return res.status(400).json({ error: "insufficient paper balance" });
+
+  const slippage = 0.01;
+  const feeRate = 0.0025;
+  const execPrice = price * (1 + slippage);
+  const fee = amount * feeRate;
+  const qty = (amount - fee) / execPrice;
+  if (!Number.isFinite(qty) || qty <= 0) return res.status(400).json({ error: "trade quantity could not be calculated" });
+
+  const positionId = Date.now() + Math.floor(Math.random() * 1000);
+  const now = new Date().toISOString();
+  db.positions.push({
+    id: positionId, mint, qty, remaining_qty: qty, exit_qty: 0,
+    entry_price: execPrice, sol_invested: amount, entry_fee: fee,
+    exits: [], status: "open", created_at: now
+  });
+  cfg.balance = balance - amount;
+  db.ledger.push({ type: "trade_open", positionId, amount: -amount, fee, balance: cfg.balance, created_at: now });
   saveDb(db);
-  res.json({ ok: true, mint, qty, execPrice, fee, slippage });
+  broadcast({ type: "position_opened", position: db.positions[db.positions.length - 1], portfolio: { balance: cfg.balance } });
+  res.json({ ok: true, mint, positionId, qty, execPrice, fee, slippage });
 });
 
 app.post("/partial-exit", (req, res) => {
-  const { positionId, qty } = req.body || {};
-  const pos = find("positions", p => p.id === positionId);
+  const { positionId } = req.body || {};
+  const requestedQty = Number(req.body?.qty);
+  const pos = find("positions", p => String(p.id) === String(positionId));
   if (!pos) return res.status(404).json({ error: "position not found" });
+  if (pos.status !== "open") return res.status(400).json({ error: "position is already closed" });
+  if (!Number.isFinite(requestedQty) || requestedQty <= 0) return res.status(400).json({ error: "qty must be a positive number" });
+
+  const remainingQty = Number(pos.remaining_qty ?? (Number(pos.qty) - Number(pos.exit_qty || 0)));
   const token = find("tokens", t => t.mint === pos.mint);
-  const exitPrice = token.price * 0.99;
-  const proceeds = qty * exitPrice * (1 - 0.0025);
-  update("positions", p => p.id === positionId, {
-    exit_qty: (pos.exit_qty || 0) + qty,
-    exit_price: exitPrice,
-    status: pos.qty - qty <= 0 ? "closed" : "open"
-  });
-  db.portfolio_config.balance += proceeds;
-  // Record ledger entry
-  insert("ledger", { type: "trade_close", amount: proceeds, balance: db.portfolio_config.balance, created_at: new Date().toISOString() });
+  const marketPrice = Number(token?.price);
+  if (!Number.isFinite(marketPrice) || marketPrice <= 0) return res.status(400).json({ error: "current token price is unavailable or invalid" });
+  if (!Number.isFinite(remainingQty) || remainingQty <= 0) return res.status(400).json({ error: "position has no remaining quantity" });
+  if (requestedQty > remainingQty + Math.max(1e-12, remainingQty * 1e-9)) {
+    return res.status(400).json({ error: "exit quantity exceeds remaining position quantity", remainingQty });
+  }
+
+  const qty = Math.min(requestedQty, remainingQty);
+  const slippage = 0.01;
+  const feeRate = 0.0025;
+  const exitPrice = marketPrice * (1 - slippage);
+  const grossProceeds = qty * exitPrice;
+  const fee = grossProceeds * feeRate;
+  const proceeds = grossProceeds - fee;
+  const now = new Date().toISOString();
+  pos.remaining_qty = Math.max(0, remainingQty - qty);
+  pos.exit_qty = Number(pos.exit_qty || 0) + qty;
+  pos.exits = [...(pos.exits || []), { qty, marketPrice, exitPrice, fee, proceeds, created_at: now }];
+  pos.status = pos.remaining_qty <= Math.max(1e-12, Number(pos.qty) * 1e-9) ? "closed" : "open";
+  if (pos.status === "closed") pos.remaining_qty = 0;
+  pos.last_exit_price = exitPrice;
+  pos.updated_at = now;
+  db.portfolio_config.balance = Number(db.portfolio_config.balance) + proceeds;
+  db.ledger.push({ type: "trade_close", positionId: pos.id, qty, amount: proceeds, fee, balance: db.portfolio_config.balance, created_at: now });
   saveDb(db);
-  res.json({ ok: true, positionId, qty, exitPrice, proceeds });
+  broadcast({ type: "position_updated", position: pos, portfolio: { balance: db.portfolio_config.balance } });
+  res.json({ ok: true, positionId: pos.id, qty, remainingQty: pos.remaining_qty, exitPrice, fee, proceeds, status: pos.status });
 });
 
 app.post("/risk-veto", (req, res) => {
