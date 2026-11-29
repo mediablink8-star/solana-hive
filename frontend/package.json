@@ -18,8 +18,7 @@
     "zustand": "^4.5.0",
     "date-fns": "^3.3.0",
     "clsx": "^2.1.0",
-    "lucide-react": "^0.330.0",
-    "lightweight-charts": "^4.1.3"
+    "lucide-react": "^0.330.0"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
