@@ -89,7 +89,7 @@ export function PositionAllocationChart({
 
     chartRef.current = chart;
 
-    const series = chart.addSeries('Histogram' as any, {
+    const series = chart.addHistogramSeries({
       color: CYAN,
       base: 0,
       priceLineVisible: false,
