@@ -163,6 +163,7 @@ app.get("/", (req, res) => res.json({ status: "ok", service: "solana-hive-backen
 app.get("/health", (req, res) => res.json({ status: "ok", time: new Date().toISOString() }));
 app.get("/agents", (req, res) => res.json(db.agents));
 app.get("/tokens", (req, res) => res.json(db.tokens));
+app.get("/snapshots", (req, res) => res.json(db.snapshots.slice().reverse().slice(0, 500)));
 app.get("/decisions", (req, res) => res.json(db.decisions.slice().reverse().slice(0, 200)));
 
 app.post("/scan", async (req, res) => {
@@ -204,6 +205,7 @@ app.post("/scan", async (req, res) => {
       }
       count++;
     }
+    broadcast({ type: "tokens_updated", scanned: count, at: new Date().toISOString() });
     res.json({ scanned: count });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
