@@ -2,9 +2,27 @@ import express from "express";
 import { WebSocketServer } from "ws";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { dirname, join } from "path";
+import { timingSafeEqual } from "crypto";
 
 const app = express();
 app.use(express.json());
+
+// Protect all HTTP API routes with a server-side shared secret. The frontend
+// must call the same-origin Next.js proxy; never expose this secret as NEXT_PUBLIC_*.
+app.use((req, res, next) => {
+  if (req.path === "/" || req.path === "/health") return next();
+  const expected = process.env.API_SECRET;
+  if (!expected) {
+    return res.status(503).json({ error: "API_AUTH_NOT_CONFIGURED", message: "Set API_SECRET before exposing the API." });
+  }
+  const supplied = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const a = Buffer.from(supplied);
+  const e = Buffer.from(expected);
+  if (a.length !== e.length || !timingSafeEqual(a, e)) {
+    return res.status(401).json({ error: "UNAUTHORIZED" });
+  }
+  next();
+});
 
 // CORS for Vercel frontend
 app.use((req, res, next) => {
