@@ -1,7 +1,6 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
-import dynamic from 'next/dynamic';
+import React, { useState } from 'react';
 import { useTokens, useAgents, useDecisions, usePortfolio, useValidation, useWebSocket, useHealth } from '@/hooks/useApi';
 import { clsx } from 'clsx';
 import type { Token, AgentDecision, Position, Agent } from '@/types';
@@ -13,22 +12,6 @@ import {
   DataFlowLine,
   GlowRing 
 } from '@/components/UI';
-
-const SpiderHive = dynamic(() => import('@/components/SpiderHive').then(mod => mod.SpiderHive), {
-  ssr: false,
-  loading: () => (
-    <div className="w-full h-full glass flex items-center justify-center">
-      <div className="text-center stagger-children">
-        <div className="relative w-20 h-20 mx-auto mb-4">
-          <div className="absolute inset-0 border-2 border-cyan/30 border-t-transparent rounded-full animate-spin" />
-          <div className="absolute inset-4 border-2 border-purple/30 border-r-transparent rounded-full animate-spin" style={{ animationDirection: 'reverse', animationDuration: '1.5s' }} />
-          <div className="absolute inset-8 border-2 border-green/30 border-b-transparent rounded-full animate-spin" />
-        </div>
-        <p className="text-hive-textMuted font-mono text-sm">Initializing Hive Network...</p>
-      </div>
-    </div>
-  ),
-});
 
 const AGENT_ROLES: Record<string, string> = {
   'Token Scout': 'Market Discovery',
@@ -396,7 +379,7 @@ function ValidationProgress({ validationStatus, validationReport }: { validation
 }
 
 export default function CommandCenterClient() {
-  const { tokens, error: tokensError } = useTokens();
+  const { tokens, error: tokensError, scanNow } = useTokens();
   const { agents, error: agentsError } = useAgents();
   const { decisions } = useDecisions();
   const { portfolio, positions, portfolioConfig } = usePortfolio();
@@ -404,6 +387,7 @@ export default function CommandCenterClient() {
   const { wsConnected, connectionMode, lastHeartbeat } = useWebSocket();
   const { health, error: healthError } = useHealth();
 
+  const [isScanning, setIsScanning] = useState(false);
   const [validationStatus, setValidationStatus] = React.useState<{ start: string; tokens: number; now: string } | null>(null);
   const [validationReport, setValidationReport] = React.useState<{ tokens: number; decisions: number; positions: number; generatedAt: string } | null>(null);
 
@@ -424,214 +408,152 @@ export default function CommandCenterClient() {
 
   const dailyPnl = positions.reduce((sum, p) => sum + (p.unrealized_pnl || 0), 0);
 
+  const totalValue = portfolioConfig
+    ? portfolioConfig.balance + positions.reduce((sum, p) => sum + p.sol_invested + (p.unrealized_pnl || 0), 0)
+    : 0;
+  const unrealizedPnl = positions.reduce((sum, p) => sum + (p.unrealized_pnl || 0), 0);
+  const todayDecisions = decisions.filter(d => new Date(d.created_at).toDateString() === new Date().toDateString()).length;
+
+  const runScan = async () => {
+    if (isScanning) return;
+    setIsScanning(true);
+    try { await scanNow(); } finally { setIsScanning(false); }
+  };
+
+  const money = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 4 });
+  const shortMint = (mint: string) => mint ? `${mint.slice(0, 5)}…${mint.slice(-5)}` : '—';
+
   return (
-    <div className="space-y-6 lg:space-y-8 animate-fade-in-up">
-      {/* Top Bar - System Identity & Status */}
-      <GlassPanel variant="elevated" glow="cyan" className="px-6 py-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="relative">
-              <GlowRing size={40} color="cyan" intensity={1.2} />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <svg className="w-8 h-8 text-gradient-cyan" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M12 22V12M12 12L2 8.5M12 12L22 8.5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </div>
-            </div>
-            <div>
-              <h1 className="text-gradient-cyan font-display font-bold text-2xl lg:text-3xl tracking-tight">SOLANA HIVE</h1>
-              <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">AUTONOMOUS AI TRADING INTELLIGENCE</p>
-            </div>
-          </div>
-          
-          <div className="flex items-center gap-4 flex-wrap">
-            <GlassPanel variant="subtle" glow={connectionMode === 'websocket' ? 'green' : connectionMode === 'polling' ? 'yellow' : 'red'} className="px-4 py-2 flex items-center gap-2">
-              <GlowRing size={12} color={connectionMode === 'websocket' ? 'green' : connectionMode === 'polling' ? 'yellow' : 'red'} intensity={connectionMode === 'polling' ? 2 : 1} />
-              <span className={clsx('text-xs font-mono', connectionMode === 'websocket' ? 'text-green' : connectionMode === 'polling' ? 'text-yellow' : 'text-red')}>
-                {connectionMode.toUpperCase()}
-              </span>
-            </GlassPanel>
-            
-            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 glass rounded-full border border-hive-border/50">
-              <span className="text-hive-textDim text-xs font-mono">SYSTEM</span>
-              <span className="text-cyan font-mono text-xs">{health?.status?.toUpperCase() || 'CHECKING...'}</span>
-            </div>
-          </div>
+    <div className="cc-shell">
+      <header className="cc-header">
+        <div>
+          <div className="cc-eyebrow"><span className="cc-live-dot" /> SOLANA HIVE <span className="cc-eyebrow-divider">/</span> PAPER TRADING TERMINAL</div>
+          <h1 className="cc-title">Command center</h1>
+          <p className="cc-subtitle">A clear view of market discovery, risk signals and simulated execution.</p>
         </div>
-      </GlassPanel>
+        <div className="cc-header-actions">
+          <div className="cc-status"><span className={health?.status === 'ok' ? 'cc-status-dot good' : 'cc-status-dot warn'} />{health?.status === 'ok' ? 'API OPERATIONAL' : 'CHECKING API'}</div>
+          <button className="cc-scan-button" onClick={runScan} disabled={isScanning}>
+            <span className={isScanning ? 'cc-spin' : ''}>↻</span> {isScanning ? 'Scanning…' : 'Run market scan'}
+          </button>
+        </div>
+      </header>
 
-      {/* Key Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 stagger-children">
-        <MetricCard
-          label="Total Portfolio Value"
-          value={`${totalValue.toFixed(4)} SOL`}
-          change={`${dailyPnl >= 0 ? '+' : ''}${dailyPnl.toFixed(4)} SOL today`}
-          trend={dailyPnl >= 0 ? 'up' : dailyPnl < 0 ? 'down' : 'neutral'}
-          icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>}
-          glow="cyan"
-        />
-        <MetricCard
-          label="Available Balance"
-          value={`${portfolioConfig?.balance.toFixed(4) || '0'} SOL`}
-          change={`Max ${(portfolioConfig?.max_alloc || 0.1) * 100}% per position`}
-          trend="neutral"
-          icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" strokeWidth="1.5" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-4" strokeWidth="1.5" /><path d="M3 11h18" strokeWidth="1.5" /></svg>}
-          glow="purple"
-        />
-        <MetricCard
-          label="Open Positions"
-          value={`${positions.length} / ${portfolioConfig?.max_positions || 3}`}
-          change={positions.length >= (portfolioConfig?.max_positions || 3) ? 'Max reached' : 'Slots available'}
-          trend={positions.length >= (portfolioConfig?.max_positions || 3) ? 'down' : 'neutral'}
-          icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" strokeWidth="1.5" /><rect x="2" y="6" width="20" height="14" rx="2" strokeWidth="1.5" /></svg>}
-          glow="green"
-        />
-        <MetricCard
-          label="Today's Decisions"
-          value={decisions.filter(d => new Date(d.created_at).toDateString() === new Date().toDateString()).length}
-          change={decisions.length > 0 ? `${decisions.length} total` : 'No decisions yet'}
-          trend="neutral"
-          icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" strokeWidth="1.5" /></svg>}
-          glow="gold"
-        />
-      </div>
+      {(tokensError || agentsError || healthError) && (
+        <div className="cc-alert"><strong>Connection notice</strong><span>{tokensError || agentsError || healthError}</span></div>
+      )}
 
-      {/* Main Grid - Hive Network Dominates */}
-      <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr_320px] gap-6">
-        {/* Left Sidebar - Navigation */}
-        <aside className="lg:col-span-1 space-y-6">
-          <GlassPanel variant="strong" glow="cyan" scanlines className="p-4">
-            <nav className="space-y-2">
-              {[
-                { id: 'command-center', label: 'Command Center', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" strokeWidth="1.5" /><path d="M8 21h8M12 17v4" strokeWidth="1.5" strokeLinecap="round" /></svg> },
-                { id: 'hive-network', label: 'Hive Network', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" strokeWidth="1.5" /><path d="M12 1v4M12 19v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" strokeWidth="1.5" strokeLinecap="round" /></svg> },
-                { id: 'agent-hq', label: 'Agent HQ', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" strokeWidth="1.5" /><circle cx="9" cy="7" r="4" strokeWidth="1.5" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" strokeWidth="1.5" /></svg> },
-                { id: 'live-chat', label: 'Live Chat', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeWidth="1.5" /></svg> },
-                { id: 'token-scanner', label: 'Token Scanner', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" strokeWidth="1.5" /><path d="M21 21l-4.35-4.35" strokeWidth="1.5" strokeLinecap="round" /></svg> },
-                { id: 'open-positions', label: 'Open Positions', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" strokeWidth="1.5" /><rect x="2" y="6" width="20" height="14" rx="2" strokeWidth="1.5" /></svg> },
-                { id: 'trade-history', label: 'Trade History', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M3 3v18h18M3 3l18 18" strokeWidth="1.5" /></svg> },
-                { id: 'portfolio-analytics', label: 'Portfolio', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6" strokeWidth="1.5" strokeLinecap="round" /></svg> },
-                { id: 'risk-management', label: 'Risk Management', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" strokeWidth="1.5" /><path d="M12 9v4M12 17h.01" strokeWidth="1.5" strokeLinecap="round" /></svg> },
-                { id: 'wallet', label: 'Wallet', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" strokeWidth="1.5" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-4" strokeWidth="1.5" /><path d="M3 11h18" strokeWidth="1.5" /></svg> },
-                { id: 'strategy-lab', label: 'Strategy Lab', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg> },
-                { id: 'system-logs', label: 'System Logs', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" strokeWidth="1.5" /><path d="M16 13H8M16 17H8M10 9H8" strokeWidth="1.5" strokeLinecap="round" /></svg> },
-                { id: 'validation-progress', label: 'Validation', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" strokeWidth="1.5" /></svg> },
-                { id: 'settings', label: 'Settings', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" strokeWidth="1.5" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" strokeWidth="1.5" /></svg> },
-              ].map((item) => (
-                <a 
-                  key={item.id}
-                  href={`/${item.id}`}
-                  className="flex items-center gap-3 px-3 py-2.5 glass rounded-xl border border-hive-border/30 hover:border-cyan/30 hover:border-glow-cyan hover:bg-hive-bgCardHover/50 transition-all duration-300 group"
-                >
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan/10 to-purple/10 flex items-center justify-center text-cyan group-hover:text-gradient-cyan transition-colors">
-                    {item.icon}
-                  </div>
-                  <span className="font-medium text-sm text-hive-text group-hover:text-gradient-cyan transition-colors">{item.label}</span>
-                </a>
-              ))}
-            </nav>
-          </GlassPanel>
-        </aside>
+      <section className="cc-metrics" aria-label="Portfolio overview">
+        <article className="cc-metric cc-metric-primary">
+          <div className="cc-metric-top"><span>PORTFOLIO EQUITY</span><span className="cc-metric-mark">01</span></div>
+          <div className="cc-metric-value">{money(totalValue)} <small>SOL</small></div>
+          <div className="cc-metric-foot">Paper account value · simulated</div>
+        </article>
+        <article className="cc-metric">
+          <div className="cc-metric-top"><span>AVAILABLE BALANCE</span><span className="cc-metric-mark">02</span></div>
+          <div className="cc-metric-value">{money(portfolioConfig?.balance || 0)} <small>SOL</small></div>
+          <div className="cc-metric-foot">Unallocated paper funds</div>
+        </article>
+        <article className="cc-metric">
+          <div className="cc-metric-top"><span>UNREALIZED P&amp;L</span><span className="cc-metric-mark">03</span></div>
+          <div className={`cc-metric-value ${unrealizedPnl >= 0 ? 'positive' : 'negative'}`}>{unrealizedPnl >= 0 ? '+' : ''}{money(unrealizedPnl)} <small>SOL</small></div>
+          <div className="cc-metric-foot">{positions.length} open simulated position{positions.length === 1 ? '' : 's'}</div>
+        </article>
+        <article className="cc-metric">
+          <div className="cc-metric-top"><span>MARKET COVERAGE</span><span className="cc-metric-mark">04</span></div>
+          <div className="cc-metric-value">{tokens.length.toLocaleString('en-US')} <small>TOKENS</small></div>
+          <div className="cc-metric-foot">{todayDecisions} decisions recorded today</div>
+        </article>
+      </section>
 
-        {/* Center - Hive Network (DOMINATES) */}
-        <main className="lg:col-span-1 space-y-6 min-w-0">
-          <GlassPanel variant="elevated" glow="cyan" className="overflow-hidden" style={{ minHeight: '70vh' }}>
-            <div className="px-4 py-3 border-b border-hive-border/50 flex items-center justify-between">
-              <h3 className="font-semibold text-hive-text flex items-center gap-2">
-                <GlowRing size={16} color="cyan" intensity={0.8} />
-                Hive Network
-              </h3>
-              <div className="flex items-center gap-3">
-                <span className="text-hive-textDim text-xs font-mono hidden sm:block">8 Agents Active</span>
-                <GlowRing size={12} color="cyan" intensity={1.5} />
-                <GlassPanel variant="subtle" glow={connectionMode === 'websocket' ? 'green' : 'yellow'} className="px-3 py-1 flex items-center gap-1.5">
-                  <span className="text-[10px] font-mono">{connectionMode === 'websocket' ? 'LIVE' : 'POLLING'}</span>
-                </GlassPanel>
+      <section className="cc-main-grid">
+        <article className="cc-panel cc-market-panel">
+          <div className="cc-panel-heading">
+            <div><div className="cc-section-kicker">DISCOVERY FEED</div><h2>Market watch</h2><p>Highest-liquidity assets from the latest scan</p></div>
+            <a className="cc-text-link" href="/token-scanner">Open scanner <span>↗</span></a>
+          </div>
+          <div className="cc-table-wrap">
+            <table className="cc-table">
+              <thead><tr><th>ASSET</th><th>PRICE</th><th>LIQUIDITY</th><th>24H CHANGE</th><th>UPDATED</th></tr></thead>
+              <tbody>
+                {tokens.slice(0, 7).map(token => (
+                  <tr key={token.mint}>
+                    <td><div className="cc-asset"><span className="cc-token-avatar">{(token.symbol || '?').slice(0, 1).toUpperCase()}</span><span><strong>{token.symbol || 'Unknown'}</strong><small>{shortMint(token.mint)}</small></span></div></td>
+                    <td className="cc-number">${(token.price || 0).toLocaleString('en-US', { maximumSignificantDigits: 7 })}</td>
+                    <td className="cc-number">${money(token.liquidity || 0)}</td>
+                    <td><span className={`cc-change ${(token.priceChange24h || 0) >= 0 ? 'positive' : 'negative'}`}>{(token.priceChange24h || 0) >= 0 ? '+' : ''}{(token.priceChange24h || 0).toFixed(2)}%</span></td>
+                    <td className="cc-muted">{token.updated_at ? new Date(token.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                  </tr>
+                ))}
+                {tokens.length === 0 && <tr><td colSpan={5} className="cc-empty">No market data yet. Run a scan to request the latest token feed.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="cc-panel-footer"><span><i className="cc-live-dot" /> Auto-refreshing market data</span><span>{tokens.length} assets tracked</span></div>
+        </article>
+
+        <article className="cc-panel cc-agents-panel">
+          <div className="cc-panel-heading">
+            <div><div className="cc-section-kicker">DECISION PIPELINE</div><h2>Agent roster</h2><p>Current status of the analysis roles</p></div>
+            <a className="cc-text-link" href="/agent-hq">View all <span>↗</span></a>
+          </div>
+          <div className="cc-agent-list">
+            {agents.map(agent => (
+              <div className="cc-agent-row" key={agent.id}>
+                <span className={`cc-agent-indicator ${agent.status === 'idle' ? 'idle' : 'active'}`} />
+                <span className="cc-agent-name">{agent.name}</span>
+                <span className={`cc-agent-state ${agent.status === 'idle' ? 'idle' : 'active'}`}>{agent.status}</span>
               </div>
-            </div>
-            <div className="h-[70vh] lg:h-[80vh] p-4">
-              <SpiderHive 
-                onNodeClick={(node) => {
-                  console.log('Node clicked:', node);
-                }} 
-              />
-            </div>
-          </GlassPanel>
-        </main>
+            ))}
+            {agents.length === 0 && <div className="cc-empty">Agent status is not available yet.</div>}
+          </div>
+          <div className="cc-agent-note"><span>i</span><p>These are rule-based analysis roles. They are not independent LLM agents.</p></div>
+        </article>
+      </section>
 
-        {/* Right Panel - Intelligence Feed */}
-        <aside className="lg:col-span-1 space-y-6">
-          {/* Agent Status */}
-          <GlassPanel variant="strong" glow="purple" scanlines>
-            <div className="px-1 py-4 border-b border-hive-border/50 flex items-center justify-between">
-              <h3 className="font-semibold text-hive-text flex items-center gap-2">
-                <GlowRing size={16} color="purple" intensity={0.8} />
-                Agent Status
-              </h3>
-              <span className="text-hive-textDim text-xs font-mono">{agents.length} agents</span>
-            </div>
-            <div className="p-1 space-y-3 max-h-[300px] overflow-y-auto">
-              {agents.map(agent => (
-                <AgentStatusCard key={agent.id} agent={agent} />
-              ))}
-            </div>
-          </GlassPanel>
+      <section className="cc-lower-grid">
+        <article className="cc-panel">
+          <div className="cc-panel-heading">
+            <div><div className="cc-section-kicker">AUDIT TRAIL</div><h2>Recent decisions</h2><p>Latest recommendations generated by the analysis pipeline</p></div>
+            <a className="cc-text-link" href="/system-logs">Activity log <span>↗</span></a>
+          </div>
+          <div className="cc-decision-list">
+            {decisions.slice(0, 6).map(decision => (
+              <div className="cc-decision-row" key={decision.id}>
+                <span className={`cc-decision-tag ${decision.recommendation.toLowerCase()}`}>{decision.recommendation}</span>
+                <span className="cc-decision-agent">{decision.agent}<small>{shortMint(decision.mint)}</small></span>
+                <span className="cc-decision-confidence">{decision.confidence}%<small>confidence</small></span>
+                <span className="cc-muted cc-decision-time">{new Date(decision.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+              </div>
+            ))}
+            {decisions.length === 0 && <div className="cc-empty">No decisions recorded. Run an analysis cycle from a token detail page.</div>}
+          </div>
+        </article>
 
-          {/* Live Market Intelligence */}
-          <GlassPanel variant="strong" glow="cyan" scanlines>
-            <div className="px-1 py-4 border-b border-hive-border/50 flex items-center justify-between">
-              <h3 className="font-semibold text-hive-text flex items-center gap-2">
-                <GlowRing size={16} color="cyan" intensity={0.8} />
-                Market Intelligence
-              </h3>
-              <span className="text-hive-textDim text-xs font-mono">{tokens.length} tokens</span>
-            </div>
-            <div className="p-1 divide-y divide-hive-border/30">
-              {tokens.slice(0, 5).map((token) => (
-                <div key={token.mint} className="px-1 py-3 hover:bg-hive-bgCardHover/50 transition-colors">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-green/20 to-cyan/20 flex items-center justify-center">
-                        <span className="text-xs font-bold text-green">{token.symbol?.charAt(0) || '$'}</span>
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-medium text-sm truncate">{token.symbol || 'Unknown'}</p>
-                        <p className="text-hive-textDim text-xs truncate">{token.mint.slice(0, 10)}...</p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-mono text-sm text-gradient-cyan">${token.price?.toFixed(6) || '0'}</p>
-                      <p className="text-hive-textDim text-[10px]">${(token.liquidity || 0).toLocaleString()} liq</p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-              {tokens.length === 0 && (
-                <div className="px-1 py-6 text-center text-hive-textDim">
-                  <GlowRing size={32} color="cyan" intensity={0.5} className="mx-auto mb-2" />
-                  <p className="text-sm">Scanner running...</p>
-                  <p className="text-xs mt-1">Fetches every 30s</p>
-                </div>
-              )}
-            </div>
-          </GlassPanel>
+        <article className="cc-panel">
+          <div className="cc-panel-heading">
+            <div><div className="cc-section-kicker">SIMULATED EXECUTION</div><h2>Open positions</h2><p>Exposure in the paper portfolio</p></div>
+            <a className="cc-text-link" href="/open-positions">Positions <span>↗</span></a>
+          </div>
+          <div className="cc-position-list">
+            {positions.slice(0, 5).map(position => (
+              <div className="cc-position-row" key={position.id}>
+                <span className="cc-position-symbol">{(position.symbol || '◎').slice(0, 1).toUpperCase()}</span>
+                <span className="cc-position-name"><strong>{position.symbol || shortMint(position.mint)}</strong><small>{position.qty.toFixed(4)} units</small></span>
+                <span className={`cc-position-pnl ${(position.unrealized_pnl || 0) >= 0 ? 'positive' : 'negative'}`}>{(position.unrealized_pnl || 0) >= 0 ? '+' : ''}{(position.unrealized_pnl || 0).toFixed(4)} SOL</span>
+              </div>
+            ))}
+            {positions.length === 0 && <div className="cc-empty">No open positions. Paper trades will appear here.</div>}
+          </div>
+          <div className="cc-panel-footer"><span>Position limit</span><strong>{positions.length} / {portfolioConfig?.max_positions || 3}</strong></div>
+        </article>
+      </section>
 
-          {/* Validation Progress */}
-          <ValidationProgress validationStatus={validationStatus} validationReport={validationReport} />
-        </aside>
-      </div>
-
-      {/* Bottom Row - Full Width Panels */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <RecentDecisions decisions={decisions} />
-        <OpenPositionsList positions={positions} />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <LiveTokens tokens={tokens} />
-        <SystemHealth wsConnected={wsConnected} connectionMode={connectionMode} lastHeartbeat={lastHeartbeat} health={health} />
-      </div>
+      <footer className="cc-footer">
+        <span><i className="cc-live-dot" /> BACKEND {health?.status === 'ok' ? 'HEALTHY' : 'STATUS UNKNOWN'}</span>
+        <span>DATA MODE: AUTHENTICATED REST POLLING</span>
+        <span>EXECUTION: PAPER ONLY · NO WALLET SIGNING</span>
+      </footer>
     </div>
   );
 }
