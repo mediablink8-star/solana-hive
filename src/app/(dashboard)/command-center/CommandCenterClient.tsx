@@ -440,16 +440,17 @@ function AgentSpiderNetwork() {
       context.lineWidth = 1.15;
       context.strokeStyle = color;
       context.globalAlpha = 0.8;
-      for (let leg = 0; leg < 4; leg++) {
-        const side = leg < 2 ? -1 : 1;
-        const row = leg % 2;
-        const swing = Math.sin(time * 0.009 + leg * 1.7) * 2.2;
-        const startX = (row ? 0.2 : -0.2) * size;
+      for (let leg = 0; leg < 8; leg++) {
+        const side = leg < 4 ? -1 : 1;
+        const row = leg % 4;
+        const reach = row < 2 ? -1 : 1;
+        const swing = Math.sin(time * 0.009 + leg * 0.85) * 2.2;
+        const startX = (row - 1.5) * 0.42 * size;
         const startY = side * 0.8 * size;
         context.beginPath();
         context.moveTo(startX, startY);
-        context.lineTo(startX + (row ? 4 : -4) * size + swing, side * 3.1 * size);
-        context.lineTo(startX + (row ? 6 : -6) * size + swing, side * 5.2 * size);
+        context.lineTo(startX + reach * 3.8 * size + swing, side * 2.9 * size);
+        context.lineTo(startX + reach * 5.8 * size + swing, side * 5.0 * size);
         context.stroke();
       }
       context.globalAlpha = 0.18;
@@ -560,7 +561,7 @@ function AgentSpiderNetwork() {
         <span className="cc-network-mode"><i /> VISUAL SIMULATION</span>
       </div>
       <canvas ref={canvasRef} className="cc-network-canvas" />
-      <div className="cc-network-foot"><span>8 DIGITAL NODES</span><span>NETWORK VISUALIZATION · NOT A LIVE EXECUTION FEED</span></div>
+      <div className="cc-network-foot"><span>8 MOBILE AGENTS</span><span>NETWORK VISUALIZATION · NOT A LIVE EXECUTION FEED</span></div>
     </section>
   );
 }
