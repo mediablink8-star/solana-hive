@@ -26,7 +26,7 @@ test("authenticated analysis and paper trading preserve the ledger", async () =>
   const seed = {
     agents: [],
     tokens: [{
-      mint, symbol: "TEST", name: "Test Token", price: 2,
+      mint, symbol: "TEST", name: "Test Token", price: 200, priceSol: 0.5, solUsd: 400,
       liquidity: 500000, volume24h: 100000, priceChange24h: 8,
       fdv: 1000000, marketCap: 1000000,
       txns24h: { buys: 140, sells: 60 }, updated_at: new Date().toISOString()
@@ -71,6 +71,7 @@ test("authenticated analysis and paper trading preserve the ledger", async () =>
     assert.equal(buyResponse.status,201);
     const buy = await buyResponse.json();
     assert.ok(buy.qty>0);
+    assert.ok(Math.abs(buy.execPrice-0.5025)<1e-8,"execution price must be SOL-denominated");
     assert.equal(buy.balance,0.95);
 
     const tooMuch = await request("/partial-exit",{method:"POST",body:JSON.stringify({positionId:buy.positionId,qty:buy.qty+1})});
