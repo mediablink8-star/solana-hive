@@ -42,9 +42,13 @@ class ApiClient {
     });
 
     if (!response.ok) {
-      throw new Error(`${response.status} ${response.statusText}`);
+      let detail = response.statusText;
+      try {
+        const payload = await response.clone().json();
+        detail = payload.error || payload.message || detail;
+      } catch {}
+      throw new Error(`${response.status}: ${detail}`);
     }
-
     return response.json();
   }
 
@@ -138,31 +142,7 @@ class ApiClient {
   }
 
   async getPerformanceMetrics(): Promise<PerformanceMetrics> {
-    // This would be a new endpoint - for now compute from positions and decisions
-    const portfolio = await this.getPortfolio();
-    const decisions = await this.getDecisions();
-    
-    // Compute basic metrics
-    const openPositions = portfolio.openPositions;
-    let totalUnrealized = 0;
-    let totalRealized = 0;
-    
-    // This is a placeholder - real implementation would come from backend
-    return {
-      totalRealizedPnl: totalRealized,
-      totalUnrealizedPnl: totalUnrealized,
-      netROI: portfolio.config.balance > 0 ? ((portfolio.config.balance - 1) / 1) * 100 : 0,
-      winRate: 0,
-      avgProfit: 0,
-      avgLoss: 0,
-      maxDrawdown: 0,
-      profitFactor: 0,
-      totalTrades: 0,
-      winningTrades: 0,
-      losingTrades: 0,
-      feesPaid: 0,
-      slippageCost: 0,
-    };
+    return this.request<PerformanceMetrics>('/performance');
   }
 
   // Validation
@@ -187,8 +167,7 @@ class ApiClient {
   }
 
   async getSnapshots(): Promise<Snapshot[]> {
-    // Would need a new endpoint
-    return [];
+    return this.request<Snapshot[]>('/snapshots');
   }
 
   // WebSocket
