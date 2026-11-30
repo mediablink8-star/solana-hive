@@ -478,7 +478,12 @@ export default function TokenScannerClient() {
                   </div>
                   <div className="flex items-end gap-2"><span className="text-3xl font-bold font-mono text-gradient-cyan">{analysisResult.score}/100</span><span className="text-xs text-hive-textDim pb-1">confidence {analysisResult.confidence}%</span></div>
                   {analysisResult.flags?.length ? <div className="text-sm text-red">{analysisResult.flags.join(' • ')}</div> : <div className="text-sm text-green">No configured risk flags triggered.</div>}
-                  <p className="text-xs text-hive-textDim">Social sentiment and holder concentration are not included in this score.</p>
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-lg bg-hive-bg/60 p-2"><span className="text-hive-textDim block">Organic score</span><strong className="text-hive-text">{analysisResult.metrics?.organicScore || 'N/A'}</strong></div>
+                    <div className="rounded-lg bg-hive-bg/60 p-2"><span className="text-hive-textDim block">Holders</span><strong className="text-hive-text">{analysisResult.metrics?.holderCount?.toLocaleString?.() || 'N/A'}</strong></div>
+                    <div className="rounded-lg bg-hive-bg/60 p-2"><span className="text-hive-textDim block">Jupiter verified</span><strong className="text-hive-text">{analysisResult.metrics?.isVerified == null ? 'N/A' : analysisResult.metrics.isVerified ? 'Yes' : 'No'}</strong></div>
+                  </div>
+                  <p className="text-xs text-hive-textDim">Social sentiment and LP-lock status are not included in this risk screen.</p>
                   <div className="space-y-2">{analysisResult.decisions?.map((decision: any) => <div key={decision.id} className="flex justify-between gap-3 text-xs border-t border-hive-border/40 pt-2"><span className="text-hive-textDim">{decision.agent}</span><span className="text-hive-text text-right">{decision.recommendation} · {decision.findings}</span></div>)}</div>
                 </GlassCard>
               )}

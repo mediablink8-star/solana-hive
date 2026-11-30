@@ -117,13 +117,18 @@ async function fetchDex(url, label = "DexScreener", extraHeaders = {}) {
   return parseDexResponse(response, label);
 }
 let lastJupiterRequestAt = 0;
-async function fetchJupiter(url) {
-  // Jupiter keyless access is limited to 0.5 requests/second; keep a safe 2.1s gap.
-  const wait = Math.max(0, 2100 - (Date.now() - lastJupiterRequestAt));
-  if (wait) await new Promise(resolve => setTimeout(resolve, wait));
-  lastJupiterRequestAt = Date.now();
-  const headers = process.env.JUPITER_API_KEY ? { "x-api-key":process.env.JUPITER_API_KEY } : {};
-  return fetchDex(url, "Jupiter", headers);
+let jupiterQueue = Promise.resolve();
+function fetchJupiter(url) {
+  const task = jupiterQueue.then(async () => {
+    // Jupiter keyless access is limited to 0.5 requests/second; keep a safe 2.1s gap.
+    const wait = Math.max(0, 2100 - (Date.now() - lastJupiterRequestAt));
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    lastJupiterRequestAt = Date.now();
+    const headers = process.env.JUPITER_API_KEY ? { "x-api-key":process.env.JUPITER_API_KEY } : {};
+    return fetchDex(url, "Jupiter", headers);
+  });
+  jupiterQueue = task.catch(() => {});
+  return task;
 }
 const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
 async function getSolUsdDex() {
@@ -255,6 +260,7 @@ async function scanTokens() {
   db.tokens.sort((a,b) => num(b.liquidity)-num(a.liquidity));
   db.tokens = db.tokens.slice(0, 500);
   saveDb();
+  console.log("Market scan completed:", { scanned:scanned.length, source });
   recordEvent("scan_completed", { scanned:scanned.length, source });
   broadcast({ type:"scan", payload:{ scanned:scanned.length, source }, timestamp:now() });
   return scanned.length;
@@ -273,6 +279,13 @@ function analyseToken(token) {
   if (txns < 20) flags.push("Low 24h transaction activity");
   if (sells > 0 && buys/sells > 5) flags.push("Buy/sell imbalance");
   if (!vol) flags.push("No reported 24h volume");
+  const audit = token.audit || {};
+  if (audit.isSus === true) flags.push("Jupiter flagged this token as suspicious");
+  if (audit.mintAuthorityDisabled === false) flags.push("Mint authority is still enabled");
+  if (audit.freezeAuthorityDisabled === false) flags.push("Freeze authority is still enabled");
+  if (num(audit.topHoldersPercentage) >= 50) flags.push("Top holders control at least 50% of supply");
+  if (num(token.organicScore) > 0 && num(token.organicScore) < 20) flags.push("Very low organic trading score");
+  if (token.isVerified === false) flags.push("Not verified by Jupiter");
 
   const liquidityScore = Math.min(25, Math.log10(Math.max(liq,1)/1000 + 1) * 12);
   const volumeScore = Math.min(20, Math.log10(Math.max(vol,1)/1000 + 1) * 10);
@@ -283,11 +296,17 @@ function analyseToken(token) {
   if (liq < 10000) score -= 25;
   if (change <= -50 || change >= 300) score -= 15;
   if (fdv > 0 && liq > 0 && fdv/liq > 100) score -= 15;
+  if (audit.isSus === true) score -= 30;
+  if (audit.mintAuthorityDisabled === false) score -= 20;
+  if (audit.freezeAuthorityDisabled === false) score -= 20;
+  if (num(audit.topHoldersPercentage) >= 70) score -= 20;
+  if (num(token.organicScore) > 0 && num(token.organicScore) < 20) score -= 10;
+  if (token.isVerified === false) score -= 3;
   score = Math.round(Math.max(0,Math.min(100,score)));
-  const critical = liq < 5000 || change <= -70 || (fdv > 0 && liq > 0 && fdv/liq > 250);
+  const critical = liq < 5000 || change <= -70 || (fdv > 0 && liq > 0 && fdv/liq > 250) || audit.isSus === true || audit.mintAuthorityDisabled === false || audit.freezeAuthorityDisabled === false || num(audit.topHoldersPercentage) >= 70;
   const recommendation = critical || score < 45 ? "REJECT" : score >= 70 && flags.length <= 1 ? "BUY" : "HOLD";
   const confidence = Math.round(Math.min(95, 50 + Math.abs(score-50)*0.8 + (txns > 100 ? 5 : 0)));
-  return { score, recommendation, confidence, flags, metrics:{ liquidity:liq, volume24h:vol, priceChange24h:change, transactions24h:txns, buys24h:buys, sells24h:sells, fdv, fdvToLiquidity:fdv && liq ? round(fdv/liq,2) : null } };
+  return { score, recommendation, confidence, flags, metrics:{ liquidity:liq, volume24h:vol, priceChange24h:change, transactions24h:txns, buys24h:buys, sells24h:sells, fdv, fdvToLiquidity:fdv && liq ? round(fdv/liq,2) : null, organicScore:num(token.organicScore), holderCount:num(token.holderCount), isVerified:token.isVerified ?? null, audit } };
 }
 function addDecision(mint, agent, findings, confidence, recommendation, analysis) {
   const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint, agent, findings, confidence, recommendation, score:analysis.score, risk_flags:analysis.flags, created_at:now() };
@@ -430,7 +449,10 @@ app.post("/snapshot", (_req,res) => res.json({ok:true,snapshot:createSnapshot()}
 app.use((err,req,res,_next) => { console.error("API error",req.method,req.path,err.message); res.status(err.status || 502).json({error:err.message || "Internal server error"}); });
 
 const PORT=process.env.PORT || 4000;
-const server=app.listen(PORT,()=>console.log(`SOLANA HIVE API listening on ${PORT}`));
+const server=app.listen(PORT,()=>{
+  console.log(`SOLANA HIVE API listening on ${PORT}`);
+  console.log("API authentication configured:",Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32));
+});
 // The UI currently uses authenticated polling; no unauthenticated WebSocket endpoint is exposed.
 function broadcast(_message) {}
 let scanInProgress=false;
