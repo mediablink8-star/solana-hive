@@ -314,7 +314,7 @@ app.post("/paper-trade", (req,res) => {
   if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
   const feeRate=0.0025, slippageRate=0.005, execPrice=token.priceSol*(1+slippageRate);
   const fee=amount*feeRate, qty=(amount-fee)/execPrice;
-  const slippageCost=qty*(execPrice-token.price);
+  const slippageCost=qty*(execPrice-token.priceSol);
   if(!Number.isFinite(qty) || qty<=0) return res.status(400).json({error:"Invalid calculated order quantity"});
   const id=Date.now()+Math.floor(Math.random()*10000);
   const pos={id,mint,symbol:token.symbol,qty,original_qty:qty,entry_price:execPrice,sol_invested:amount,entry_fee:fee,exit_qty:0,realized_pnl:0,status:"open",created_at:now()};
