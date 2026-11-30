@@ -89,7 +89,7 @@ function publicPosition(p) {
   const token = findToken(p.mint);
   const price = num(token?.priceSol, p.entry_price);
   const value = p.qty * price;
-  const cost = p.qty * p.entry_price;
+  const cost = num(p.sol_invested) * (p.qty / (p.original_qty || p.qty || 1));
   const pnl = value - cost;
   return { ...p, symbol:token?.symbol || p.symbol || "UNKNOWN", current_price:price, market_value:round(value), unrealized_pnl:round(pnl), unrealized_pnl_pct:cost ? round(pnl/cost*100,4) : 0 };
 }
@@ -97,7 +97,7 @@ function createSnapshot() {
   const cfg = db.portfolio_config;
   const open = openPositions();
   const marketValue = open.reduce((sum,p) => sum + num(p.qty) * num(findToken(p.mint)?.priceSol, p.entry_price), 0);
-  const cost = open.reduce((sum,p) => sum + num(p.qty) * num(p.entry_price), 0);
+  const cost = open.reduce((sum,p) => sum + num(p.sol_invested) * (num(p.qty)/(num(p.original_qty)||num(p.qty)||1)), 0);
   const equity = round(num(cfg.balance) + marketValue);
   const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
   const peak = Math.max(previousPeak,equity);
@@ -360,7 +360,7 @@ app.get("/portfolio", (_req,res) => res.json({config:db.portfolio_config,openPos
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
 app.get("/trade-history", (_req,res) => res.json(db.positions.slice().reverse()));
 app.get("/portfolio/reconciliation", (_req,res) => {
-  const openCost=openPositions().reduce((s,p)=>s+num(p.sol_invested),0);
+  const openCost=openPositions().reduce((s,p)=>s+num(p.sol_invested)*(num(p.qty)/(num(p.original_qty)||num(p.qty)||1)),0);
   const openValue=openPositions().reduce((s,p)=>s+num(p.qty)*num(findToken(p.mint)?.price,p.entry_price),0);
   const ledgerNet=db.ledger.reduce((s,e)=>s+num(e.amount),0);
   res.json({balance:db.portfolio_config.balance,ledger:db.ledger,openCost:round(openCost),openMarketValue:round(openValue),ledgerNet:round(ledgerNet),reconciled:Math.abs(db.portfolio_config.balance-(db.portfolio_config.initial_balance+ledgerNet))<1e-7});
