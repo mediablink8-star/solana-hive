@@ -113,6 +113,10 @@ class ApiClient {
     });
   }
 
+  async getTradeHistory(): Promise<Position[]> {
+    return this.request<Position[]>('/trade-history');
+  }
+
   async partialExit(positionId: number, qty: number) {
     return this.request<{
       ok: boolean;
@@ -120,6 +124,8 @@ class ApiClient {
       qty: number;
       exitPrice: number;
       proceeds: number;
+      remainingQty: number;
+      status: 'open' | 'closed';
     }>('/partial-exit', {
       method: 'POST',
       body: JSON.stringify({ positionId, qty }),
