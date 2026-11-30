@@ -61,7 +61,7 @@ export default function OpenPositionsClient() {
                     <td className="p-4"><div className="font-semibold text-hive-text">{position.symbol || 'Token'}</div><div className="text-xs text-hive-textDim font-mono">{position.mint.slice(0,6)}…{position.mint.slice(-6)}</div></td>
                     <td className="p-4 text-right font-mono text-hive-text">{position.qty.toFixed(6)}</td>
                     <td className="p-4 text-right font-mono text-hive-text">{position.entry_price.toPrecision(5)}</td>
-                    <td className="p-4 text-right font-mono text-hive-text">{(position.current_price || 0).toPrecision(5)}</td>
+                    <td className="p-4 text-right font-mono text-hive-text" >{(position.current_price || 0).toPrecision(5)} SOL</td>
                     <td className={`p-4 text-right font-mono font-semibold ${pnl >= 0 ? 'text-green' : 'text-red'}`}>{pnl >= 0 ? '+' : ''}{format(pnl)} SOL <div className="text-xs opacity-70">{(position.unrealized_pnl_pct || 0).toFixed(2)}%</div></td>
                     <td className="p-4"><div className="flex justify-end gap-2 flex-wrap">
                       <button disabled={busyId === position.id} onClick={() => exit(position.id, position.qty*0.25)} className="px-3 py-2 rounded-lg border border-hive-border/60 text-xs text-hive-text disabled:opacity-50">25%</button>
