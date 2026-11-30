@@ -3,6 +3,8 @@ export interface Token {
   symbol: string;
   name: string;
   price: number;
+  priceSol?: number;
+  solUsd?: number;
   liquidity: number;
   updated_at: string;
   volume24h?: number;
