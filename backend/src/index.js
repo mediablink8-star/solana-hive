@@ -281,7 +281,6 @@ app.get("/portfolio/reconciliation", (_req,res) => {
 });
 app.get("/performance", (_req,res) => {
   const closed=db.positions.filter(p=>p.status==="closed");
-  const realizedPositions=db.positions.filter(p=>num(p.realized_pnl)!==0);
   const wins=closed.filter(p=>num(p.realized_pnl)>0), losses=closed.filter(p=>num(p.realized_pnl)<0);
   const realized=db.positions.reduce((s,p)=>s+num(p.realized_pnl),0);
   const unrealized=openPositions().reduce((s,p)=>s+publicPosition(p).unrealized_pnl,0);
