@@ -112,9 +112,18 @@ function parseDexResponse(response, label) {
   if (!type.includes("application/json")) throw new Error(`${label} returned non-JSON content (${type || "unknown content type"})`);
   return response.json();
 }
-async function fetchDex(url, label = "DexScreener") {
-  const response = await fetch(url, { headers:{ accept:"application/json", "user-agent":"SolanaHive/1.0" }, signal:AbortSignal.timeout(12000) });
+async function fetchDex(url, label = "DexScreener", extraHeaders = {}) {
+  const response = await fetch(url, { headers:{ accept:"application/json", "user-agent":"SolanaHive/1.0", ...extraHeaders }, signal:AbortSignal.timeout(12000) });
   return parseDexResponse(response, label);
+}
+let lastJupiterRequestAt = 0;
+async function fetchJupiter(url) {
+  // Jupiter keyless access is limited to 0.5 requests/second; keep a safe 2.1s gap.
+  const wait = Math.max(0, 2100 - (Date.now() - lastJupiterRequestAt));
+  if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+  lastJupiterRequestAt = Date.now();
+  const headers = process.env.JUPITER_API_KEY ? { "x-api-key":process.env.JUPITER_API_KEY } : {};
+  return fetchDex(url, "Jupiter", headers);
 }
 const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
 async function getSolUsdDex() {
@@ -159,6 +168,28 @@ async function scanDexScreener() {
   const pairs = Array.isArray(data.pairs) ? data.pairs : [];
   return pairs.map(p => normalizePair(p, solUsd)).filter(Boolean);
 }
+async function scanJupiter() {
+  const tokens = await fetchJupiter("https://api.jup.ag/tokens/v2/toptraded/24h?limit=100");
+  if (!Array.isArray(tokens)) throw new Error("Jupiter token endpoint returned an unexpected response");
+  const solPriceData = await fetchJupiter(`https://api.jup.ag/price/v3?ids=${WRAPPED_SOL_MINT}`);
+  const solUsd = num(solPriceData?.[WRAPPED_SOL_MINT]?.usdPrice || solPriceData?.data?.[WRAPPED_SOL_MINT]?.usdPrice);
+  if (!(solUsd > 0)) throw new Error("Jupiter did not return a valid SOL/USD reference price");
+  return tokens.map(token => {
+    const price = num(token.usdPrice);
+    if (!token.id || !(price > 0)) return null;
+    const stats = token.stats24h || {};
+    const audit = token.audit || {};
+    return {
+      mint:token.id, symbol:token.symbol || "UNKNOWN", name:token.name || token.symbol || "Unknown",
+      price, priceSol:price/solUsd, solUsd, liquidity:num(token.liquidity),
+      volume24h:num(stats.buyVolume)+num(stats.sellVolume), priceChange24h:num(stats.priceChange),
+      marketCap:num(token.mcap), fdv:num(token.fdv), holderCount:num(token.holderCount),
+      organicScore:num(token.organicScore), isVerified:Boolean(token.isVerified), audit,
+      pairAddress:null, dexId:"Jupiter", txns24h:{buys:num(stats.numBuys),sells:num(stats.numSells)},
+      updated_at:now(), source:"Jupiter"
+    };
+  }).filter(Boolean);
+}
 async function scanGeckoTerminal() {
   const [data, solUsd] = await Promise.all([
     fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&duration=24h&page=1", "GeckoTerminal"),
@@ -185,19 +216,27 @@ async function scanGeckoTerminal() {
   }).filter(Boolean);
 }
 async function scanTokens() {
-  let pairs = [], source = "DexScreener", primaryError = null;
+  let pairs = [], source = "Jupiter", primaryError = null, secondaryError = null;
   try {
-    pairs = await scanDexScreener();
-    if (!pairs.length) throw new Error("DexScreener returned no usable Solana pairs");
+    pairs = await scanJupiter();
+    if (!pairs.length) throw new Error("Jupiter returned no usable Solana tokens");
   } catch (error) {
     primaryError = error;
-    console.warn("DexScreener unavailable; trying GeckoTerminal:", error.message);
-    source = "GeckoTerminal";
+    console.warn("Jupiter unavailable; trying DexScreener:", error.message);
+    source = "DexScreener";
     try {
-      pairs = await scanGeckoTerminal();
-      if (!pairs.length) throw new Error("GeckoTerminal returned no usable Solana pools");
-    } catch (fallbackError) {
-      throw new Error(`Market data providers unavailable. DexScreener: ${primaryError.message}. GeckoTerminal: ${fallbackError.message}`);
+      pairs = await scanDexScreener();
+      if (!pairs.length) throw new Error("DexScreener returned no usable Solana pairs");
+    } catch (dexError) {
+      secondaryError = dexError;
+      console.warn("DexScreener unavailable; trying GeckoTerminal:", dexError.message);
+      source = "GeckoTerminal";
+      try {
+        pairs = await scanGeckoTerminal();
+        if (!pairs.length) throw new Error("GeckoTerminal returned no usable Solana pools");
+      } catch (fallbackError) {
+        throw new Error(`Market data providers unavailable. Jupiter: ${primaryError.message}. DexScreener: ${secondaryError.message}. GeckoTerminal: ${fallbackError.message}`);
+      }
     }
   }
   const best = new Map();
