@@ -42,6 +42,8 @@ export interface Position {
   created_at: string;
   exit_price?: number;
   exit_qty?: number;
+  realized_pnl?: number;
+  closed_at?: string;
   current_price?: number;
   unrealized_pnl?: number;
   unrealized_pnl_pct?: number;
