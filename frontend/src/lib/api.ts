@@ -42,7 +42,12 @@ class ApiClient {
     });
 
     if (!response.ok) {
-      throw new Error(`${response.status} ${response.statusText}`);
+      let detail = response.statusText;
+      try {
+        const payload = await response.clone().json();
+        detail = payload.error || payload.message || detail;
+      } catch {}
+      throw new Error(`${response.status}: ${detail}`);
     }
 
     return response.json();
