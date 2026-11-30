@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { useTokens, useWebSocket } from '@/hooks/useApi';
+import { useTokens, useWebSocket, useAnalysisCycle, usePortfolio } from '@/hooks/useApi';
 import { clsx } from 'clsx';
 import type { Token } from '@/types';
 import { 
@@ -15,10 +15,18 @@ import {
 export default function TokenScannerClient() {
   const { tokens, refetch, scanNow, error: tokensError, lastUpdate } = useTokens();
   const { wsConnected, connectionMode, lastHeartbeat } = useWebSocket();
+  const { runAnalysis } = useAnalysisCycle();
+  const { paperTrade } = usePortfolio();
   const [search, setSearch] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof Token; direction: 'asc' | 'desc' } | null>(null);
   const [selectedToken, setSelectedToken] = useState<Token | null>(null);
   const [showUnknown, setShowUnknown] = useState(false);
+  const [analysisResult, setAnalysisResult] = useState<any>(null);
+  const [solAmount, setSolAmount] = useState('0.05');
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isTrading, setIsTrading] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const filteredTokens = useMemo(() => {
     let result = tokens;
@@ -91,6 +99,31 @@ export default function TokenScannerClient() {
     avgLiquidity: tokens.length > 0 ? tokens.reduce((sum, t) => sum + (t.liquidity || 0), 0) / tokens.length : 0,
     unknownCount: tokens.filter(t => !t.symbol || t.symbol === 'UNKNOWN').length,
   }), [tokens]);
+
+  const handleAnalysis = async () => {
+    if (!selectedToken) return;
+    setIsAnalyzing(true); setActionError(null); setActionMessage(null);
+    try {
+      const result = await runAnalysis(selectedToken.mint);
+      setAnalysisResult(result);
+      setActionMessage('Analysis completed. See the score and agent decisions below.');
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Analysis failed');
+    } finally { setIsAnalyzing(false); }
+  };
+
+  const handlePaperTrade = async () => {
+    if (!selectedToken) return;
+    setIsTrading(true); setActionError(null); setActionMessage(null);
+    try {
+      const amount = Number(solAmount);
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a valid SOL amount.');
+      const result = await paperTrade(selectedToken.mint, amount);
+      setActionMessage(`Paper position opened: ${result.qty.toFixed(6)} tokens. Position #${result.positionId}.`);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Paper trade failed');
+    } finally { setIsTrading(false); }
+  };
 
   return (
     <div className="space-y-6 animate-fade-in-up">
@@ -437,21 +470,30 @@ export default function TokenScannerClient() {
                 </div>
               </GlassCard>
 
-              <div className="flex gap-3 pt-2">
-                <button className="flex-1 glass px-4 py-3 rounded-xl border border-hive-border/50 hover:border-cyan/30 hover:border-glow-cyan transition-all flex items-center justify-center gap-2 text-sm font-medium">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  Run Analysis
+              {analysisResult && (
+                <GlassCard variant="strong" hoverGlow="cyan" className="p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs uppercase tracking-wider text-hive-textDim font-mono">Deterministic analysis</span>
+                    <span className={clsx('font-mono font-bold', analysisResult.recommendation === 'BUY' ? 'text-green' : analysisResult.recommendation === 'REJECT' ? 'text-red' : 'text-yellow')}>{analysisResult.recommendation}</span>
+                  </div>
+                  <div className="flex items-end gap-2"><span className="text-3xl font-bold font-mono text-gradient-cyan">{analysisResult.score}/100</span><span className="text-xs text-hive-textDim pb-1">confidence {analysisResult.confidence}%</span></div>
+                  {analysisResult.flags?.length ? <div className="text-sm text-red">{analysisResult.flags.join(' • ')}</div> : <div className="text-sm text-green">No configured risk flags triggered.</div>}
+                  <p className="text-xs text-hive-textDim">Social sentiment and holder concentration are not included in this score.</p>
+                  <div className="space-y-2">{analysisResult.decisions?.map((decision: any) => <div key={decision.id} className="flex justify-between gap-3 text-xs border-t border-hive-border/40 pt-2"><span className="text-hive-textDim">{decision.agent}</span><span className="text-hive-text text-right">{decision.recommendation} · {decision.findings}</span></div>)}</div>
+                </GlassCard>
+              )}
+              {actionError && <p className="text-sm text-red">{actionError}</p>}
+              {actionMessage && <p className="text-sm text-green">{actionMessage}</p>}
+              <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                <button onClick={handleAnalysis} disabled={isAnalyzing} className="flex-1 glass px-4 py-3 rounded-xl border border-hive-border/50 hover:border-cyan/30 transition-all flex items-center justify-center gap-2 text-sm font-medium disabled:opacity-50">
+                  {isAnalyzing ? 'Analysing…' : 'Run Analysis'}
                 </button>
-                <button className="flex-1 bg-gradient-to-r from-cyan to-purple px-4 py-3 rounded-xl flex items-center justify-center gap-2 text-hive-bg font-medium hover:opacity-90 transition-opacity">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                    <path d="M3 5v14a2 2 0 0 0 2 2h16v-4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                    <path d="M3 11h18" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  Paper Trade
-                </button>
+                <div className="flex flex-1 gap-2">
+                  <input aria-label="Paper trade SOL amount" type="number" min="0.001" step="0.001" value={solAmount} onChange={e=>setSolAmount(e.target.value)} className="w-28 glass rounded-xl px-3 py-3 text-sm text-hive-text border border-hive-border/50 bg-transparent" />
+                  <button onClick={handlePaperTrade} disabled={isTrading} className="flex-1 bg-gradient-to-r from-cyan to-purple px-4 py-3 rounded-xl text-hive-bg font-medium hover:opacity-90 transition-opacity disabled:opacity-50">
+                    {isTrading ? 'Executing…' : 'Paper Trade'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
