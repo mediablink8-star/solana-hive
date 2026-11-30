@@ -6,7 +6,7 @@ import { clsx } from 'clsx';
 import type { Token } from '@/types';
 
 export default function TokenScannerPage() {
-  const { tokens, refetch } = useTokens();
+  const { tokens, scanNow } = useTokens();
   const { wsConnected } = useWebSocket();
   const [search, setSearch] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof Token; direction: 'asc' | 'desc' } | null>(null);
@@ -82,7 +82,7 @@ export default function TokenScannerPage() {
               </span>
             </div>
             <button
-              onClick={refetch}
+              onClick={() => scanNow().catch((error) => console.error('Token scan failed:', error))}
               className="glass px-4 py-2 rounded-xl border border-hive-border/50 hover:border-cyan/30 transition-colors flex items-center gap-2 text-sm font-medium"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
