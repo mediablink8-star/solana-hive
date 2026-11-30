@@ -18,6 +18,7 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci --prefix backend
       - run: node --check backend/src/index.js
+      - run: npm test --prefix backend
 
   frontend:
     runs-on: ubuntu-latest
