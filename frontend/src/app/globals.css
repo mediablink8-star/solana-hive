@@ -428,3 +428,16 @@ body::after {
     transform-style: preserve-3d;
   }
 }
+
+/* Evidence-based portfolio risk strip */
+.cc-risk-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.cc-risk-card{min-width:0;padding:14px 16px;border:1px solid #263545;border-radius:8px;background:#101923;box-shadow:0 8px 24px rgba(0,0,0,.14)}
+.cc-risk-label{display:block;color:#8092a6;font:600 9px ui-monospace,monospace;letter-spacing:.11em}
+.cc-risk-card strong{display:block;margin:8px 0 10px;color:#e5edf5;font:600 22px ui-sans-serif,sans-serif;font-variant-numeric:tabular-nums}
+.cc-risk-card strong small{color:#8b9bad;font:500 10px ui-monospace,monospace}
+.cc-risk-track{height:3px;overflow:hidden;border-radius:4px;background:#202d3b}
+.cc-risk-track i{display:block;height:100%;border-radius:4px;background:#74cdb2;transition:width .25s ease}
+.cc-risk-foot{display:block;margin-top:8px;color:#74869a;font-size:10px;line-height:1.4}
+.cc-risk-decision strong{color:#9bc9ff;font-size:18px}
+@media(max-width:900px){.cc-risk-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.cc-risk-grid{gap:7px}.cc-risk-card{padding:11px}.cc-risk-card strong{font-size:18px}.cc-risk-label{font-size:8px}}

@@ -423,6 +423,14 @@ export default function CommandCenterClient() {
     : 0;
 
   const dailyPnl = positions.reduce((sum, p) => sum + (p.unrealized_pnl || 0), 0);
+  const deployedCapital = positions.reduce((sum, position) => sum + (position.sol_invested || 0), 0);
+  const availableCapital = portfolioConfig?.balance || 0;
+  const capitalBase = availableCapital + deployedCapital;
+  const deployedPct = capitalBase > 0 ? Math.min(100, deployedCapital / capitalBase * 100) : 0;
+  const positionLimit = portfolioConfig?.max_positions || 3;
+  const positionUse = Math.min(100, positions.length / positionLimit * 100);
+  const activeAgents = agents.filter(agent => agent.status !== 'idle').length;
+  const latestDecision = decisions[0];
 
   return (
     <div className="space-y-6 lg:space-y-8 animate-fade-in-up">
@@ -441,7 +449,7 @@ export default function CommandCenterClient() {
             </div>
             <div>
               <h1 className="text-gradient-cyan font-display font-bold text-2xl lg:text-3xl tracking-tight">SOLANA HIVE</h1>
-              <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">AUTONOMOUS AI TRADING INTELLIGENCE</p>
+              <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">PAPER TRADING · RULE-BASED MARKET INTELLIGENCE</p>
             </div>
           </div>
           
@@ -497,6 +505,13 @@ export default function CommandCenterClient() {
         />
       </div>
 
+      <section className="cc-risk-grid" aria-label="Paper portfolio risk overview">
+        <article className="cc-risk-card"><span className="cc-risk-label">CAPITAL DEPLOYED</span><strong>{deployedCapital.toFixed(4)} <small>SOL</small></strong><div className="cc-risk-track"><i style={{ width: `${deployedPct}%` }} /></div><span className="cc-risk-foot">{deployedPct.toFixed(1)}% of configured paper capital</span></article>
+        <article className="cc-risk-card"><span className="cc-risk-label">POSITION UTILIZATION</span><strong>{positions.length} <small>/ {positionLimit}</small></strong><div className="cc-risk-track"><i style={{ width: `${positionUse}%` }} /></div><span className="cc-risk-foot">Configured maximum open positions</span></article>
+        <article className="cc-risk-card"><span className="cc-risk-label">ACTIVE AGENT ROLES</span><strong>{activeAgents} <small>/ {agents.length}</small></strong><div className="cc-risk-track"><i style={{ width: `${agents.length ? activeAgents / agents.length * 100 : 0}%` }} /></div><span className="cc-risk-foot">Current backend-reported status</span></article>
+        <article className="cc-risk-card cc-risk-decision"><span className="cc-risk-label">LATEST PIPELINE DECISION</span><strong>{latestDecision?.recommendation || '—'}</strong><span className="cc-risk-foot">{latestDecision ? `${latestDecision.agent} · ${Math.round(latestDecision.confidence * 100)}% confidence` : 'No decisions recorded'}</span></article>
+      </section>
+
       {/* Main Grid - Hive Network Dominates */}
       <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr_320px] gap-6">
         {/* Left Sidebar - Navigation */}
@@ -543,7 +558,7 @@ export default function CommandCenterClient() {
                 Hive Network
               </h3>
               <div className="flex items-center gap-3">
-                <span className="text-hive-textDim text-xs font-mono hidden sm:block">8 Agents Active</span>
+                <span className="text-hive-textDim text-xs font-mono hidden sm:block">{activeAgents} / {agents.length} roles active</span>
                 <GlowRing size={12} color="cyan" intensity={1.5} />
                 <GlassPanel variant="subtle" glow={connectionMode === 'websocket' ? 'green' : 'yellow'} className="px-3 py-1 flex items-center gap-1.5">
                   <span className="text-[10px] font-mono">{connectionMode === 'websocket' ? 'LIVE' : 'POLLING'}</span>
