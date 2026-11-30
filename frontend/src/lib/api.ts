@@ -17,8 +17,8 @@ import type {
   LedgerEntry,
 } from '@/types';
 
-const API_BASE = 'https://solana-hive-api.onrender.com';
-const WS_BASE = 'wss://solana-hive-api.onrender.com';
+const API_BASE = '/api/backend';
+const WS_BASE = process.env.NEXT_PUBLIC_WS_URL || '';
 
 class ApiClient {
   private baseUrl: string;
@@ -195,6 +195,7 @@ class ApiClient {
   connectWebSocket(): Promise<void> {
     return new Promise((resolve, reject) => {
       try {
+        if (!WS_BASE) { reject(new Error('WebSocket endpoint is not configured')); return; }
         this.ws = new WebSocket(WS_BASE);
         
         this.ws.onopen = () => {
