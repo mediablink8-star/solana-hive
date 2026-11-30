@@ -115,12 +115,48 @@ function normalizePair(p) {
     updated_at:now(), source:"DexScreener"
   };
 }
-async function scanTokens() {
+async function scanDexScreener() {
   const data = await fetchDex("https://api.dexscreener.com/latest/dex/search?q=solana");
   const pairs = Array.isArray(data.pairs) ? data.pairs : [];
+  return pairs.map(normalizePair).filter(Boolean);
+}
+async function scanGeckoTerminal() {
+  const data = await fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&duration=24h&page=1");
+  const tokens = new Map((data.included || []).filter(item => item.type === "token").map(item => [item.id, item.attributes || {}]));
+  return (data.data || []).map(pool => {
+    const attrs = pool.attributes || {};
+    const tokenId = pool.relationships?.base_token?.data?.id;
+    const base = tokens.get(tokenId) || {};
+    const mint = base.address || String(tokenId || "").replace(/^solana_/, "");
+    const price = num(attrs.base_token_price_usd);
+    if (!mint || !(price > 0)) return null;
+    return {
+      mint, symbol:base.symbol || String(attrs.name || "UNKNOWN").split("/")[0].trim(),
+      name:base.name || attrs.name || "Unknown",
+      price, liquidity:num(attrs.reserve_in_usd), volume24h:num(attrs.volume_usd?.h24),
+      priceChange24h:num(attrs.price_change_percentage?.h24),
+      marketCap:num(attrs.market_cap_usd || attrs.fdv_usd), fdv:num(attrs.fdv_usd),
+      pairAddress:attrs.address || null, dexId:pool.relationships?.dex?.data?.id || "GeckoTerminal",
+      txns24h:{buys:num(attrs.transactions?.h24?.buys),sells:num(attrs.transactions?.h24?.sells)},
+      updated_at:now(), source:"GeckoTerminal"
+    };
+  }).filter(Boolean);
+}
+async function scanTokens() {
+  let pairs = [], source = "DexScreener", primaryError = null;
+  try {
+    pairs = await scanDexScreener();
+  } catch (error) {
+    primaryError = error;
+    console.warn("DexScreener unavailable; trying GeckoTerminal:", error.message);
+    source = "GeckoTerminal";
+    try { pairs = await scanGeckoTerminal(); }
+    catch (fallbackError) {
+      throw new Error(`Market data providers unavailable. DexScreener: ${primaryError.message}. GeckoTerminal: ${fallbackError.message}`);
+    }
+  }
   const best = new Map();
-  for (const raw of pairs) {
-    const token = normalizePair(raw);
+  for (const token of pairs) {
     if (!token) continue;
     const old = best.get(token.mint);
     if (!old || token.liquidity > old.liquidity) best.set(token.mint, token);
@@ -135,8 +171,8 @@ async function scanTokens() {
   db.tokens.sort((a,b) => num(b.liquidity)-num(a.liquidity));
   db.tokens = db.tokens.slice(0, 500);
   saveDb();
-  recordEvent("scan_completed", { scanned:scanned.length, source:"DexScreener" });
-  broadcast({ type:"scan", payload:{ scanned:scanned.length }, timestamp:now() });
+  recordEvent("scan_completed", { scanned:scanned.length, source });
+  broadcast({ type:"scan", payload:{ scanned:scanned.length, source }, timestamp:now() });
   return scanned.length;
 }
 
