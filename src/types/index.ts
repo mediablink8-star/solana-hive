@@ -52,6 +52,7 @@ export interface Position {
 export interface PortfolioConfig {
   id: number;
   balance: number;
+  initial_balance?: number;
   max_positions: number;
   max_alloc: number;
   stop_loss: number;
@@ -143,6 +144,10 @@ export interface Snapshot {
   id: number;
   ts: string;
   balance: number;
+  equity?: number;
+  drawdown?: number;
+  pnl?: number;
+  unrealizedPnl?: number;
   tokens: number;
   positions: number;
 }
