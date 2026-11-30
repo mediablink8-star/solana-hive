@@ -146,12 +146,15 @@ async function scanTokens() {
   let pairs = [], source = "DexScreener", primaryError = null;
   try {
     pairs = await scanDexScreener();
+    if (!pairs.length) throw new Error("DexScreener returned no usable Solana pairs");
   } catch (error) {
     primaryError = error;
     console.warn("DexScreener unavailable; trying GeckoTerminal:", error.message);
     source = "GeckoTerminal";
-    try { pairs = await scanGeckoTerminal(); }
-    catch (fallbackError) {
+    try {
+      pairs = await scanGeckoTerminal();
+      if (!pairs.length) throw new Error("GeckoTerminal returned no usable Solana pools");
+    } catch (fallbackError) {
       throw new Error(`Market data providers unavailable. DexScreener: ${primaryError.message}. GeckoTerminal: ${fallbackError.message}`);
     }
   }
