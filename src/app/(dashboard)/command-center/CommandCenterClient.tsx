@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useTokens, useAgents, useDecisions, usePortfolio, useValidation, useWebSocket, useHealth } from '@/hooks/useApi';
+import { useTokens, useAgents, useDecisions, usePortfolio, useValidation, useHealth } from '@/hooks/useApi';
 import { clsx } from 'clsx';
 import type { Token, AgentDecision, Position, Agent } from '@/types';
 import { 
@@ -382,9 +382,8 @@ export default function CommandCenterClient() {
   const { tokens, error: tokensError, scanNow } = useTokens();
   const { agents, error: agentsError } = useAgents();
   const { decisions } = useDecisions();
-  const { portfolio, positions, portfolioConfig } = usePortfolio();
+  const { positions, portfolioConfig } = usePortfolio();
   const { fetchStatus, fetchReport } = useValidation();
-  const { wsConnected, connectionMode, lastHeartbeat } = useWebSocket();
   const { health, error: healthError } = useHealth();
 
   const [isScanning, setIsScanning] = useState(false);
