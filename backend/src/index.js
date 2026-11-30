@@ -99,9 +99,9 @@ function parseDexResponse(response, label) {
   if (!type.includes("application/json")) throw new Error(`${label} returned non-JSON content (${type || "unknown content type"})`);
   return response.json();
 }
-async function fetchDex(url) {
+async function fetchDex(url, label = "DexScreener") {
   const response = await fetch(url, { headers:{ accept:"application/json", "user-agent":"SolanaHive/1.0" }, signal:AbortSignal.timeout(12000) });
-  return parseDexResponse(response, "DexScreener");
+  return parseDexResponse(response, label);
 }
 function normalizePair(p) {
   const price = num(p.priceUsd);
@@ -121,7 +121,7 @@ async function scanDexScreener() {
   return pairs.map(normalizePair).filter(Boolean);
 }
 async function scanGeckoTerminal() {
-  const data = await fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&duration=24h&page=1");
+  const data = await fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&duration=24h&page=1", "GeckoTerminal");
   const tokens = new Map((data.included || []).filter(item => item.type === "token").map(item => [item.id, item.attributes || {}]));
   return (data.data || []).map(pool => {
     const attrs = pool.attributes || {};
