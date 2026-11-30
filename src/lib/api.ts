@@ -102,6 +102,7 @@ class ApiClient {
     return this.request<{
       ok: boolean;
       mint: string;
+      positionId: number;
       qty: number;
       execPrice: number;
       fee: number;
