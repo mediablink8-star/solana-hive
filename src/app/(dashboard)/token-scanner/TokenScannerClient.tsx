@@ -13,7 +13,7 @@ import {
 } from '@/components/UI';
 
 export default function TokenScannerClient() {
-  const { tokens, refetch, error: tokensError, lastUpdate } = useTokens();
+  const { tokens, refetch, scanNow, error: tokensError, lastUpdate } = useTokens();
   const { wsConnected, connectionMode, lastHeartbeat } = useWebSocket();
   const [search, setSearch] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof Token; direction: 'asc' | 'desc' } | null>(null);
@@ -108,7 +108,7 @@ export default function TokenScannerClient() {
             </span>
           </GlassPanel>
           <button
-            onClick={refetch}
+            onClick={() => scanNow().catch(() => undefined)}
             className="glass px-4 py-2 rounded-xl border border-hive-border/50 hover:border-cyan/30 hover:border-glow-cyan transition-all duration-300 flex items-center gap-2 text-sm font-medium"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
