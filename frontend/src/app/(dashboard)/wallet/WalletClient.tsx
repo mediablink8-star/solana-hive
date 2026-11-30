@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import PhantomWalletButton from '@/components/Wallet/PhantomWalletButton';
+import WalletTest from '@/components/Wallet/WalletTest';
 
 export default function WalletClient() {
   return (
@@ -16,6 +18,16 @@ export default function WalletClient() {
               <span className="text-xs font-mono text-green">LIVE</span>
             </div>
           </div>
+        </div>
+
+        <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-6">
+          <h3 className="font-semibold text-hive-text mb-4">Live Wallet Connection</h3>
+          <PhantomWalletButton />
+        </div>
+
+        <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-6">
+          <h3 className="font-semibold text-hive-text mb-4">Wallet Provider Debug</h3>
+          <WalletTest />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

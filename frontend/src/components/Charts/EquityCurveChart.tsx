@@ -83,7 +83,7 @@ export function EquityCurveChart({
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const chart = createChart(containerRef.current, {
+    const chart: any = createChart(containerRef.current, {
       width: containerRef.current.clientWidth,
       height,
       layout: {
@@ -190,7 +190,7 @@ export function EquityCurveChart({
 
     // Time range change callback
     if (onTimeRangeChange) {
-      chart.timeScale().subscribeVisibleTimeRangeChange((range) => {
+      chart.timeScale().subscribeVisibleTimeRangeChange((range: any) => {
         if (range) {
           onTimeRangeChange(range.from, range.to);
         }

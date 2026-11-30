@@ -17,8 +17,9 @@ import type {
   LedgerEntry,
 } from '@/types';
 
-// Use Vercel rewrite path /api/backend/ which proxies to Render backend
-const API_BASE = '/api/backend';
+// Use Vercel rewrite path /api/backend/ in production, direct Render URL in development
+const isDevelopment = process.env.NODE_ENV === 'development';
+const API_BASE = isDevelopment ? 'https://solana-hive-api.onrender.com' : '/api/backend';
 const WS_BASE = 'wss://solana-hive-api.onrender.com';
 const BACKEND_API_SECRET = 'c2c6fba8168f2943a53c2360d309b4795609dde1e0600cafc0b90b33a0de2657';
 

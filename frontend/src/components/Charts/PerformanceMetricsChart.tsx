@@ -43,7 +43,7 @@ export function PerformanceMetricsChart({
   useEffect(() => {
     if (!containerRef.current || data.length === 0) return;
 
-    const chart = createChart(containerRef.current, {
+    const chart: any = createChart(containerRef.current, {
       width: containerRef.current.clientWidth,
       height,
       layout: {
@@ -162,7 +162,7 @@ export function TokenPriceChart({
   useEffect(() => {
     if (!containerRef.current || data.length === 0) return;
 
-    const chart = createChart(containerRef.current, {
+    const chart: any = createChart(containerRef.current, {
       width: containerRef.current.clientWidth,
       height,
       layout: {

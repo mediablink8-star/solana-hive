@@ -56,7 +56,7 @@ export function PositionAllocationChart({
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const chart = createChart(containerRef.current, {
+    const chart: any = createChart(containerRef.current, {
       width: containerRef.current.clientWidth,
       height,
       layout: {
