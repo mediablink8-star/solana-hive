@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTokens, useAgents, useDecisions, usePortfolio, useValidation, useHealth } from '@/hooks/useApi';
 import { clsx } from 'clsx';
 import type { Token, AgentDecision, Position, Agent } from '@/types';
@@ -378,6 +378,193 @@ function ValidationProgress({ validationStatus, validationReport }: { validation
   );
 }
 
+
+function AgentSpiderNetwork() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+
+    let frame = 0;
+    let animationId = 0;
+    let width = 0;
+    let height = 0;
+    let nodes: { x: number; y: number }[] = [];
+    const colors = ['#67e8d0', '#8eb8ff', '#bd9cff', '#f3bd76', '#78d9a8', '#8bd5f5'];
+    const spiders = Array.from({ length: 8 }, (_, index) => ({
+      x: 0.08 + Math.random() * 0.84,
+      y: 0.15 + Math.random() * 0.7,
+      target: Math.floor(Math.random() * 18),
+      progress: Math.random(),
+      speed: 0.0007 + Math.random() * 0.00055,
+      phase: Math.random() * Math.PI * 2,
+      color: colors[index % colors.length],
+      size: 2.4 + Math.random() * 1.1,
+      trail: [] as { x: number; y: number }[],
+    }));
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      width = rect.width;
+      height = rect.height;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const columns = Math.max(7, Math.floor(width / 105));
+      const rows = 4;
+      nodes = [];
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < columns; col++) {
+          nodes.push({
+            x: 24 + (col / Math.max(1, columns - 1)) * (width - 48),
+            y: 24 + (row / (rows - 1)) * (height - 48),
+          });
+        }
+      }
+      spiders.forEach((spider, index) => {
+        spider.target = (index * 3) % nodes.length;
+        spider.x = nodes[spider.target]?.x ?? width / 2;
+        spider.y = nodes[spider.target]?.y ?? height / 2;
+        spider.progress = 0;
+        spider.trail = [];
+      });
+    };
+
+    const drawSpider = (x: number, y: number, angle: number, color: string, size: number, time: number) => {
+      context.save();
+      context.translate(x, y);
+      context.rotate(angle);
+      context.lineWidth = 1.15;
+      context.strokeStyle = color;
+      context.globalAlpha = 0.8;
+      for (let leg = 0; leg < 4; leg++) {
+        const side = leg < 2 ? -1 : 1;
+        const row = leg % 2;
+        const swing = Math.sin(time * 0.009 + leg * 1.7) * 2.2;
+        const startX = (row ? 0.2 : -0.2) * size;
+        const startY = side * 0.8 * size;
+        context.beginPath();
+        context.moveTo(startX, startY);
+        context.lineTo(startX + (row ? 4 : -4) * size + swing, side * 3.1 * size);
+        context.lineTo(startX + (row ? 6 : -6) * size + swing, side * 5.2 * size);
+        context.stroke();
+      }
+      context.globalAlpha = 0.18;
+      context.fillStyle = color;
+      context.beginPath();
+      context.arc(0, 0, size * 4.5, 0, Math.PI * 2);
+      context.fill();
+      context.globalAlpha = 1;
+      context.fillStyle = '#07121c';
+      context.strokeStyle = color;
+      context.lineWidth = 1.2;
+      context.beginPath();
+      context.ellipse(0, 0, size * 1.55, size * 1.9, 0, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.fillStyle = '#effffb';
+      context.shadowColor = color;
+      context.shadowBlur = 7;
+      context.beginPath();
+      context.arc(-size * 0.55, -size * 0.25, size * 0.27, 0, Math.PI * 2);
+      context.arc(size * 0.55, -size * 0.25, size * 0.27, 0, Math.PI * 2);
+      context.fill();
+      context.restore();
+    };
+
+    const draw = (time: number) => {
+      if (!context) return;
+      frame++;
+      context.clearRect(0, 0, width, height);
+
+      // Fine network links between nearby nodes.
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i], b = nodes[j];
+          const dx = a.x - b.x, dy = a.y - b.y;
+          const distance = Math.hypot(dx, dy);
+          if (distance > Math.max(115, width / 8)) continue;
+          context.strokeStyle = 'rgba(107, 160, 177, 0.12)';
+          context.lineWidth = 0.7;
+          context.beginPath();
+          context.moveTo(a.x, a.y);
+          context.lineTo(b.x, b.y);
+          context.stroke();
+        }
+      }
+
+      nodes.forEach((node, index) => {
+        const pulse = 0.45 + (Math.sin(time * 0.0015 + index) + 1) * 0.18;
+        context.fillStyle = `rgba(119, 190, 195, ${pulse})`;
+        context.beginPath();
+        context.arc(node.x, node.y, 1.35, 0, Math.PI * 2);
+        context.fill();
+      });
+
+      spiders.forEach((spider) => {
+        if (!nodes.length) return;
+        const target = nodes[spider.target % nodes.length];
+        const dx = target.x - spider.x;
+        const dy = target.y - spider.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance < 3) {
+          spider.target = Math.floor(Math.random() * nodes.length);
+          spider.progress = 0;
+        } else {
+          const step = Math.min(distance, spider.speed * Math.max(width, height) * 0.9);
+          spider.x += (dx / distance) * step;
+          spider.y += (dy / distance) * step;
+        }
+        const angle = Math.atan2(dy, dx);
+        spider.trail.push({ x: spider.x, y: spider.y });
+        if (spider.trail.length > 12) spider.trail.shift();
+        if (spider.trail.length > 1) {
+          context.beginPath();
+          context.moveTo(spider.trail[0].x, spider.trail[0].y);
+          spider.trail.slice(1).forEach(point => context.lineTo(point.x, point.y));
+          context.strokeStyle = spider.color;
+          context.globalAlpha = 0.24;
+          context.lineWidth = 1.1;
+          context.stroke();
+          context.globalAlpha = 1;
+        }
+        drawSpider(spider.x, spider.y, angle, spider.color, spider.size, time + spider.phase * 100);
+      });
+      animationId = window.requestAnimationFrame(draw);
+    };
+
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+    resize();
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduceMotion) animationId = window.requestAnimationFrame(draw);
+    else draw(0);
+
+    return () => {
+      observer.disconnect();
+      window.cancelAnimationFrame(animationId);
+    };
+  }, []);
+
+  return (
+    <section className="cc-network-panel" aria-label="Decorative animated agent network">
+      <div className="cc-network-heading">
+        <div>
+          <div className="cc-section-kicker">AGENT ACTIVITY NETWORK</div>
+          <h2>Hive intelligence mesh</h2>
+          <p>Digital agents traversing a shared network</p>
+        </div>
+        <span className="cc-network-mode"><i /> VISUAL SIMULATION</span>
+      </div>
+      <canvas ref={canvasRef} className="cc-network-canvas" />
+      <div className="cc-network-foot"><span>8 DIGITAL NODES</span><span>NETWORK VISUALIZATION · NOT A LIVE EXECUTION FEED</span></div>
+    </section>
+  );
+}
+
 export default function CommandCenterClient() {
   const { tokens, error: tokensError, scanNow } = useTokens();
   const { agents, error: agentsError } = useAgents();
@@ -458,6 +645,8 @@ export default function CommandCenterClient() {
           <div className="cc-metric-foot">{todayDecisions} decisions recorded today</div>
         </article>
       </section>
+
+      <AgentSpiderNetwork />
 
       <section className="cc-main-grid">
         <article className="cc-panel cc-market-panel">
