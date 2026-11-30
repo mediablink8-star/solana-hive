@@ -2,7 +2,7 @@ name: SOLANA HIVE CI
 
 on:
   push:
-    branches: [repair/solana-hive-mainline, fix/jupiter-market-risk]
+    branches: [repair/solana-hive-mainline]
   pull_request:
     branches: [master]
 
