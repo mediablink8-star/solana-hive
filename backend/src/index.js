@@ -87,7 +87,7 @@ function findToken(mint) { return db.tokens.find(t => t.mint === mint); }
 function openPositions() { return db.positions.filter(p => p.status === "open" && p.qty > 0); }
 function publicPosition(p) {
   const token = findToken(p.mint);
-  const price = num(token?.price, p.entry_price);
+  const price = num(token?.priceSol, p.entry_price);
   const value = p.qty * price;
   const cost = p.qty * p.entry_price;
   const pnl = value - cost;
@@ -96,7 +96,7 @@ function publicPosition(p) {
 function createSnapshot() {
   const cfg = db.portfolio_config;
   const open = openPositions();
-  const marketValue = open.reduce((sum,p) => sum + num(p.qty) * num(findToken(p.mint)?.price, p.entry_price), 0);
+  const marketValue = open.reduce((sum,p) => sum + num(p.qty) * num(findToken(p.mint)?.priceSol, p.entry_price), 0);
   const cost = open.reduce((sum,p) => sum + num(p.qty) * num(p.entry_price), 0);
   const equity = round(num(cfg.balance) + marketValue);
   const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
@@ -117,25 +117,54 @@ async function fetchDex(url, label = "DexScreener") {
   const response = await fetch(url, { headers:{ accept:"application/json", "user-agent":"SolanaHive/1.0" }, signal:AbortSignal.timeout(12000) });
   return parseDexResponse(response, label);
 }
-function normalizePair(p) {
+const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
+async function getSolUsdDex() {
+  const data = await fetchDex(`https://api.dexscreener.com/latest/dex/tokens/${WRAPPED_SOL_MINT}`);
+  const pairs = (data.pairs || []).filter(p => p.chainId === "solana" && p.baseToken?.address === WRAPPED_SOL_MINT && num(p.priceUsd) > 0);
+  pairs.sort((a,b) => num(b.liquidity?.usd)-num(a.liquidity?.usd));
+  const price = num(pairs[0]?.priceUsd);
+  if (!(price > 0)) throw new Error("Unable to resolve SOL/USD price from DexScreener");
+  return price;
+}
+async function getSolUsdGecko() {
+  try {
+    const data = await fetchDex(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${WRAPPED_SOL_MINT}`, "GeckoTerminal");
+    const attrs = data.data?.attributes || {};
+    const price = num(attrs.price_usd || attrs.base_token_price_usd);
+    if (price > 0) return price;
+  } catch (error) {
+    console.warn("GeckoTerminal SOL price lookup failed:", error.message);
+  }
+  const fallback = await fetchDex("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd", "CoinGecko");
+  const price = num(fallback.solana?.usd);
+  if (!(price > 0)) throw new Error("Unable to resolve SOL/USD reference price");
+  return price;
+}
+function normalizePair(p, solUsd) {
   const price = num(p.priceUsd);
   const liquidity = num(p.liquidity?.usd);
-  if (p.chainId !== "solana" || !p.baseToken?.address || !(price > 0)) return null;
+  if (p.chainId !== "solana" || !p.baseToken?.address || !(price > 0) || !(solUsd > 0)) return null;
   return {
     mint:p.baseToken.address, symbol:p.baseToken.symbol || "UNKNOWN", name:p.baseToken.name || p.baseToken.symbol || "Unknown",
-    price, liquidity, volume24h:num(p.volume?.h24), priceChange24h:num(p.priceChange?.h24),
+    price, priceSol:price/solUsd, solUsd, liquidity, volume24h:num(p.volume?.h24), priceChange24h:num(p.priceChange?.h24),
     marketCap:num(p.marketCap || p.fdv), fdv:num(p.fdv), pairAddress:p.pairAddress || null,
     dexId:p.dexId || null, txns24h:{ buys:num(p.txns?.h24?.buys), sells:num(p.txns?.h24?.sells) },
     updated_at:now(), source:"DexScreener"
   };
 }
 async function scanDexScreener() {
-  const data = await fetchDex("https://api.dexscreener.com/latest/dex/search?q=solana");
+  const [data, solUsd] = await Promise.all([
+    fetchDex("https://api.dexscreener.com/latest/dex/search?q=solana"),
+    getSolUsdDex()
+  ]);
   const pairs = Array.isArray(data.pairs) ? data.pairs : [];
-  return pairs.map(normalizePair).filter(Boolean);
+  return pairs.map(p => normalizePair(p, solUsd)).filter(Boolean);
 }
 async function scanGeckoTerminal() {
-  const data = await fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&duration=24h&page=1", "GeckoTerminal");
+  const [data, solUsd] = await Promise.all([
+    fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&duration=24h&page=1", "GeckoTerminal"),
+    getSolUsdGecko()
+  ]);
   const tokens = new Map((data.included || []).filter(item => item.type === "token").map(item => [item.id, item.attributes || {}]));
   return (data.data || []).map(pool => {
     const attrs = pool.attributes || {};
@@ -143,11 +172,11 @@ async function scanGeckoTerminal() {
     const base = tokens.get(tokenId) || {};
     const mint = base.address || String(tokenId || "").replace(/^solana_/, "");
     const price = num(attrs.base_token_price_usd);
-    if (!mint || !(price > 0)) return null;
+    if (!mint || !(price > 0) || !(solUsd > 0)) return null;
     return {
       mint, symbol:base.symbol || String(attrs.name || "UNKNOWN").split("/")[0].trim(),
       name:base.name || attrs.name || "Unknown",
-      price, liquidity:num(attrs.reserve_in_usd), volume24h:num(attrs.volume_usd?.h24),
+      price, priceSol:price/solUsd, solUsd, liquidity:num(attrs.reserve_in_usd), volume24h:num(attrs.volume_usd?.h24),
       priceChange24h:num(attrs.price_change_percentage?.h24),
       marketCap:num(attrs.market_cap_usd || attrs.fdv_usd), fdv:num(attrs.fdv_usd),
       pairAddress:attrs.address || null, dexId:pool.relationships?.dex?.data?.id || "GeckoTerminal",
@@ -275,7 +304,7 @@ app.post("/paper-trade", (req,res) => {
   const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
   const requested=num(req.body?.solAmount, cfg.balance*cfg.max_alloc);
   if(!token) return res.status(404).json({error:"Token not found"});
-  if(!(token.price>0)) return res.status(400).json({error:"Token has no valid current price"});
+  if(!(token.priceSol>0)) return res.status(400).json({error:"Token is missing a valid SOL-denominated reference price. Run a fresh market scan."});
   if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
   if(openPositions().length>=cfg.max_positions) return res.status(400).json({error:"Maximum open positions reached"});
   const risk=analyseToken(token);
@@ -283,7 +312,7 @@ app.post("/paper-trade", (req,res) => {
   const maxAmount=Math.min(cfg.balance,cfg.initial_balance*cfg.max_alloc);
   const amount=Math.min(requested,maxAmount);
   if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
-  const feeRate=0.0025, slippageRate=0.005, execPrice=token.price*(1+slippageRate);
+  const feeRate=0.0025, slippageRate=0.005, execPrice=token.priceSol*(1+slippageRate);
   const fee=amount*feeRate, qty=(amount-fee)/execPrice;
   const slippageCost=qty*(execPrice-token.price);
   if(!Number.isFinite(qty) || qty<=0) return res.status(400).json({error:"Invalid calculated order quantity"});
@@ -303,8 +332,8 @@ app.post("/partial-exit", (req,res) => {
   const pos=db.positions.find(p=>p.id===positionId && p.status==="open");
   if(!pos) return res.status(404).json({error:"Open position not found"});
   if(!Number.isFinite(qty) || qty<=0 || qty>pos.qty+1e-12) return res.status(400).json({error:"Exit quantity must be greater than zero and no larger than remaining position quantity"});
-  const token=findToken(pos.mint), marketPrice=num(token?.price);
-  if(!(marketPrice>0)) return res.status(409).json({error:"No valid market price available for this token"});
+  const token=findToken(pos.mint), marketPrice=num(token?.priceSol);
+  if(!(marketPrice>0)) return res.status(409).json({error:"No valid SOL-denominated market price available for this token"});
   const slippageRate=0.005, feeRate=0.0025, exitPrice=marketPrice*(1-slippageRate);
   const gross=qty*exitPrice, fee=gross*feeRate, proceeds=gross-fee;
   const slippageCost=qty*(marketPrice-exitPrice);
