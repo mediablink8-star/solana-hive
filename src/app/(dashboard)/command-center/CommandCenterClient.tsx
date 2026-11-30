@@ -402,12 +402,6 @@ export default function CommandCenterClient() {
     return () => clearInterval(interval);
   }, [fetchStatus, fetchReport]);
 
-  const totalValue = portfolioConfig 
-    ? portfolioConfig.balance + positions.reduce((sum, p) => sum + (p.unrealized_pnl || 0), 0)
-    : 0;
-
-  const dailyPnl = positions.reduce((sum, p) => sum + (p.unrealized_pnl || 0), 0);
-
   const totalValue = portfolioConfig
     ? portfolioConfig.balance + positions.reduce((sum, p) => sum + p.sol_invested + (p.unrealized_pnl || 0), 0)
     : 0;
