@@ -336,7 +336,7 @@ export default function TokenScannerClient() {
                     <tr 
                       key={token.mint}
                       className="hover:bg-hive-bgCardHover/50 transition-colors cursor-pointer stagger-children"
-                      onClick={() => setSelectedToken(token)}
+                      onClick={() => { setSelectedToken(token); setAnalysisResult(null); setActionError(null); setActionMessage(null); }}
                     >
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
