@@ -663,3 +663,16 @@ textarea { resize:vertical; }
   .flex.items-center.justify-between.gap-4 { flex-wrap:wrap; }
   .h-[70vh] { height:64vh!important;min-height:360px; }
 }
+
+/* Attribute-based selectors avoid escaping Tailwind utility punctuation. */
+.space-y-6[class~="p-8"],.space-y-6[class~="p-6"] { padding:0!important; }
+[class*="bg-hive-bgCardHover/50"][class*="rounded-2xl"] { background:rgba(15,24,35,.88)!important;border-color:rgba(137,164,188,.15)!important; }
+[class*="bg-hive-bgCardHover/50"][class*="rounded-xl"] { background:rgba(18,29,42,.72)!important;border-color:rgba(137,164,188,.13)!important; }
+[class*="border-hive-border/50"] { border-color:rgba(137,164,188,.15)!important; }
+[class*="border-hive-border/30"] { border-color:rgba(137,164,188,.11)!important; }
+[class*="text-hive-textDim"] { color:#91a1b4!important; }
+[class*="bg-gradient-to-r"][class*="from-cyan"][class*="to-purple"] { background-image:linear-gradient(110deg,#72d9c8,#4eaaa9)!important;color:#071411!important; }
+@media(max-width:640px) {
+  [class*="grid-cols-3"] { gap:8px!important; }
+  [class*="grid-cols-3"] > * { min-width:0; }
+}
