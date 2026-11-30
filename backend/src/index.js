@@ -448,7 +448,10 @@ app.post("/snapshot", (_req,res) => res.json({ok:true,snapshot:createSnapshot()}
 app.use((err,req,res,_next) => { console.error("API error",req.method,req.path,err.message); res.status(err.status || 502).json({error:err.message || "Internal server error"}); });
 
 const PORT=process.env.PORT || 4000;
-const server=app.listen(PORT,()=>console.log(`SOLANA HIVE API listening on ${PORT}`));
+const server=app.listen(PORT,()=>{
+  console.log(`SOLANA HIVE API listening on ${PORT}`);
+  console.log("API authentication configured:",Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32));
+});
 // The UI currently uses authenticated polling; no unauthenticated WebSocket endpoint is exposed.
 function broadcast(_message) {}
 let scanInProgress=false;
