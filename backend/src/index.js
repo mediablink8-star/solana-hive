@@ -260,6 +260,7 @@ async function scanTokens() {
   db.tokens.sort((a,b) => num(b.liquidity)-num(a.liquidity));
   db.tokens = db.tokens.slice(0, 500);
   saveDb();
+  console.log("Market scan completed:", { scanned:scanned.length, source });
   recordEvent("scan_completed", { scanned:scanned.length, source });
   broadcast({ type:"scan", payload:{ scanned:scanned.length, source }, timestamp:now() });
   return scanned.length;
