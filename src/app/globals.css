@@ -670,3 +670,5 @@ textarea { resize:vertical; }
   [class*="grid-cols-3"] { gap:8px!important; }
   [class*="grid-cols-3"] > * { min-width:0; }
 }
+
+/* Build verification: keep shared visual overrides CSS-parser safe. */
