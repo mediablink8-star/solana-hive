@@ -92,6 +92,10 @@ test("authenticated analysis and paper trading preserve the ledger", async () =>
     const performance = await (await request("/performance")).json();
     assert.equal(performance.totalTrades,1);
     assert.equal(performance.feesPaid>0,true);
+    assert.equal(performance.slippageCost>0,true);
+    const snapshots = await (await request("/snapshots")).json();
+    assert.ok(snapshots.length >= 3);
+    assert.ok(snapshots[0].equity > 0);
   } finally {
     child.kill("SIGTERM");
     await rm(dataDir,{recursive:true,force:true});
