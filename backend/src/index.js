@@ -225,6 +225,8 @@ app.post("/paper-trade", (req,res) => {
   if(!(token.price>0)) return res.status(400).json({error:"Token has no valid current price"});
   if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
   if(openPositions().length>=cfg.max_positions) return res.status(400).json({error:"Maximum open positions reached"});
+  const risk=analyseToken(token);
+  if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by risk checks",risk});
   const maxAmount=Math.min(cfg.balance,cfg.initial_balance*cfg.max_alloc);
   const amount=Math.min(requested,maxAmount);
   if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
@@ -279,8 +281,9 @@ app.get("/portfolio/reconciliation", (_req,res) => {
 });
 app.get("/performance", (_req,res) => {
   const closed=db.positions.filter(p=>p.status==="closed");
+  const realizedPositions=db.positions.filter(p=>num(p.realized_pnl)!==0);
   const wins=closed.filter(p=>num(p.realized_pnl)>0), losses=closed.filter(p=>num(p.realized_pnl)<0);
-  const realized=closed.reduce((s,p)=>s+num(p.realized_pnl),0);
+  const realized=db.positions.reduce((s,p)=>s+num(p.realized_pnl),0);
   const unrealized=openPositions().reduce((s,p)=>s+publicPosition(p).unrealized_pnl,0);
   const grossWins=wins.reduce((s,p)=>s+num(p.realized_pnl),0), grossLoss=Math.abs(losses.reduce((s,p)=>s+num(p.realized_pnl),0));
   const fees=db.positions.reduce((s,p)=>s+num(p.entry_fee)+num(p.exit_fee),0);
