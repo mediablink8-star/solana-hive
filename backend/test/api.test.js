@@ -79,9 +79,10 @@ test("authenticated analysis and paper trading preserve the ledger", async () =>
     const half = buy.qty/2;
     const partial = await request("/partial-exit",{method:"POST",body:JSON.stringify({positionId:buy.positionId,qty:half})});
     assert.equal(partial.status,200);
-    assert.equal((await partial.json()).status,"open");
+    const partialResult = await partial.json();
+    assert.equal(partialResult.status,"open");
 
-    const finish = await request("/partial-exit",{method:"POST",body:JSON.stringify({positionId:buy.positionId,qty:half})});
+    const finish = await request("/partial-exit",{method:"POST",body:JSON.stringify({positionId:buy.positionId,qty:partialResult.remainingQty})});
     assert.equal(finish.status,200);
     assert.equal((await finish.json()).status,"closed");
 
