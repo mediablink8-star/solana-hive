@@ -23,7 +23,9 @@ export function useTokens() {
     return () => clearInterval(interval);
   }, [fetchTokens]);
 
-  return { tokens, refetch: fetchTokens, lastUpdate };
+  const scanNow = useCallback(async () => { await api.scanTokens(); await fetchTokens(); }, [fetchTokens]);
+
+  return { tokens, refetch: fetchTokens, scanNow, lastUpdate };
 }
 
 export function useAgents() {
