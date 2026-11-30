@@ -311,6 +311,8 @@ wss.on("connection",ws=>{clients.add(ws);ws.send(JSON.stringify({type:"welcome",
 function broadcast(message){const data=JSON.stringify(message);for(const client of clients){if(client.readyState===1)client.send(data);}}
 let scanInProgress=false;
 async function scheduledScan(){if(scanInProgress)return;scanInProgress=true;try{await scanTokens();}catch(e){console.error("Scheduled market scan failed:",e.message);}finally{scanInProgress=false;}}
-setTimeout(scheduledScan,5000);
-setInterval(scheduledScan,60000);
+if (process.env.DISABLE_SCHEDULED_SCAN !== "1") {
+  setTimeout(scheduledScan,5000);
+  setInterval(scheduledScan,60000);
+}
 export { db, broadcast };
