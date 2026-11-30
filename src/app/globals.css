@@ -577,12 +577,6 @@ p { text-wrap:pretty; }
 ::-webkit-scrollbar-thumb { background:#263747;border:2px solid #0a121b;border-radius:20px; }
 ::-webkit-scrollbar-thumb:hover { background:#3a5666; }
 
-/* Standardize legacy page padding so every route shares one grid. */
-  padding:0!important;
-}
-.space-y-6 > .flex.items-center.justify-between,
-  min-height:54px;
-}
 .text-hive-textDim { color:#91a1b4!important; }
 .text-hive-textMuted { color:#a0aec0!important; }
 .text-xs.font-mono.uppercase,.font-mono.text-xs.uppercase { letter-spacing:.11em; }
