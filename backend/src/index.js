@@ -93,6 +93,20 @@ function publicPosition(p) {
   const pnl = value - cost;
   return { ...p, symbol:token?.symbol || p.symbol || "UNKNOWN", current_price:price, market_value:round(value), unrealized_pnl:round(pnl), unrealized_pnl_pct:cost ? round(pnl/cost*100,4) : 0 };
 }
+function createSnapshot() {
+  const cfg = db.portfolio_config;
+  const open = openPositions();
+  const marketValue = open.reduce((sum,p) => sum + num(p.qty) * num(findToken(p.mint)?.price, p.entry_price), 0);
+  const cost = open.reduce((sum,p) => sum + num(p.qty) * num(p.entry_price), 0);
+  const equity = round(num(cfg.balance) + marketValue);
+  const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
+  const peak = Math.max(previousPeak,equity);
+  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:db.tokens.length, positions:open.length };
+  db.snapshots.push(snapshot);
+  db.snapshots = db.snapshots.slice(-1000);
+  saveDb();
+  return snapshot;
+}
 function parseDexResponse(response, label) {
   if (!response.ok) throw new Error(`${label} returned HTTP ${response.status}`);
   const type = response.headers.get("content-type") || "";
@@ -271,14 +285,16 @@ app.post("/paper-trade", (req,res) => {
   if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
   const feeRate=0.0025, slippageRate=0.005, execPrice=token.price*(1+slippageRate);
   const fee=amount*feeRate, qty=(amount-fee)/execPrice;
+  const slippageCost=qty*(execPrice-token.price);
   if(!Number.isFinite(qty) || qty<=0) return res.status(400).json({error:"Invalid calculated order quantity"});
   const id=Date.now()+Math.floor(Math.random()*10000);
   const pos={id,mint,symbol:token.symbol,qty,original_qty:qty,entry_price:execPrice,sol_invested:amount,entry_fee:fee,exit_qty:0,realized_pnl:0,status:"open",created_at:now()};
   cfg.balance=round(cfg.balance-amount);
   db.positions.push(pos);
-  addLedger("paper_buy",-amount,{positionId:id,mint,qty,price:execPrice,fee,slippageRate});
+  addLedger("paper_buy",-amount,{positionId:id,mint,qty,price:execPrice,fee,slippageRate,slippageCost:round(slippageCost)});
   saveDb();
   recordEvent("paper_trade_opened",{positionId:id,mint,amount,qty});
+  createSnapshot();
   broadcast({type:"trade_executed",payload:{position:publicPosition(pos)},timestamp:now()});
   res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
 });
@@ -291,6 +307,7 @@ app.post("/partial-exit", (req,res) => {
   if(!(marketPrice>0)) return res.status(409).json({error:"No valid market price available for this token"});
   const slippageRate=0.005, feeRate=0.0025, exitPrice=marketPrice*(1-slippageRate);
   const gross=qty*exitPrice, fee=gross*feeRate, proceeds=gross-fee;
+  const slippageCost=qty*(marketPrice-exitPrice);
   const allocatedEntry=pos.sol_invested*(qty/(pos.original_qty || pos.qty));
   const realized=proceeds-allocatedEntry;
   pos.qty=round(Math.max(0,pos.qty-qty));
@@ -301,9 +318,10 @@ app.post("/partial-exit", (req,res) => {
   pos.updated_at=now();
   if(pos.qty<=1e-12) { pos.qty=0; pos.status="closed"; pos.closed_at=now(); }
   db.portfolio_config.balance=round(db.portfolio_config.balance+proceeds);
-  addLedger("paper_sell",proceeds,{positionId,mint:pos.mint,qty,price:exitPrice,fee,realizedPnl:realized});
+  addLedger("paper_sell",proceeds,{positionId,mint:pos.mint,qty,price:exitPrice,fee,realizedPnl:realized,slippageCost:round(slippageCost)});
   saveDb();
   recordEvent("paper_position_reduced",{positionId,qty,proceeds,realizedPnl:realized});
+  createSnapshot();
   broadcast({type:"position_update",payload:{position:publicPosition(pos)},timestamp:now()});
   res.json({ok:true,positionId,qty,exitPrice,proceeds,fee,realizedPnl:round(realized),remainingQty:pos.qty,status:pos.status,balance:db.portfolio_config.balance});
 });
@@ -325,8 +343,10 @@ app.get("/performance", (_req,res) => {
   const unrealized=openPositions().reduce((s,p)=>s+publicPosition(p).unrealized_pnl,0);
   const grossWins=wins.reduce((s,p)=>s+num(p.realized_pnl),0), grossLoss=Math.abs(losses.reduce((s,p)=>s+num(p.realized_pnl),0));
   const fees=db.positions.reduce((s,p)=>s+num(p.entry_fee)+num(p.exit_fee),0);
+  const slippageCost=db.ledger.reduce((s,e)=>s+num(e.reference?.slippageCost),0);
+  const maxDrawdown=db.snapshots.reduce((m,s)=>Math.max(m,num(s.drawdown)),0)*100;
   const totalTrades=db.positions.length;
-  res.json({totalRealizedPnl:round(realized),totalUnrealizedPnl:round(unrealized),netROI:db.portfolio_config.initial_balance?round((realized+unrealized)/db.portfolio_config.initial_balance*100,3):0,winRate:closed.length?round(wins.length/closed.length*100,2):0,avgProfit:wins.length?round(grossWins/wins.length):0,avgLoss:losses.length?round(-grossLoss/losses.length):0,maxDrawdown:0,profitFactor:grossLoss?round(grossWins/grossLoss,3):grossWins?null:0,totalTrades,winningTrades:wins.length,losingTrades:losses.length,feesPaid:round(fees),slippageCost:0});
+  res.json({totalRealizedPnl:round(realized),totalUnrealizedPnl:round(unrealized),netROI:db.portfolio_config.initial_balance?round((realized+unrealized)/db.portfolio_config.initial_balance*100,3):0,winRate:closed.length?round(wins.length/closed.length*100,2):0,avgProfit:wins.length?round(grossWins/wins.length):0,avgLoss:losses.length?round(-grossLoss/losses.length):0,maxDrawdown:round(maxDrawdown,3),profitFactor:grossLoss?round(grossWins/grossLoss,3):grossWins?null:0,totalTrades,winningTrades:wins.length,losingTrades:losses.length,feesPaid:round(fees),slippageCost:round(slippageCost)});
 });
 app.get("/performance/agents", (_req,res) => {
   const names=[...new Set(db.decisions.map(d=>d.agent))];
@@ -339,7 +359,7 @@ app.post("/heartbeat", (_req,res) => { db.heartbeat.push({ts:now()}); db.heartbe
 app.get("/heartbeat", (_req,res) => { const last=db.heartbeat.at(-1); res.json({lastHeartbeat:last?.ts || null}); });
 app.get("/uptime", (_req,res) => { const start=new Date(db.experiment.start_time); res.json({uptimeMs:Date.now()-start.getTime(),start:db.experiment.start_time,now:now()}); });
 app.get("/snapshots", (_req,res) => res.json(db.snapshots.slice().reverse().slice(0,500)));
-app.post("/snapshot", (_req,res) => { const row={id:Date.now(),ts:now(),balance:db.portfolio_config.balance,tokens:db.tokens.length,positions:openPositions().length}; db.snapshots.push(row); saveDb(); res.json({ok:true,snapshot:row}); });
+app.post("/snapshot", (_req,res) => res.json({ok:true,snapshot:createSnapshot()}));
 app.use((err,req,res,_next) => { console.error("API error",req.method,req.path,err.message); res.status(err.status || 502).json({error:err.message || "Internal server error"}); });
 
 const PORT=process.env.PORT || 4000;
@@ -350,8 +370,10 @@ wss.on("connection",ws=>{clients.add(ws);ws.send(JSON.stringify({type:"welcome",
 function broadcast(message){const data=JSON.stringify(message);for(const client of clients){if(client.readyState===1)client.send(data);}}
 let scanInProgress=false;
 async function scheduledScan(){if(scanInProgress)return;scanInProgress=true;try{await scanTokens();}catch(e){console.error("Scheduled market scan failed:",e.message);}finally{scanInProgress=false;}}
+createSnapshot();
 if (process.env.DISABLE_SCHEDULED_SCAN !== "1") {
   setTimeout(scheduledScan,5000);
   setInterval(scheduledScan,60000);
+  setInterval(createSnapshot,300000);
 }
 export { db, broadcast };
