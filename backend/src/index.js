@@ -1,5 +1,4 @@
 import express from "express";
-import { WebSocketServer } from "ws";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -290,7 +289,7 @@ function requireApiKey(req,res,next) {
   next();
 }
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
-app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), storage:DB_FILE, time:now() }));
+app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), time:now() }));
 app.use(requireApiKey);
 
 app.get("/agents", (_req,res) => res.json(db.agents));
@@ -392,11 +391,9 @@ app.post("/snapshot", (_req,res) => res.json({ok:true,snapshot:createSnapshot()}
 app.use((err,req,res,_next) => { console.error("API error",req.method,req.path,err.message); res.status(err.status || 502).json({error:err.message || "Internal server error"}); });
 
 const PORT=process.env.PORT || 4000;
-const server=app.listen(PORT,()=>console.log(`SOLANA HIVE API listening on ${PORT}; data file: ${DB_FILE}`));
-const wss=new WebSocketServer({server});
-const clients=new Set();
-wss.on("connection",ws=>{clients.add(ws);ws.send(JSON.stringify({type:"welcome",payload:{message:"SOLANA HIVE live"},timestamp:now()}));ws.on("close",()=>clients.delete(ws));});
-function broadcast(message){const data=JSON.stringify(message);for(const client of clients){if(client.readyState===1)client.send(data);}}
+const server=app.listen(PORT,()=>console.log(`SOLANA HIVE API listening on ${PORT}`));
+// The UI currently uses authenticated polling; no unauthenticated WebSocket endpoint is exposed.
+function broadcast(_message) {}
 let scanInProgress=false;
 async function scheduledScan(){if(scanInProgress)return;scanInProgress=true;try{await scanTokens();}catch(e){console.error("Scheduled market scan failed:",e.message);}finally{scanInProgress=false;}}
 createSnapshot();
