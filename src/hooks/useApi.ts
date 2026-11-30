@@ -26,7 +26,21 @@ export function useTokens() {
     return () => clearInterval(interval);
   }, [fetchTokens]);
 
-  return { tokens, refetch: fetchTokens, lastUpdate, error };
+  const scanNow = useCallback(async () => {
+    try {
+      const result = await api.scanTokens();
+      await fetchTokens();
+      addNotification({ type: 'success', message: `Market scan completed: ${result.scanned} tokens` });
+      return result;
+    } catch (scanError) {
+      const message = scanError instanceof Error ? scanError.message : 'Market scan failed';
+      setError(message);
+      addNotification({ type: 'error', message });
+      throw scanError;
+    }
+  }, [fetchTokens, addNotification]);
+
+  return { tokens, refetch: fetchTokens, scanNow, lastUpdate, error };
 }
 
 export function useAgents() {
