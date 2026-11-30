@@ -1,304 +1,314 @@
 import express from "express";
 import { WebSocketServer } from "ws";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
 
 const app = express();
-app.use(express.json());
+app.disable("x-powered-by");
+app.use(express.json({ limit: "256kb" }));
 
-// CORS for Vercel frontend
+const allowedOrigins = (process.env.CORS_ORIGINS || "").split(",").map(v => v.trim()).filter(Boolean);
 app.use((req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "*");
-  res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  if (req.method === "OPTIONS") return res.sendStatus(200);
+  const origin = req.headers.origin;
+  if (origin && allowedOrigins.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+  if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
 
-// Simple JSON file database
-const DB_FILE = "solana_hive.json";
+const DATA_DIR = process.env.DATA_DIR || process.cwd();
+mkdirSync(DATA_DIR, { recursive: true });
+const DB_FILE = process.env.DB_FILE || path.join(DATA_DIR, "solana_hive.json");
+const now = () => new Date().toISOString();
+const num = (v, fallback = 0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
+const round = (v, places = 9) => Number(Number(v).toFixed(places));
+const defaultAgents = [
+  ["agent-219320a1-8849-418f-ade4-0af69aadf256","Token Scout","token_scout"],
+  ["agent-5dd88929-5396-4a94-88c7-82f469e15403","Rug Detector","rug_detector"],
+  ["agent-5e982c93-a0ff-420e-b1d6-4f6c56c265af","Technical Analyst","technical_analyst"],
+  ["agent-8346d277-f7b4-47b6-a9fc-6ed2cb35a756","Social Intelligence","social_intelligence"],
+  ["agent-04c58d41-56ee-49ae-8624-f921f72f03aa","Strategy Analyst","strategy_analyst"],
+  ["agent-6d2bc89d-f7c3-4d76-96b1-e17cfd567716","Risk Manager","risk_manager"],
+  ["agent-c63800a9-affe-4ec4-b664-c38c65b59d8f","Execution Trader","execution_trader"],
+  ["agent-093b95cf-c497-44fd-97f7-176844749e4d","Portfolio Manager","portfolio_manager"]
+].map(([id,name,role]) => ({ id, name, role, status:"idle", lastActivity:now() }));
 
-function loadDb() {
-  if (existsSync(DB_FILE)) {
-    return JSON.parse(readFileSync(DB_FILE, "utf-8"));
-  }
+function freshDb() {
   return {
-    agents: [],
-    messages: [],
-    events: [],
-    tokens: [],
-    positions: [],
-    decisions: [],
-    portfolio_config: { id: 1, balance: 1, max_positions: 3, max_alloc: 0.1, stop_loss: 0.15, take_profit: 0.3 },
-    ledger: [],
-    heartbeat: [],
-    downtime: [],
-    snapshots: [],
-    experiment: { id: 1, start_time: new Date().toISOString() }
+    agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
+    portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.1, stop_loss:0.15, take_profit:0.3 },
+    ledger: [], heartbeat: [], downtime: [], snapshots: [],
+    experiment: { id:1, start_time:now() }
   };
 }
-
-function saveDb(db) {
-  writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+function loadDb() {
+  if (!existsSync(DB_FILE)) return freshDb();
+  try {
+    const saved = JSON.parse(readFileSync(DB_FILE, "utf8"));
+    const base = freshDb();
+    return { ...base, ...saved,
+      agents: Array.isArray(saved.agents) && saved.agents.length ? saved.agents : base.agents,
+      tokens: Array.isArray(saved.tokens) ? saved.tokens : [],
+      positions: Array.isArray(saved.positions) ? saved.positions : [],
+      decisions: Array.isArray(saved.decisions) ? saved.decisions : [],
+      ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
+      heartbeat: Array.isArray(saved.heartbeat) ? saved.heartbeat : [],
+      snapshots: Array.isArray(saved.snapshots) ? saved.snapshots : [],
+      portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}) }
+    };
+  } catch (error) {
+    console.error("Database file is invalid; refusing to overwrite it:", error.message);
+    throw error;
+  }
 }
-
 let db = loadDb();
-
-// Seed agents
-const agents = [
-  { id: "agent-219320a1-8849-418f-ade4-0af69aadf256", name: "Token Scout", role: "token_scout", status: "idle" },
-  { id: "agent-5dd88929-5396-4a94-88c7-82f469e15403", name: "Rug Detector", role: "rug_detector", status: "idle" },
-  { id: "agent-5e982c93-a0ff-420e-b1d6-4f6c56c265af", name: "Technical Analyst", role: "technical_analyst", status: "idle" },
-  { id: "agent-8346d277-f7b4-47b6-a9fc-6ed2cb35a756", name: "Social Intelligence", role: "social_intelligence", status: "idle" },
-  { id: "agent-04c58d41-56ee-49ae-8624-f921f72f03aa", name: "Strategy Analyst", role: "strategy_analyst", status: "idle" },
-  { id: "agent-6d2bc89d-f7c3-4d76-96b1-e17cfd567716", name: "Risk Manager", role: "risk_manager", status: "idle" },
-  { id: "agent-c63800a9-affe-4ec4-b664-c38c65b59d8f", name: "Execution Trader", role: "execution_trader", status: "idle" },
-  { id: "agent-093b95cf-c497-44fd-97f7-176844749e4d", name: "Portfolio Manager", role: "portfolio_manager", status: "idle" }
-];
-db.agents = agents;
-saveDb(db);
-
-// Helper functions
-function find(table, predicate) {
-  return db[table].find(predicate);
+function saveDb() {
+  const temp = DB_FILE + ".tmp";
+  writeFileSync(temp, JSON.stringify(db, null, 2), { mode: 0o600 });
+  renameSync(temp, DB_FILE);
 }
-
-function findAll(table, predicate) {
-  return db[table].filter(predicate);
+function recordEvent(type, payload = {}) {
+  db.events.push({ id:crypto.randomUUID(), type, payload, created_at:now() });
+  if (db.events.length > 2000) db.events = db.events.slice(-2000);
+  saveDb();
 }
-
-function insert(table, record) {
-  db[table].push(record);
-  saveDb(db);
+function addLedger(type, amount, reference = {}) {
+  const entry = { id:Date.now() + Math.floor(Math.random()*1000), type, amount:round(amount), balance:round(db.portfolio_config.balance), reference, created_at:now() };
+  db.ledger.push(entry);
+  return entry;
 }
-
-function update(table, predicate, updates) {
-  const idx = db[table].findIndex(predicate);
-  if (idx >= 0) {
-    db[table][idx] = { ...db[table][idx], ...updates };
-    saveDb(db);
-    return db[table][idx];
+function findToken(mint) { return db.tokens.find(t => t.mint === mint); }
+function openPositions() { return db.positions.filter(p => p.status === "open" && p.qty > 0); }
+function publicPosition(p) {
+  const token = findToken(p.mint);
+  const price = num(token?.price, p.entry_price);
+  const value = p.qty * price;
+  const cost = p.qty * p.entry_price;
+  const pnl = value - cost;
+  return { ...p, symbol:token?.symbol || p.symbol || "UNKNOWN", current_price:price, market_value:round(value), unrealized_pnl:round(pnl), unrealized_pnl_pct:cost ? round(pnl/cost*100,4) : 0 };
+}
+function parseDexResponse(response, label) {
+  if (!response.ok) throw new Error(`${label} returned HTTP ${response.status}`);
+  const type = response.headers.get("content-type") || "";
+  if (!type.includes("application/json")) throw new Error(`${label} returned non-JSON content (${type || "unknown content type"})`);
+  return response.json();
+}
+async function fetchDex(url) {
+  const response = await fetch(url, { headers:{ accept:"application/json", "user-agent":"SolanaHive/1.0" }, signal:AbortSignal.timeout(12000) });
+  return parseDexResponse(response, "DexScreener");
+}
+function normalizePair(p) {
+  const price = num(p.priceUsd);
+  const liquidity = num(p.liquidity?.usd);
+  if (p.chainId !== "solana" || !p.baseToken?.address || !(price > 0)) return null;
+  return {
+    mint:p.baseToken.address, symbol:p.baseToken.symbol || "UNKNOWN", name:p.baseToken.name || p.baseToken.symbol || "Unknown",
+    price, liquidity, volume24h:num(p.volume?.h24), priceChange24h:num(p.priceChange?.h24),
+    marketCap:num(p.marketCap || p.fdv), fdv:num(p.fdv), pairAddress:p.pairAddress || null,
+    dexId:p.dexId || null, txns24h:{ buys:num(p.txns?.h24?.buys), sells:num(p.txns?.h24?.sells) },
+    updated_at:now(), source:"DexScreener"
+  };
+}
+async function scanTokens() {
+  const data = await fetchDex("https://api.dexscreener.com/latest/dex/search?q=solana");
+  const pairs = Array.isArray(data.pairs) ? data.pairs : [];
+  const best = new Map();
+  for (const raw of pairs) {
+    const token = normalizePair(raw);
+    if (!token) continue;
+    const old = best.get(token.mint);
+    if (!old || token.liquidity > old.liquidity) best.set(token.mint, token);
   }
-  return null;
+  const scanned = [];
+  for (const token of best.values()) {
+    const idx = db.tokens.findIndex(t => t.mint === token.mint);
+    if (idx >= 0) db.tokens[idx] = { ...db.tokens[idx], ...token };
+    else db.tokens.push(token);
+    scanned.push(token);
+  }
+  db.tokens.sort((a,b) => num(b.liquidity)-num(a.liquidity));
+  db.tokens = db.tokens.slice(0, 500);
+  saveDb();
+  recordEvent("scan_completed", { scanned:scanned.length, source:"DexScreener" });
+  broadcast({ type:"scan", payload:{ scanned:scanned.length }, timestamp:now() });
+  return scanned.length;
 }
 
-function remove(table, predicate) {
-  const idx = db[table].findIndex(predicate);
-  if (idx >= 0) {
-    const removed = db[table].splice(idx, 1)[0];
-    saveDb(db);
-    return removed;
-  }
-  return null;
+function analyseToken(token) {
+  const liq = num(token.liquidity), vol = num(token.volume24h), change = num(token.priceChange24h);
+  const buys = num(token.txns24h?.buys), sells = num(token.txns24h?.sells), txns = buys+sells;
+  const fdv = num(token.fdv || token.marketCap);
+  const flags = [];
+  if (liq < 10000) flags.push("Liquidity below $10k");
+  if (liq < 25000) flags.push("Thin liquidity");
+  if (fdv > 0 && liq > 0 && fdv/liq > 100) flags.push("FDV is over 100x liquidity");
+  if (change <= -50) flags.push("Severe 24h price decline");
+  if (change >= 300) flags.push("Extreme 24h price spike");
+  if (txns < 20) flags.push("Low 24h transaction activity");
+  if (sells > 0 && buys/sells > 5) flags.push("Buy/sell imbalance");
+  if (!vol) flags.push("No reported 24h volume");
+
+  const liquidityScore = Math.min(25, Math.log10(Math.max(liq,1)/1000 + 1) * 12);
+  const volumeScore = Math.min(20, Math.log10(Math.max(vol,1)/1000 + 1) * 10);
+  const activityScore = Math.min(20, Math.log10(txns + 1) * 7);
+  const momentumScore = change >= 0 ? Math.max(0, Math.min(15, 8 + change/20)) : Math.max(0, 8 + change/10);
+  const valuationScore = fdv > 0 && liq > 0 ? Math.max(0, 20 - Math.max(0, fdv/liq - 10)/10) : 5;
+  let score = Math.max(0, Math.min(100, liquidityScore+volumeScore+activityScore+momentumScore+valuationScore));
+  if (liq < 10000) score -= 25;
+  if (change <= -50 || change >= 300) score -= 15;
+  if (fdv > 0 && liq > 0 && fdv/liq > 100) score -= 15;
+  score = Math.round(Math.max(0,Math.min(100,score)));
+  const critical = liq < 5000 || change <= -70 || (fdv > 0 && liq > 0 && fdv/liq > 250);
+  const recommendation = critical || score < 45 ? "REJECT" : score >= 70 && flags.length <= 1 ? "BUY" : "HOLD";
+  const confidence = Math.round(Math.min(95, 50 + Math.abs(score-50)*0.8 + (txns > 100 ? 5 : 0)));
+  return { score, recommendation, confidence, flags, metrics:{ liquidity:liq, volume24h:vol, priceChange24h:change, transactions24h:txns, buys24h:buys, sells24h:sells, fdv, fdvToLiquidity:fdv && liq ? round(fdv/liq,2) : null } };
+}
+function addDecision(mint, agent, findings, confidence, recommendation, analysis) {
+  const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint, agent, findings, confidence, recommendation, score:analysis.score, risk_flags:analysis.flags, created_at:now() };
+  db.decisions.push(decision);
+  if (db.decisions.length > 5000) db.decisions = db.decisions.slice(-5000);
+  return decision;
+}
+function runAnalysis(mint) {
+  const token = findToken(mint);
+  if (!token) throw Object.assign(new Error("Token not found. Run a scan first."), { status:404 });
+  const a = analyseToken(token);
+  const txns = a.metrics.transactions24h;
+  const entries = [
+    ["Token Scout", `Market discovery: liquidity $${Math.round(a.metrics.liquidity).toLocaleString()}, 24h volume $${Math.round(a.metrics.volume24h).toLocaleString()}, ${txns} transactions.`, a.score >= 50 ? "BUY" : "REJECT"],
+    ["Rug Detector", a.flags.length ? `Risk flags: ${a.flags.join("; ")}.` : "No configured liquidity, valuation, or volatility red flags detected.", a.flags.some(f => /below \$10k|Severe|over 100x|Extreme/.test(f)) ? "REJECT" : "HOLD"],
+    ["Technical Analyst", `24h price change ${a.metrics.priceChange24h.toFixed(2)}%; buy/sell count ${a.metrics.buys24h}/${a.metrics.sells24h}.`, a.metrics.priceChange24h > 0 && a.score >= 60 ? "BUY" : "HOLD"],
+    ["Social Intelligence", "Social sentiment and holder concentration are not available from the connected market-data feed; no sentiment claim is made.", "HOLD"],
+    ["Strategy Analyst", `Deterministic liquidity-volume-momentum score ${a.score}/100.`, a.recommendation],
+    ["Risk Manager", a.flags.length ? `Risk review: ${a.flags.join("; ")}.` : "Risk checks passed configured thresholds.", a.recommendation === "REJECT" ? "REJECT" : "HOLD"],
+    ["Execution Trader", "Execution is paper-only. No on-chain transaction or wallet signing is enabled.", "HOLD"],
+    ["Portfolio Manager", `Portfolio limit: ${db.portfolio_config.max_positions} open positions; per-trade allocation cap ${Math.round(db.portfolio_config.max_alloc*100)}%.`, "HOLD"]
+  ];
+  const created = entries.map(([agent,findings,recommendation]) => addDecision(mint,agent,findings,a.confidence,recommendation,a));
+  db.agents = db.agents.map(agent => ({ ...agent, status:"idle", lastActivity:now(), latestFindings:created.find(d=>d.agent===agent.name)?.findings || agent.latestFindings }));
+  saveDb();
+  recordEvent("analysis_completed", { mint, score:a.score, recommendation:a.recommendation });
+  broadcast({ type:"analysis_complete", payload:{ mint, ...a }, timestamp:now() });
+  return { ok:true, mint, ...a, agents:created.length, decisions:created };
 }
 
-app.get("/", (req, res) => res.json({ status: "ok", service: "solana-hive-backend", time: new Date().toISOString() }));
-app.get("/health", (req, res) => res.json({ status: "ok", time: new Date().toISOString() }));
-app.get("/agents", (req, res) => res.json(db.agents));
-app.get("/tokens", (req, res) => res.json(db.tokens));
-app.get("/decisions", (req, res) => res.json(db.decisions.slice().reverse().slice(0, 200)));
-
-app.post("/scan", async (req, res) => {
-  try {
-    const r = await fetch("https://api.dexscreener.com/latest/dex/search?q=solana");
-    const data = await r.json();
-    const pairs = (data.pairs || []).filter(p => p.chainId === "solana");
-    let count = 0;
-    for (const p of pairs) {
-      const existing = find("tokens", t => t.mint === p.baseToken?.address);
-      const record = {
-        mint: p.baseToken?.address,
-        symbol: p.baseToken?.symbol,
-        name: p.baseToken?.name,
-        price: parseFloat(p.priceUsd || 0),
-        liquidity: parseFloat(p.liquidity?.usd || 0),
-        updated_at: new Date().toISOString()
-      };
-      if (existing) {
-        update("tokens", t => t.mint === record.mint, record);
-      } else {
-        insert("tokens", record);
-      }
-      count++;
-    }
-    res.json({ scanned: count });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.post("/analysis-cycle", (req, res) => {
-  const { mint } = req.body || {};
-  const token = find("tokens", t => t.mint === mint);
-  if (!token) return res.status(404).json({ error: "token not found" });
-  const agentNames = ["Token Scout","Rug Detector","Technical Analyst","Social Intelligence","Strategy Analyst","Risk Manager","Execution Trader","Portfolio Manager"];
-  for (const a of agentNames) {
-    const conf = Math.random() * 0.5 + 0.5;
-    const rec = a === "Risk Manager" && Math.random() < 0.3 ? "REJECT" : "BUY";
-    insert("decisions", {
-      mint,
-      agent: a,
-      findings: `Analysis by ${a} for ${token.symbol}`,
-      confidence: conf,
-      recommendation: rec,
-      created_at: new Date().toISOString()
-    });
-  }
-  res.json({ ok: true, mint, agents: agentNames.length });
-});
-
-app.post("/paper-trade", (req, res) => {
-  const { mint, solAmount } = req.body || {};
-  const token = find("tokens", t => t.mint === mint);
-  if (!token) return res.status(404).json({ error: "token not found" });
-  const cfg = db.portfolio_config;
-  const openCount = findAll("positions", p => p.status === "open").length;
-  if (openCount >= cfg.max_positions) return res.status(400).json({ error: "max positions reached" });
-  const alloc = cfg.balance * cfg.max_alloc;
-  const amount = Math.min(solAmount || alloc, alloc);
-  const slippage = 0.01; const fee = 0.0025;
-  const execPrice = token.price * (1 + slippage);
-  const qty = (amount * (1 - fee)) / execPrice;
-  const positionId = Date.now();
-  insert("positions", { id: positionId, mint, qty, entry_price: execPrice, sol_invested: amount, status: "open", created_at: new Date().toISOString() });
-  cfg.balance -= amount;
-  saveDb(db);
-  res.json({ ok: true, mint, qty, execPrice, fee, slippage });
-});
-
-app.post("/partial-exit", (req, res) => {
-  const { positionId, qty } = req.body || {};
-  const pos = find("positions", p => p.id === positionId);
-  if (!pos) return res.status(404).json({ error: "position not found" });
-  const token = find("tokens", t => t.mint === pos.mint);
-  const exitPrice = token.price * 0.99;
-  const proceeds = qty * exitPrice * (1 - 0.0025);
-  update("positions", p => p.id === positionId, {
-    exit_qty: (pos.exit_qty || 0) + qty,
-    exit_price: exitPrice,
-    status: pos.qty - qty <= 0 ? "closed" : "open"
-  });
-  db.portfolio_config.balance += proceeds;
-  saveDb(db);
-  res.json({ ok: true, positionId, qty, exitPrice, proceeds });
-});
-
-app.post("/risk-veto", (req, res) => {
-  const { mint, reason } = req.body || {};
-  insert("decisions", { mint, agent: "Risk Manager", findings: reason || "veto", confidence: 0, recommendation: "REJECT", created_at: new Date().toISOString() });
-  res.json({ vetoed: true, mint });
-});
-
-app.get("/portfolio", (req, res) => {
-  const cfg = db.portfolio_config;
-  const positions = findAll("positions", p => p.status === "open");
-  res.json({ config: cfg, openPositions: positions });
-});
-
-app.get("/score/:mint", (req, res) => {
-  const token = find("tokens", t => t.mint === req.params.mint);
-  if (!token) return res.status(404).json({ error: "not found" });
-  const liquidityScore = Math.min(token.liquidity / 1e9, 1);
-  const score = liquidityScore * 0.5 + 0.5;
-  res.json({ mint: token.mint, score, breakdown: { liquidity: liquidityScore }, timestamp: new Date().toISOString() });
-});
-
-app.get("/performance", (req, res) => {
-  const agentStats = {};
-  for (const d of db.decisions) {
-    if (!agentStats[d.agent]) agentStats[d.agent] = { total: 0, buys: 0 };
-    agentStats[d.agent].total++;
-    if (d.recommendation === "BUY") agentStats[d.agent].buys++;
-  }
-  const rows = Object.entries(agentStats).map(([agent, stats]) => ({ agent, total: stats.total, buys: stats.buys }));
-  res.json(rows);
-});
-
-const PORT = process.env.PORT || 4000;
-const server = app.listen(PORT, () => console.log(`SOLANA HIVE backend on :${PORT}`));
-const wss = new WebSocketServer({ server });
-const clients = new Set();
-wss.on("connection", (ws) => {
-  clients.add(ws);
-  ws.send(JSON.stringify({ type: "welcome", message: "SOLANA HIVE live" }));
-  ws.on("close", () => clients.delete(ws));
-});
-function broadcast(msg) {
-  const data = JSON.stringify(msg);
-  for (const c of clients) if (c.readyState === 1) c.send(data);
+function requireApiKey(req,res,next) {
+  const secret = process.env.API_SECRET;
+  if (!secret || secret.length < 32) return res.status(503).json({ error:"API authentication is not configured. Set API_SECRET on the backend." });
+  const header = req.headers.authorization || "";
+  const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const a = Buffer.from(supplied), b = Buffer.from(secret);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a,b)) return res.status(401).json({ error:"Unauthorized" });
+  next();
 }
+app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
+app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), storage:DB_FILE, time:now() }));
+app.use(requireApiKey);
 
-// auto-scan
-setInterval(async () => {
-  try {
-    const r = await fetch("https://api.dexscreener.com/latest/dex/search?q=solana");
-    const data = await r.json();
-    const pairs = (data.pairs || []).filter(p => p.chainId === "solana");
-    for (const p of pairs) {
-      const existing = find("tokens", t => t.mint === p.baseToken?.address);
-      const record = {
-        mint: p.baseToken?.address,
-        symbol: p.baseToken?.symbol,
-        name: p.baseToken?.name,
-        price: parseFloat(p.priceUsd || 0),
-        liquidity: parseFloat(p.liquidity?.usd || 0),
-        updated_at: new Date().toISOString()
-      };
-      if (existing) {
-        update("tokens", t => t.mint === record.mint, record);
-      } else {
-        insert("tokens", record);
-      }
-    }
-  } catch (e) { console.error("auto-scan err", e.message); }
-}, 30000);
+app.get("/agents", (_req,res) => res.json(db.agents));
+app.get("/tokens", (_req,res) => res.json(db.tokens));
+app.post("/scan", async (_req,res,next) => { try { res.json({ scanned:await scanTokens() }); } catch(e) { next(e); } });
+app.get("/decisions", (req,res) => { const limit=Math.min(500,Math.max(1,num(req.query.limit,200))); res.json(db.decisions.slice().reverse().slice(0,limit)); });
+app.post("/analysis-cycle", (req,res,next) => { try { if(!req.body?.mint) return res.status(400).json({error:"mint is required"}); res.json(runAnalysis(req.body.mint)); } catch(e) { next(e); } });
+app.get("/score/:mint", (req,res) => { const token=findToken(req.params.mint); if(!token) return res.status(404).json({error:"Token not found"}); res.json({mint:token.mint,...analyseToken(token),timestamp:now()}); });
 
-app.get("/validation/status", (req, res) => {
-  const exp = db.experiment;
-  const tokens = db.tokens.length;
-  res.json({ start: exp.start_time, tokens, now: new Date().toISOString() });
+app.post("/paper-trade", (req,res) => {
+  const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
+  const requested=num(req.body?.solAmount, cfg.balance*cfg.max_alloc);
+  if(!token) return res.status(404).json({error:"Token not found"});
+  if(!(token.price>0)) return res.status(400).json({error:"Token has no valid current price"});
+  if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
+  if(openPositions().length>=cfg.max_positions) return res.status(400).json({error:"Maximum open positions reached"});
+  const maxAmount=Math.min(cfg.balance,cfg.initial_balance*cfg.max_alloc);
+  const amount=Math.min(requested,maxAmount);
+  if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
+  const feeRate=0.0025, slippageRate=0.005, execPrice=token.price*(1+slippageRate);
+  const fee=amount*feeRate, qty=(amount-fee)/execPrice;
+  if(!Number.isFinite(qty) || qty<=0) return res.status(400).json({error:"Invalid calculated order quantity"});
+  const id=Date.now()+Math.floor(Math.random()*10000);
+  const pos={id,mint,symbol:token.symbol,qty,original_qty:qty,entry_price:execPrice,sol_invested:amount,entry_fee:fee,exit_qty:0,realized_pnl:0,status:"open",created_at:now()};
+  cfg.balance=round(cfg.balance-amount);
+  db.positions.push(pos);
+  addLedger("paper_buy",-amount,{positionId:id,mint,qty,price:execPrice,fee,slippageRate});
+  saveDb();
+  recordEvent("paper_trade_opened",{positionId:id,mint,amount,qty});
+  broadcast({type:"trade_executed",payload:{position:publicPosition(pos)},timestamp:now()});
+  res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
 });
-app.get("/validation/report", (req, res) => {
-  const tokens = db.tokens.length;
-  const decisions = db.decisions.length;
-  const positions = db.positions.length;
-  res.json({ tokens, decisions, positions, generatedAt: new Date().toISOString() });
+app.post("/partial-exit", (req,res) => {
+  const positionId=num(req.body?.positionId,-1), qty=num(req.body?.qty,-1);
+  const pos=db.positions.find(p=>p.id===positionId && p.status==="open");
+  if(!pos) return res.status(404).json({error:"Open position not found"});
+  if(!Number.isFinite(qty) || qty<=0 || qty>pos.qty+1e-12) return res.status(400).json({error:"Exit quantity must be greater than zero and no larger than remaining position quantity"});
+  const token=findToken(pos.mint), marketPrice=num(token?.price);
+  if(!(marketPrice>0)) return res.status(409).json({error:"No valid market price available for this token"});
+  const slippageRate=0.005, feeRate=0.0025, exitPrice=marketPrice*(1-slippageRate);
+  const gross=qty*exitPrice, fee=gross*feeRate, proceeds=gross-fee;
+  const allocatedEntry=pos.sol_invested*(qty/(pos.original_qty || pos.qty));
+  const realized=proceeds-allocatedEntry;
+  pos.qty=round(Math.max(0,pos.qty-qty));
+  pos.exit_qty=round(num(pos.exit_qty)+qty);
+  pos.realized_pnl=round(num(pos.realized_pnl)+realized);
+  pos.exit_price=exitPrice;
+  pos.exit_fee=round(num(pos.exit_fee)+fee);
+  pos.updated_at=now();
+  if(pos.qty<=1e-12) { pos.qty=0; pos.status="closed"; pos.closed_at=now(); }
+  db.portfolio_config.balance=round(db.portfolio_config.balance+proceeds);
+  addLedger("paper_sell",proceeds,{positionId,mint:pos.mint,qty,price:exitPrice,fee,realizedPnl:realized});
+  saveDb();
+  recordEvent("paper_position_reduced",{positionId,qty,proceeds,realizedPnl:realized});
+  broadcast({type:"position_update",payload:{position:publicPosition(pos)},timestamp:now()});
+  res.json({ok:true,positionId,qty,exitPrice,proceeds,fee,realizedPnl:round(realized),remainingQty:pos.qty,status:pos.status,balance:db.portfolio_config.balance});
 });
-app.get("/portfolio/reconciliation", (req, res) => {
-  const cfg = db.portfolio_config;
-  const ledger = db.ledger;
-  res.json({ balance: cfg.balance, ledger });
-});
-app.get("/performance/agents", (req, res) => {
-  const agentStats = {};
-  for (const d of db.decisions) {
-    if (!agentStats[d.agent]) agentStats[d.agent] = { total: 0 };
-    agentStats[d.agent].total++;
-  }
-  const rows = Object.entries(agentStats).map(([agent, stats]) => ({ agent, total: stats.total }));
-  res.json(rows);
-});
-app.get("/performance/strategies", (req, res) => res.json([]));
-app.post("/heartbeat", (req, res) => {
-  db.heartbeat.push({ ts: new Date().toISOString() });
-  saveDb(db);
-  res.json({ ok: true });
-});
-app.get("/heartbeat", (req, res) => {
-  const last = db.heartbeat.slice(-1)[0];
-  res.json({ lastHeartbeat: last ? last.ts : null });
-});
-app.get("/uptime", (req, res) => {
-  const exp = db.experiment;
-  const now = new Date();
-  const start = new Date(exp.start_time);
-  const ms = now - start;
-  res.json({ uptimeMs: ms, start: exp.start_time, now: now.toISOString() });
-});
-app.post("/snapshot", (req, res) => {
-  const cfg = db.portfolio_config;
-  const tokens = db.tokens.length;
-  const positions = findAll("positions", p => p.status === "open").length;
-  db.snapshots.push({ ts: new Date().toISOString(), balance: cfg.balance, tokens, positions });
-  saveDb(db);
-  res.json({ ok: true });
-});
+app.post("/risk-veto", (req,res) => { const mint=String(req.body?.mint||""); const decision={id:Date.now(),mint,agent:"Risk Manager",findings:String(req.body?.reason||"Manual risk veto"),confidence:100,recommendation:"REJECT",created_at:now()}; db.decisions.push(decision); saveDb(); res.json({vetoed:true,mint}); });
 
+app.get("/portfolio", (_req,res) => res.json({config:db.portfolio_config,openPositions:openPositions().map(publicPosition)}));
+app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
+app.get("/trade-history", (_req,res) => res.json(db.positions.slice().reverse()));
+app.get("/portfolio/reconciliation", (_req,res) => {
+  const openCost=openPositions().reduce((s,p)=>s+num(p.sol_invested),0);
+  const openValue=openPositions().reduce((s,p)=>s+num(p.qty)*num(findToken(p.mint)?.price,p.entry_price),0);
+  const ledgerNet=db.ledger.reduce((s,e)=>s+num(e.amount),0);
+  res.json({balance:db.portfolio_config.balance,ledger:db.ledger,openCost:round(openCost),openMarketValue:round(openValue),ledgerNet:round(ledgerNet),reconciled:Math.abs(db.portfolio_config.balance-(db.portfolio_config.initial_balance+ledgerNet))<1e-7});
+});
+app.get("/performance", (_req,res) => {
+  const closed=db.positions.filter(p=>p.status==="closed");
+  const wins=closed.filter(p=>num(p.realized_pnl)>0), losses=closed.filter(p=>num(p.realized_pnl)<0);
+  const realized=closed.reduce((s,p)=>s+num(p.realized_pnl),0);
+  const unrealized=openPositions().reduce((s,p)=>s+publicPosition(p).unrealized_pnl,0);
+  const grossWins=wins.reduce((s,p)=>s+num(p.realized_pnl),0), grossLoss=Math.abs(losses.reduce((s,p)=>s+num(p.realized_pnl),0));
+  const fees=db.positions.reduce((s,p)=>s+num(p.entry_fee)+num(p.exit_fee),0);
+  const totalTrades=db.positions.length;
+  res.json({totalRealizedPnl:round(realized),totalUnrealizedPnl:round(unrealized),netROI:db.portfolio_config.initial_balance?round((realized+unrealized)/db.portfolio_config.initial_balance*100,3):0,winRate:closed.length?round(wins.length/closed.length*100,2):0,avgProfit:wins.length?round(grossWins/wins.length):0,avgLoss:losses.length?round(-grossLoss/losses.length):0,maxDrawdown:0,profitFactor:grossLoss?round(grossWins/grossLoss,3):grossWins?null:0,totalTrades,winningTrades:wins.length,losingTrades:losses.length,feesPaid:round(fees),slippageCost:0});
+});
+app.get("/performance/agents", (_req,res) => {
+  const names=[...new Set(db.decisions.map(d=>d.agent))];
+  res.json(names.map(agent=>{const rows=db.decisions.filter(d=>d.agent===agent);return {agent,totalRecommendations:rows.length,buyRecommendations:rows.filter(d=>d.recommendation==="BUY").length,holdRecommendations:rows.filter(d=>d.recommendation==="HOLD").length,rejectRecommendations:rows.filter(d=>d.recommendation==="REJECT").length,successfulPredictions:0,failedPredictions:0,avgReturn:0,avgReturnAfterFees:0,accuracyByCondition:{},strategyPerformance:{}};}));
+});
+app.get("/performance/strategies", (_req,res) => res.json([]));
+app.get("/validation/status", (_req,res) => res.json({start:db.experiment.start_time,tokens:db.tokens.length,now:now()}));
+app.get("/validation/report", (_req,res) => res.json({tokens:db.tokens.length,decisions:db.decisions.length,positions:db.positions.length,generatedAt:now()}));
+app.post("/heartbeat", (_req,res) => { db.heartbeat.push({ts:now()}); db.heartbeat=db.heartbeat.slice(-1000); saveDb(); res.json({ok:true}); });
+app.get("/heartbeat", (_req,res) => { const last=db.heartbeat.at(-1); res.json({lastHeartbeat:last?.ts || null}); });
+app.get("/uptime", (_req,res) => { const start=new Date(db.experiment.start_time); res.json({uptimeMs:Date.now()-start.getTime(),start:db.experiment.start_time,now:now()}); });
+app.get("/snapshots", (_req,res) => res.json(db.snapshots.slice().reverse().slice(0,500)));
+app.post("/snapshot", (_req,res) => { const row={id:Date.now(),ts:now(),balance:db.portfolio_config.balance,tokens:db.tokens.length,positions:openPositions().length}; db.snapshots.push(row); saveDb(); res.json({ok:true,snapshot:row}); });
+app.use((err,req,res,_next) => { console.error("API error",req.method,req.path,err.message); res.status(err.status || 502).json({error:err.message || "Internal server error"}); });
+
+const PORT=process.env.PORT || 4000;
+const server=app.listen(PORT,()=>console.log(`SOLANA HIVE API listening on ${PORT}; data file: ${DB_FILE}`));
+const wss=new WebSocketServer({server});
+const clients=new Set();
+wss.on("connection",ws=>{clients.add(ws);ws.send(JSON.stringify({type:"welcome",payload:{message:"SOLANA HIVE live"},timestamp:now()}));ws.on("close",()=>clients.delete(ws));});
+function broadcast(message){const data=JSON.stringify(message);for(const client of clients){if(client.readyState===1)client.send(data);}}
+let scanInProgress=false;
+async function scheduledScan(){if(scanInProgress)return;scanInProgress=true;try{await scanTokens();}catch(e){console.error("Scheduled market scan failed:",e.message);}finally{scanInProgress=false;}}
+setTimeout(scheduledScan,5000);
+setInterval(scheduledScan,60000);
 export { db, broadcast };
