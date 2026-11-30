@@ -234,6 +234,13 @@ function analyseToken(token) {
   if (txns < 20) flags.push("Low 24h transaction activity");
   if (sells > 0 && buys/sells > 5) flags.push("Buy/sell imbalance");
   if (!vol) flags.push("No reported 24h volume");
+  const audit = token.audit || {};
+  const mintAuthorityRisk = audit.mintAuthorityDisabled === false;
+  const freezeAuthorityRisk = audit.freezeAuthorityDisabled === false;
+  const holderConcentrationRisk = num(audit.topHoldersPercentage) >= 60;
+  if (mintAuthorityRisk) flags.push("Mint authority is active");
+  if (freezeAuthorityRisk) flags.push("Freeze authority is active");
+  if (holderConcentrationRisk) flags.push("Top holders control 60% or more of supply");
 
   const liquidityScore = Math.min(25, Math.log10(Math.max(liq,1)/1000 + 1) * 12);
   const volumeScore = Math.min(20, Math.log10(Math.max(vol,1)/1000 + 1) * 10);
@@ -245,7 +252,7 @@ function analyseToken(token) {
   if (change <= -50 || change >= 300) score -= 15;
   if (fdv > 0 && liq > 0 && fdv/liq > 100) score -= 15;
   score = Math.round(Math.max(0,Math.min(100,score)));
-  const critical = liq < 5000 || change <= -70 || (fdv > 0 && liq > 0 && fdv/liq > 250);
+  const critical = liq < 5000 || change <= -70 || (fdv > 0 && liq > 0 && fdv/liq > 250) || mintAuthorityRisk || freezeAuthorityRisk || holderConcentrationRisk;
   const recommendation = critical || score < 45 ? "REJECT" : score >= 70 && flags.length <= 1 ? "BUY" : "HOLD";
   const confidence = Math.round(Math.min(95, 50 + Math.abs(score-50)*0.8 + (txns > 100 ? 5 : 0)));
   return { score, recommendation, confidence, flags, metrics:{ liquidity:liq, volume24h:vol, priceChange24h:change, transactions24h:txns, buys24h:buys, sells24h:sells, fdv, fdvToLiquidity:fdv && liq ? round(fdv/liq,2) : null } };
