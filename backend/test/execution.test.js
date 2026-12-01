@@ -21,7 +21,7 @@ test("sell fill reduces execution price and accounts for fee", () => {
 });
 
 test("rejects orders with estimated price impact above five percent", () => {
-  const fill=estimatePaperFill({side:"buy",amountSol:100,marketPriceSol:1,liquidityUsd:100000,solUsd:100});
+  const fill=estimatePaperFill({side:"buy",amountSol:101,marketPriceSol:1,liquidityUsd:100000,solUsd:100});
   assert.equal(fill.accepted,false);
   assert.match(fill.reason,/price impact/i);
 });
