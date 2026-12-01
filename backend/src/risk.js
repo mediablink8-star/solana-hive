@@ -42,7 +42,10 @@ export function evaluateRiskState({ portfolio = {}, positions = [], ledger = [],
   const openUnrealizedPnl = open.reduce((sum, position) => {
     const token = tokenByMint.get(position.mint);
     if (!token) return sum;
-    return sum + (number(token.priceSol) - number(position.entry_price)) * number(position.qty);
+    const qty = number(position.qty);
+    const originalQty = Math.max(number(position.original_qty, qty), 1e-12);
+    const allocatedCost = number(position.sol_invested) * (qty / originalQty);
+    return sum + number(token.priceSol) * qty - allocatedCost;
   }, 0);
   const dailyNetPnl = dailyRealizedPnl + openUnrealizedPnl;
   const weeklyNetPnl = weeklyRealizedPnl + openUnrealizedPnl;

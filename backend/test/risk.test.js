@@ -35,7 +35,7 @@ test("allows trading again after consecutive-loss cooldown expires", () => {
   assert.equal(result.cooldownActive,false); assert.equal(result.canOpenTrade,true);
 });
 test("includes open mark-to-market losses in daily and weekly risk limits", () => {
-  const positions=[{status:"open",mint:"mint-a",qty:1,original_qty:1,sol_invested:0.5,entry_price:1}];
+  const positions=[{status:"open",mint:"mint-a",qty:1,original_qty:1,sol_invested:1,entry_price:1}];
   const result=evaluateRiskState({portfolio,positions,ledger:[],tokens:[{mint:"mint-a",priceSol:0.96,updated_at:new Date(now).toISOString()}],storageConfirmed:true,now});
   assert.equal(result.dailyLimitHit,true); assert.equal(result.weeklyLimitHit,false);
   assert.ok(Math.abs(result.openUnrealizedPnl-(-0.04))<1e-10);
