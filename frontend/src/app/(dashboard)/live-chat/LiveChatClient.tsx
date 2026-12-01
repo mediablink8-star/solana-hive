@@ -33,22 +33,6 @@ export default function LiveChatClient() {
       };
       setMessages(prev => [...prev, msg]);
       setNewMessage('');
-      setTimeout(() => {
-        const responses = [
-          'Acknowledged. Analyzing...',
-          'Processing your request...',
-          'Task queued for appropriate agent.',
-          'Initiating analysis cycle...',
-        ];
-        const response = {
-          id: `agent-${Date.now()}`,
-          agent: 'JARVIS',
-          type: 'communication' as const,
-          content: responses[Math.floor(Math.random() * responses.length)],
-          timestamp: new Date(),
-        };
-        setMessages(prev => [...prev, response]);
-      }, 1000);
     }
   };
 
@@ -63,13 +47,13 @@ export default function LiveChatClient() {
     <div className="space-y-6">
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div>
-            <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Live Team Chat</h1>
-            <p className="text-hive-textDim mt-1">Real-time agent communications and coordination</p>
+            <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Operator Notes</h1>
+            <p className="text-hive-textDim mt-1">Local session scratchpad · agent transport is not connected</p>
           </div>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-hive-bgCardHover/50 border border-hive-border/50">
-              <span className="w-2 h-2 rounded-full bg-green animate-pulse" />
-              <span className="text-xs font-mono text-green">LIVE</span>
+              <span className="w-2 h-2 rounded-full bg-violet-400" />
+              <span className="text-xs font-mono text-green">LOCAL ONLY</span>
             </div>
           </div>
         </div>
@@ -77,7 +61,7 @@ export default function LiveChatClient() {
         <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 overflow-hidden flex flex-col h-[70vh]">
           <div className="px-5 py-4 border-b border-hive-border/50 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <h3 className="font-semibold text-hive-text">Agent Communications</h3>
+              <h3 className="font-semibold text-hive-text">Session Notes</h3>
               <span className="text-hive-textDim text-xs font-mono">{messages.length} messages</span>
             </div>
           </div>
@@ -88,8 +72,8 @@ export default function LiveChatClient() {
                 <svg className="w-16 h-16 mb-4 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeWidth="1.5" />
                 </svg>
-                <p className="text-lg">No communications yet</p>
-                <p className="text-sm">Agent activity will appear here</p>
+                <p className="text-lg">No operator notes yet</p>
+                <p className="text-sm">Notes stay in this browser session; they are not sent to agents</p>
               </div>
             ) : (
               messages.map((msg) => (
@@ -125,7 +109,7 @@ export default function LiveChatClient() {
                 value={newMessage}
                 onChange={(e) => setNewMessage(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Send a message to the team..."
+                placeholder="Write an operator note..."
                 className="flex-1 glass rounded-xl px-4 py-2 border border-hive-border/50 focus:outline-none focus:border-cyan/50 text-hive-text placeholder-hive-textDim"
               />
               <button
@@ -133,7 +117,7 @@ export default function LiveChatClient() {
                 disabled={!newMessage.trim()}
                 className="glass px-6 py-2 rounded-xl border border-cyan/50 text-cyan hover:bg-cyan/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
               >
-                Send
+                Add note
               </button>
             </div>
           </div>
