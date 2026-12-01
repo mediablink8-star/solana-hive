@@ -329,7 +329,6 @@ function RiskSettings() {
 
 function AppearanceSettings() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [animations, setAnimations] = useState(true);
   
   return (
     <div className="space-y-6 max-w-2xl">
@@ -368,9 +367,9 @@ function AppearanceSettings() {
         <div className="pt-6 border-t border-hive-border/50">
           <h3 className="font-semibold text-hive-text mb-4">Animations</h3>
           <div className="space-y-3">
-            <SettingToggle label="Enable animations" description="UI transitions and micro-interactions" checked={animations} onChange={setAnimations} />
+            <SettingToggle label="Enable animations" description="Not connected to global animation settings yet" defaultChecked disabled />
             <SettingToggle label="Reduced motion" description="Disable non-essential animations for accessibility" />
-            <SettingToggle label="Particle effects" description="Show particle animations in Spider Hive" checked={animations} onChange={setAnimations} />
+            <SettingToggle label="Particle effects" description="Not connected to the Spider Hive animation system yet" defaultChecked disabled />
           </div>
         </div>
       </div>
@@ -379,9 +378,6 @@ function AppearanceSettings() {
 }
 
 function NotificationSettings() {
-  const [notifications, setNotifications] = useState(true);
-  const [autoRefresh, setAutoRefresh] = useState(true);
-  const [refreshInterval, setRefreshInterval] = useState(30);
   
   return (
     <div className="space-y-6 max-w-2xl">
@@ -407,12 +403,12 @@ function NotificationSettings() {
           <div className="space-y-3">
             <SettingToggle label="Browser notifications" description="Show native browser notifications" defaultChecked />
             <SettingToggle label="Sound alerts" description="Play sound for important events" />
-            <SettingToggle label="Auto-refresh" description="Automatically refresh data" checked={autoRefresh} onChange={setAutoRefresh} />
+            <SettingToggle label="Auto-refresh" description="Not connected to the app-wide data refresh scheduler yet" defaultChecked disabled />
             <div className="flex items-center gap-4">
               <label className="text-hive-textDim text-sm w-32">Refresh interval</label>
               <select 
-                value={refreshInterval} 
-                onChange={(e) => setRefreshInterval(Number(e.target.value))}
+                value={30}
+                disabled
                 className="flex-1 bg-hive-bgCardHover/50 rounded-xl px-4 py-2 text-hive-text border border-hive-border/50 focus:outline-none focus:border-cyan/50"
               >
                 <option value={10}>10 seconds</option>
