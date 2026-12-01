@@ -17,11 +17,27 @@ import type {
   LedgerEntry,
 } from '@/types';
 
-// Use Vercel rewrite path /api/backend/ in production, direct Render URL in development
-const isDevelopment = process.env.NODE_ENV === 'development';
-const API_BASE = isDevelopment ? 'https://solana-hive-api.onrender.com' : '/api/backend';
-const WS_BASE = 'wss://solana-hive-api.onrender.com';
-const BACKEND_API_SECRET = 'c2c6fba8168f2943a53c2360d309b4795609dde1e0600cafc0b90b33a0de2657';
+// All browser requests use the same-origin Next.js proxy. Credentials stay server-side.
+const API_BASE = '/api/backend';
+
+export interface ScannerStatus {
+  status: 'waiting' | 'scanning' | 'healthy' | 'error';
+  lastStartedAt: string | null;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  lastError: string | null;
+  source: string | null;
+  scanned: number;
+  intervalMs: number;
+  inProgress: boolean;
+}
+
+export interface SystemEvent {
+  id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
 
 class ApiClient {
   private baseUrl: string;
@@ -37,16 +53,24 @@ class ApiClient {
 
   async request<T>(endpoint: string, options?: RequestInit): Promise<T> {
     const response = await fetch(`${this.baseUrl}${endpoint}`, {
+      ...options,
       headers: {
         'Content-Type': 'application/json',
-        'X-API-Secret': BACKEND_API_SECRET,
         ...options?.headers,
       },
-      ...options,
+      cache: 'no-store',
     });
 
     if (!response.ok) {
-      throw new Error(`${response.status} ${response.statusText}`);
+      const body = await response.text();
+      let detail = body;
+      try {
+        const parsed = JSON.parse(body);
+        detail = parsed.error || parsed.message || body;
+      } catch {
+        // Keep the original response body for non-JSON upstream errors.
+      }
+      throw new Error(`API ${response.status}: ${detail || response.statusText}`);
     }
 
     return response.json();
@@ -60,6 +84,14 @@ class ApiClient {
   // Tokens
   async getTokens(): Promise<Token[]> {
     return this.request<Token[]>('/tokens');
+  }
+
+  async getScannerStatus(): Promise<ScannerStatus> {
+    return this.request<ScannerStatus>('/scanner/status');
+  }
+
+  async getEvents(limit = 200): Promise<SystemEvent[]> {
+    return this.request<SystemEvent[]>(`/events?limit=${limit}`);
   }
 
   async scanTokens(): Promise<{ scanned: number }> {
@@ -158,31 +190,7 @@ class ApiClient {
   }
 
   async getPerformanceMetrics(): Promise<PerformanceMetrics> {
-    // This would be a new endpoint - for now compute from positions and decisions
-    const portfolio = await this.getPortfolio();
-    const decisions = await this.getDecisions();
-    
-    // Compute basic metrics
-    const openPositions = portfolio.openPositions;
-    let totalUnrealized = 0;
-    let totalRealized = 0;
-    
-    // This is a placeholder - real implementation would come from backend
-    return {
-      totalRealizedPnl: totalRealized,
-      totalUnrealizedPnl: totalUnrealized,
-      netROI: portfolio.config.balance > 0 ? ((portfolio.config.balance - 1) / 1) * 100 : 0,
-      winRate: 0,
-      avgProfit: 0,
-      avgLoss: 0,
-      maxDrawdown: 0,
-      profitFactor: 0,
-      totalTrades: 0,
-      winningTrades: 0,
-      losingTrades: 0,
-      feesPaid: 0,
-      slippageCost: 0,
-    };
+    return this.request<PerformanceMetrics>('/performance');
   }
 
   // Validation
@@ -207,8 +215,7 @@ class ApiClient {
   }
 
   async getSnapshots(): Promise<Snapshot[]> {
-    // Would need a new endpoint
-    return [];
+    return this.request<Snapshot[]>('/snapshots');
   }
 
   // WebSocket
