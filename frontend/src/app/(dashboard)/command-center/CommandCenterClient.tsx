@@ -26,7 +26,6 @@ export default function CommandCenterClient() {
   const decisions = useDataStore((state) => state.decisions);
   const positions = useDataStore((state) => state.positions);
   const portfolioConfig = useDataStore((state) => state.portfolioConfig);
-  const wsConnected = useDataStore((state) => state.wsConnected);
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
 
   const activeAgents = agents.filter((agent) => agent.status !== 'idle').length;
@@ -47,7 +46,7 @@ export default function CommandCenterClient() {
         </div>
         <div className="hive-hero-status">
           <div><span>EXECUTION MODE</span><b className="paper-label">PAPER ONLY</b></div>
-          <div><span>DATA TRANSPORT</span><b>{wsConnected ? 'CONNECTED' : 'REST POLLING'}</b></div>
+          <div><span>DATA TRANSPORT</span><b>REST POLLING</b></div>
           <div><span>AGENT ACTIVITY</span><b>{activeAgents} / {agents.length} ACTIVE</b></div>
         </div>
       </section>
