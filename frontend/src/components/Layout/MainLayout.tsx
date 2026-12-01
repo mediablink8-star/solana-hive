@@ -63,7 +63,6 @@ function TerminalDock() {
   const agents = useDataStore((state) => state.agents);
   const decisions = useDataStore((state) => state.decisions);
   const tokens = useDataStore((state) => state.tokens);
-  const wsConnected = useDataStore((state) => state.wsConnected);
   const latest = decisions.slice(0, 4);
   const active = agents.filter((agent) => agent.status !== 'idle').length;
 
@@ -72,7 +71,7 @@ function TerminalDock() {
       <button className="hive-terminal-head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         <span className="terminal-prompt">⌁_</span>
         <span className="terminal-title">HIVE TERMINAL</span>
-        <span className="terminal-status"><i /> {wsConnected ? 'CONNECTED' : 'POLLING'}</span>
+        <span className="terminal-status"><i /> API POLLING</span>
         <span className="terminal-toggle">{open ? '−' : '+'}</span>
       </button>
       {open && (
