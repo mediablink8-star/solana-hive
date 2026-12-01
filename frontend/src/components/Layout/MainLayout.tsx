@@ -104,6 +104,11 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   const sidebarOpen = useUIStore((state) => state.sidebarOpen);
   const setSidebarOpen = useUIStore((state) => state.setSidebarOpen);
   const groups = ['OPERATIONS', 'MARKETS', 'TRADING', 'SYSTEM'];
+  const toggleMobileNav = () => {
+    const next = !mobileNav;
+    setMobileNav(next);
+    if (next) setSidebarOpen(true);
+  };
 
   return (
     <div className="hive-app-shell">
@@ -146,7 +151,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
       <main className={`hive-main ${sidebarOpen ? '' : 'main-expanded'}`}>
         <header className="hive-topbar">
           <div className="hive-topbar-left">
-            <button className="hive-mobile-menu" onClick={() => setMobileNav((value) => !value)} aria-label="Toggle navigation">☰</button>
+            <button className="hive-mobile-menu" onClick={toggleMobileNav} aria-label="Toggle navigation">☰</button>
             <button className="hive-sidebar-toggle" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Collapse navigation">{sidebarOpen ? '‹' : '›'}</button>
             <div><span className="hive-eyebrow">AUTONOMOUS SOLANA OPERATIONS</span><h1>{NAV.find((item) => pathname === `/${item.id}`)?.label || 'Command Center'}</h1></div>
           </div>
