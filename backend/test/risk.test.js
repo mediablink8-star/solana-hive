@@ -40,6 +40,16 @@ test("includes open mark-to-market losses in daily and weekly risk limits", () =
   assert.equal(result.dailyLimitHit,true); assert.equal(result.weeklyLimitHit,false);
   assert.ok(Math.abs(result.openUnrealizedPnl-(-0.04))<1e-10);
 });
+test("includes entry fees in open-position mark-to-market risk", () => {
+  const positions=[{status:"open",mint:"mint-fee",qty:1,original_qty:1,sol_invested:1.0025,entry_price:1}];
+  const result=evaluateRiskState({
+    portfolio,positions,ledger:[],
+    tokens:[{mint:"mint-fee",priceSol:1,updated_at:new Date(now).toISOString()}],
+    storageConfirmed:true,now,
+  });
+  assert.ok(Math.abs(result.openUnrealizedPnl-(-0.0025))<1e-10);
+});
+
 test("blocks new entries when an existing position has no fresh price", () => {
   const positions=[{status:"open",mint:"mint-a",qty:1,original_qty:1,sol_invested:0.1,entry_price:1}];
   const result=evaluateRiskState({portfolio,positions,ledger:[],tokens:[],now});
