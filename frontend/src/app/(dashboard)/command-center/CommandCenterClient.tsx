@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api, type ScannerStatus } from '@/lib/api';
 import dynamic from 'next/dynamic';
 import { useDataStore } from '@/store';
 import type { SpiderNode } from '@/types';
@@ -39,7 +40,7 @@ export default function CommandCenterClient() {
 >>>>>>> e3dd3fdfad26fc8784936550d09af37b2cd6785a
 
   const activeAgents = agents.filter((agent) => agent.status !== 'idle').length;
-  const hasSignal = tokens.length > 0 || agents.length > 0 || decisions.length > 0;
+  const hasSignal = tokens.length > 0 || decisions.length > 0;
   const pnl = positions.reduce((sum, position) => sum + (position.unrealized_pnl || 0), 0);
   const invested = positions.reduce((sum, position) => sum + (position.sol_invested || 0), 0);
   const balance = portfolioConfig?.balance ?? 0;
@@ -72,7 +73,7 @@ export default function CommandCenterClient() {
       <section className="hive-dashboard-grid">
         <div className="hive-network-panel">
           <GlassPanel variant="elevated" glow="purple" className="hive-panel-shell">
-            <div className="hive-panel-topline"><SectionHeading title="HIVE NETWORK" meta="LIVE AGENT TOPOLOGY" /><span className="hive-network-badge"><i /> {agents.length} NODES</span></div>
+            <div className="hive-panel-topline"><SectionHeading title="HIVE NETWORK" meta="REGISTERED AGENT ROLES" /><span className="hive-network-badge"><i /> {agents.length} NODES</span></div>
             <div className="hive-network-stage">
               <SpiderHive onNodeClick={(node: SpiderNode) => setSelectedNode(node.name)} />
             </div>
@@ -95,7 +96,13 @@ export default function CommandCenterClient() {
           </GlassPanel>
 
           <GlassPanel variant="strong" glow="cyan" className="hive-panel-shell">
-            <SectionHeading title="MARKET PULSE" meta="SCANNER DATA" accent="cyan" />
+            <SectionHeading
+              title="MARKET PULSE"
+              meta={scannerStatus?.lastSuccessAt
+                ? `${scannerStatus.source || 'Market feed'} · ${scannerStatus.scanned} assets · ${new Date(scannerStatus.lastSuccessAt).toLocaleTimeString()}`
+                : scannerStatus?.status.toUpperCase() || 'WAITING FOR SCANNER'}
+              accent="cyan"
+            />
             <div className="hive-market-list">
               {marketTokens.length ? marketTokens.map((token) => (
                 <div className="hive-market-row" key={token.mint}>
@@ -103,7 +110,12 @@ export default function CommandCenterClient() {
                   <div className="hive-token-name"><b>{token.symbol || 'UNKNOWN'}</b><small>{token.mint.slice(0, 6)}…{token.mint.slice(-4)}</small></div>
                   <div className="hive-token-price"><Price value={token.price} />{typeof token.priceChange24h === 'number' && <small className={token.priceChange24h >= 0 ? 'positive' : 'negative'}>{token.priceChange24h >= 0 ? '+' : ''}{token.priceChange24h.toFixed(2)}%</small>}</div>
                 </div>
-              )) : <div className="hive-empty-state">No market assets received yet. Scanner data will appear here when the API responds.</div>}
+              )) : <div className="hive-empty-state">
+                  {scannerStatusError ? `Scanner status unavailable: ${scannerStatusError}`
+                    : scannerStatus?.status === 'error' ? `Latest scan failed: ${scannerStatus.lastError || 'Unknown provider error'}`
+                    : scannerStatus?.status === 'scanning' ? 'Scanner is currently fetching market data from configured providers.'
+                    : 'No market assets have been returned by the scanner yet.'}
+                </div>}
             </div>
           </GlassPanel>
         </aside>
