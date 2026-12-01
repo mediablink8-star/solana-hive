@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { useDataStore, useUIStore } from '@/store';
-import type { Token } from '@/types';
+import type { Agent, Token } from '@/types';
 import TokenChartModal from '@/components/Market/TokenChartModal';
 
 const NAV = [
@@ -27,15 +27,15 @@ const NAV = [
   { id: 'settings', label: 'Settings', group: 'SYSTEM', icon: '⚙' },
 ];
 
-function CrawlingSpider({ variant = 'one' }: { variant?: 'one' | 'two' | 'three' }) {
+function CrawlingSpider({ agent, variant = 'one' }: { agent: Agent; variant?: 'one' | 'two' | 'three' }) {
   return (
-    <div className={`hive-crawler crawler-${variant}`} aria-hidden="true">
+    <div className={`hive-crawler crawler-${variant} crawler-state-${agent.status}`} title={`${agent.name} · ${agent.status}`} aria-label={`${agent.name}, ${agent.status}`}>
       <span className="crawler-leg leg-1" /><span className="crawler-leg leg-2" />
       <span className="crawler-leg leg-3" /><span className="crawler-leg leg-4" />
       <span className="crawler-leg leg-5" /><span className="crawler-leg leg-6" />
       <span className="crawler-leg leg-7" /><span className="crawler-leg leg-8" />
       <span className="crawler-body" /><span className="crawler-head" />
-      <span className="crawler-eye eye-left" /><span className="crawler-eye eye-right" />
+      <span className="crawler-eye eye-left" /><span className="crawler-eye eye-right" /><span className="crawler-tag">{agent.name.toUpperCase()} · {agent.status.toUpperCase()}</span>
     </div>
   );
 }
@@ -142,9 +142,11 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="hive-app-shell">
       <div className="hive-ambient-grid" aria-hidden="true" />
-      <CrawlingSpider />
-      <CrawlingSpider variant="two" />
-      <CrawlingSpider variant="three" />
+      <div className="hive-crawler-layer" aria-label="Registered agents moving through the interface">
+        {agents.slice(0, 3).map((agent, index) => (
+          <CrawlingSpider key={agent.id} agent={agent} variant={(["one", "two", "three"] as const)[index]} />
+        ))}
+      </div>
       <aside className={`hive-sidebar ${sidebarOpen ? '' : 'sidebar-collapsed'} ${mobileNav ? 'mobile-open' : ''}`}>
         <Link href="/command-center" className="hive-brand" onClick={() => setMobileNav(false)}>
           <span className="hive-brand-mark"><span>H</span><i /></span>
