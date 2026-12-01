@@ -71,7 +71,7 @@ function TerminalDock() {
       <button className="hive-terminal-head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         <span className="terminal-prompt">⌁_</span>
         <span className="terminal-title">HIVE TERMINAL</span>
-        <span className="terminal-status"><i /> API POLLING</span>
+        <span className={`terminal-status ${tokens.length ? "has-data" : "is-waiting"}`}><i /> API POLLING</span>
         <span className="terminal-toggle">{open ? '−' : '+'}</span>
       </button>
       {open && (
@@ -158,6 +158,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
           </div>
           <div className="hive-topbar-right">
             <div className="hive-top-stat"><span>AGENTS</span><b>{agents.length.toString().padStart(2, '0')}</b></div>
+            <div className="hive-top-stat"><span>MARKET FEED</span><b className={tokens.length ? "feed-receiving" : "feed-waiting"}>{tokens.length ? "RECEIVING" : "WAITING"}</b></div>
             <div className="hive-top-stat"><span>PAPER BALANCE</span><b>{portfolioConfig ? `${portfolioConfig.balance.toFixed(3)} SOL` : '—'}</b></div>
             <button className={`hive-connect-button ${connected ? 'is-connected' : ''}`} onClick={() => connected ? undefined : setVisible(true)}>{connected ? '● WALLET CONNECTED' : '＋ CONNECT WALLET'}</button>
           </div>
