@@ -105,11 +105,20 @@ function findToken(mint) {
 function openPositions() { return db.positions.filter(p => p.status === "open" && p.qty > 0); }
 function publicPosition(p) {
   const token = findToken(p.mint);
-  const price = num(token?.priceSol, p.entry_price);
-  const value = p.qty * price;
+  const hasFreshMark = Boolean(token && Number.isFinite(Number(token.priceSol)) && Number(token.priceSol) > 0);
+  const price = hasFreshMark ? Number(token.priceSol) : null;
+  const value = hasFreshMark ? p.qty * price : null;
   const cost = num(p.sol_invested) * (p.qty / (p.original_qty || p.qty || 1));
-  const pnl = value - cost;
-  return { ...p, symbol:token?.symbol || p.symbol || "UNKNOWN", current_price:price, market_value:round(value), unrealized_pnl:round(pnl), unrealized_pnl_pct:cost ? round(pnl/cost*100,4) : 0 };
+  const pnl = value === null ? null : value - cost;
+  return {
+    ...p,
+    symbol:token?.symbol || p.symbol || "UNKNOWN",
+    current_price:price,
+    market_value:value === null ? null : round(value),
+    unrealized_pnl:pnl === null ? null : round(pnl),
+    unrealized_pnl_pct:pnl === null ? null : cost ? round(pnl/cost*100,4) : 0,
+    mark_status:hasFreshMark ? "fresh" : "unavailable",
+  };
 }
 function createSnapshot() {
   const cfg = db.portfolio_config;
