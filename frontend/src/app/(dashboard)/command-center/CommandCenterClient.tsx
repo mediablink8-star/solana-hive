@@ -16,7 +16,7 @@ function SectionHeading({ title, meta, accent = 'purple' }: { title: string; met
 }
 
 function Price({ value }: { value?: number }) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return <span className="hive-muted">—</span>;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return <span className="hive-muted">—</span>;
   return <span className="hive-mono">${value < 0.01 ? value.toPrecision(5) : value.toLocaleString(undefined, { maximumFractionDigits: 5 })}</span>;
 }
 
