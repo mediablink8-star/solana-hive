@@ -397,7 +397,7 @@ function ValidationProgress({ validationStatus, validationReport }: { validation
 
 export default function CommandCenterClient() {
   const { tokens, error: tokensError } = useTokens();
-  const { agents, error: agentsError } = useAgents();
+  const { agents, error: agentsError, startAllAgents, stopAllAgents } = useAgents();
   const { decisions } = useDecisions();
   const { portfolio, positions, portfolioConfig } = usePortfolio();
   const { fetchStatus, fetchReport } = useValidation();
@@ -590,6 +590,63 @@ export default function CommandCenterClient() {
               {agents.map(agent => (
                 <AgentStatusCard key={agent.id} agent={agent} />
               ))}
+            </div>
+          </GlassPanel>
+
+          {/* Agent Control Panel */}
+          <GlassPanel variant="elevated" glow="green" className="p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-hive-text flex items-center gap-2">
+                <GlowRing size={16} color="green" intensity={0.8} />
+                Agent Control
+              </h3>
+            </div>
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 px-2 py-2 glass rounded-xl border border-hive-border/30">
+                <div className="flex-1">
+                  <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">Hive Status</p>
+                  <div className="flex items-center gap-2">
+                    <div className={`w-2 h-2 rounded-full ${activeAgents === agents.length ? 'bg-green animate-pulse' : activeAgents > 0 ? 'bg-yellow' : 'bg-hive-textDim'}`} />
+                    <span className="text-sm font-mono text-gradient-cyan">
+                      {activeAgents} / {agents.length} Active
+                    </span>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="flex gap-2">
+                {activeAgents < agents.length && (
+                  <button
+                    onClick={startAllAgents}
+                    className="flex-1 glass px-3 py-2 rounded-xl border border-green/50 text-green font-medium text-sm hover:bg-green/10 transition-all flex items-center justify-center gap-2"
+                    disabled={activeAgents === agents.length}
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path d="M5 3l14 9-14 9V3z" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span>Start All</span>
+                  </button>
+                )}
+                {activeAgents > 0 && (
+                  <button
+                    onClick={stopAllAgents}
+                    className="flex-1 glass px-3 py-2 rounded-xl border border-red/50 text-red font-medium text-sm hover:bg-red/10 transition-all flex items-center justify-center gap-2"
+                    disabled={activeAgents === 0}
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <rect x="6" y="4" width="4" height="16" strokeWidth="2" />
+                      <rect x="14" y="4" width="4" height="16" strokeWidth="2" />
+                    </svg>
+                    <span>Stop All</span>
+                  </button>
+                )}
+              </div>
+              
+              <div className="pt-2 border-t border-hive-border/30">
+                <p className="text-hive-textDim text-[10px] font-mono text-center">
+                  Auto-cycle: 60s · {activeAgents > 0 ? 'RUNNING' : 'IDLE'}
+                </p>
+              </div>
             </div>
           </GlassPanel>
 

@@ -46,13 +46,61 @@ export function useAgents() {
     }
   }, [setAgents, addNotification]);
 
+  const startAllAgents = useCallback(async () => {
+    try {
+      await api.startAllAgents();
+      addNotification({ type: 'success', message: 'All agents started' });
+      await fetchAgents();
+    } catch (error) {
+      console.error('Failed to start agents:', error);
+      addNotification({ type: 'error', message: 'Failed to start agents' });
+      throw error;
+    }
+  }, [addNotification, fetchAgents]);
+
+  const stopAllAgents = useCallback(async () => {
+    try {
+      await api.stopAllAgents();
+      addNotification({ type: 'success', message: 'All agents stopped' });
+      await fetchAgents();
+    } catch (error) {
+      console.error('Failed to stop agents:', error);
+      addNotification({ type: 'error', message: 'Failed to stop agents' });
+      throw error;
+    }
+  }, [addNotification, fetchAgents]);
+
+  const startAgent = useCallback(async (agentId: string) => {
+    try {
+      await api.startAgent(agentId);
+      addNotification({ type: 'success', message: 'Agent started' });
+      await fetchAgents();
+    } catch (error) {
+      console.error('Failed to start agent:', error);
+      addNotification({ type: 'error', message: 'Failed to start agent' });
+      throw error;
+    }
+  }, [addNotification, fetchAgents]);
+
+  const stopAgent = useCallback(async (agentId: string) => {
+    try {
+      await api.stopAgent(agentId);
+      addNotification({ type: 'success', message: 'Agent stopped' });
+      await fetchAgents();
+    } catch (error) {
+      console.error('Failed to stop agent:', error);
+      addNotification({ type: 'error', message: 'Failed to stop agent' });
+      throw error;
+    }
+  }, [addNotification, fetchAgents]);
+
   useEffect(() => {
     fetchAgents();
     const interval = setInterval(fetchAgents, 10000);
     return () => clearInterval(interval);
   }, [fetchAgents]);
 
-  return { agents, refetch: fetchAgents, updateAgentState, error };
+  return { agents, refetch: fetchAgents, updateAgentState, startAllAgents, stopAllAgents, startAgent, stopAgent, error };
 }
 
 export function useDecisions() {

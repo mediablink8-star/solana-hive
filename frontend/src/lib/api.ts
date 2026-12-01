@@ -75,6 +75,22 @@ class ApiClient {
     return this.request<Agent[]>('/agents');
   }
 
+  async startAllAgents() {
+    return this.request<{ ok: boolean; message: string }>('/agents/start', { method: 'POST' });
+  }
+
+  async stopAllAgents() {
+    return this.request<{ ok: boolean; message: string }>('/agents/stop', { method: 'POST' });
+  }
+
+  async startAgent(agentId: string) {
+    return this.request<{ ok: boolean; agent: Agent }>(`/agents/${agentId}/start`, { method: 'POST' });
+  }
+
+  async stopAgent(agentId: string) {
+    return this.request<{ ok: boolean; agent: Agent }>(`/agents/${agentId}/stop`, { method: 'POST' });
+  }
+
   // Decisions
   async getDecisions(limit = 200): Promise<AgentDecision[]> {
     return this.request<AgentDecision[]>(`/decisions?limit=${limit}`);

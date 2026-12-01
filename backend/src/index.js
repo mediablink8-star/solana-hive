@@ -77,17 +77,111 @@ let db = loadDb();
 
 // Seed agents
 const agents = [
-  { id: "agent-219320a1-8849-418f-ade4-0af69aadf256", name: "Token Scout", role: "token_scout", status: "idle" },
-  { id: "agent-5dd88929-5396-4a94-88c7-82f469e15403", name: "Rug Detector", role: "rug_detector", status: "idle" },
-  { id: "agent-5e982c93-a0ff-420e-b1d6-4f6c56c265af", name: "Technical Analyst", role: "technical_analyst", status: "idle" },
-  { id: "agent-8346d277-f7b4-47b6-a9fc-6ed2cb35a756", name: "Social Intelligence", role: "social_intelligence", status: "idle" },
-  { id: "agent-04c58d41-56ee-49ae-8624-f921f72f03aa", name: "Strategy Analyst", role: "strategy_analyst", status: "idle" },
-  { id: "agent-6d2bc89d-f7c3-4d76-96b1-e17cfd567716", name: "Risk Manager", role: "risk_manager", status: "idle" },
-  { id: "agent-c63800a9-affe-4ec4-b664-c38c65b59d8f", name: "Execution Trader", role: "execution_trader", status: "idle" },
-  { id: "agent-093b95cf-c497-44fd-97f7-176844749e4d", name: "Portfolio Manager", role: "portfolio_manager", status: "idle" }
+  { id: "agent-219320a1-8849-418f-ade4-0af69aadf256", name: "Token Scout", role: "token_scout", status: "idle", autoRun: false },
+  { id: "agent-5dd88929-5396-4a94-88c7-82f469e15403", name: "Rug Detector", role: "rug_detector", status: "idle", autoRun: false },
+  { id: "agent-5e982c93-a0ff-420e-b1d6-4f6c56c265af", name: "Technical Analyst", role: "technical_analyst", status: "idle", autoRun: false },
+  { id: "agent-8346d277-f7b4-47b6-a9fc-6ed2cb35a756", name: "Social Intelligence", role: "social_intelligence", status: "idle", autoRun: false },
+  { id: "agent-04c58d41-56ee-49ae-8624-f921f72f03aa", name: "Strategy Analyst", role: "strategy_analyst", status: "idle", autoRun: false },
+  { id: "agent-6d2bc89d-f7c3-4d76-96b1-e17cfd567716", name: "Risk Manager", role: "risk_manager", status: "idle", autoRun: false },
+  { id: "agent-c63800a9-affe-4ec4-b664-c38c65b59d8f", name: "Execution Trader", role: "execution_trader", status: "idle", autoRun: false },
+  { id: "agent-093b95cf-c497-44fd-97f7-176844749e4d", name: "Portfolio Manager", role: "portfolio_manager", status: "idle", autoRun: false }
 ];
 db.agents = agents;
 saveDb(db);
+
+// Agent control state
+let agentIntervals = new Map(); // agentId -> intervalId
+const AGENT_CYCLE_INTERVAL = 60000; // 60 seconds between cycles
+
+// Helper to run analysis cycle for a specific agent on a token
+async function runAgentCycle(agent, token) {
+  try {
+    const conf = Math.random() * 0.5 + 0.5;
+    let rec = "BUY";
+    if (agent.role === "risk_manager" && Math.random() < 0.3) rec = "REJECT";
+    if (agent.role === "execution_trader" && Math.random() < 0.2) rec = "HOLD";
+    
+    insert("decisions", {
+      mint: token.mint,
+      agent: agent.name,
+      findings: `Auto-analysis by ${agent.name} for ${token.symbol}`,
+      confidence: conf,
+      recommendation: rec,
+      created_at: new Date().toISOString()
+    });
+    
+    // If Execution Trader recommends BUY, attempt paper trade
+    if (agent.role === "execution_trader" && rec === "BUY") {
+      const cfg = db.portfolio_config;
+      const openCount = findAll("positions", p => p.status === "open").length;
+      if (openCount < cfg.max_positions) {
+        const alloc = cfg.balance * cfg.max_alloc;
+        const amount = alloc; // Use full allocation
+        const slippage = 0.01; const fee = 0.0025;
+        const execPrice = token.price * (1 + slippage);
+        const qty = (amount * (1 - fee)) / execPrice;
+        const positionId = Date.now();
+        insert("positions", { id: positionId, mint: token.mint, qty, entry_price: execPrice, sol_invested: amount, status: "open", created_at: new Date().toISOString() });
+        cfg.balance -= amount;
+        insert("ledger", { type: "trade_open", amount: -amount, balance: cfg.balance, created_at: new Date().toISOString() });
+        saveDb(db);
+        broadcast({ type: "trade_executed", agent: agent.name, mint: token.mint, qty, execPrice });
+      }
+    }
+    
+    // If Portfolio Manager recommends rebalance, check positions
+    if (agent.role === "portfolio_manager") {
+      // Could add rebalancing logic here
+    }
+    
+    saveDb(db);
+    broadcast({ type: "agent_decision", agent: agent.name, mint: token.mint, recommendation: rec, confidence: conf });
+  } catch (e) {
+    console.error(`Agent cycle error for ${agent.name}:`, e.message);
+  }
+}
+
+// Start agent auto-run
+function startAgentAutoRun(agentId) {
+  const agent = find("agents", a => a.id === agentId);
+  if (!agent) return false;
+  if (agentIntervals.has(agentId)) return true; // Already running
+  
+  update("agents", a => a.id === agentId, { status: "active", autoRun: true });
+  
+  const intervalId = setInterval(async () => {
+    const tokens = db.tokens.filter(t => t.liquidity > 10000); // Only tokens with decent liquidity
+    if (tokens.length === 0) return;
+    
+    // Pick a random token for this cycle
+    const token = tokens[Math.floor(Math.random() * tokens.length)];
+    await runAgentCycle(agent, token);
+  }, AGENT_CYCLE_INTERVAL);
+  
+  agentIntervals.set(agentId, intervalId);
+  return true;
+}
+
+// Stop agent auto-run
+function stopAgentAutoRun(agentId) {
+  const intervalId = agentIntervals.get(agentId);
+  if (intervalId) {
+    clearInterval(intervalId);
+    agentIntervals.delete(agentId);
+  }
+  update("agents", a => a.id === agentId, { status: "idle", autoRun: false });
+  return true;
+}
+
+// Start all agents
+function startAllAgents() {
+  db.agents.forEach(agent => startAgentAutoRun(agent.id));
+}
+
+// Stop all agents
+function stopAllAgents() {
+  db.agents.forEach(agent => stopAgentAutoRun(agent.id));
+}
 
 // Helper functions
 function find(table, predicate) {
@@ -185,6 +279,34 @@ function resolveTokenMetadata(mint, symbol, name) {
 app.get("/", (req, res) => res.json({ status: "ok", service: "solana-hive-backend", time: new Date().toISOString() }));
 app.get("/health", (req, res) => res.json({ status: "ok", time: new Date().toISOString() }));
 app.get("/agents", (req, res) => res.json(db.agents));
+
+// Agent control endpoints
+app.post("/agents/start", (req, res) => {
+  startAllAgents();
+  res.json({ ok: true, message: "All agents started" });
+});
+
+app.post("/agents/stop", (req, res) => {
+  stopAllAgents();
+  res.json({ ok: true, message: "All agents stopped" });
+});
+
+app.post("/agents/:id/start", (req, res) => {
+  const { id } = req.params;
+  const agent = find("agents", a => a.id === id);
+  if (!agent) return res.status(404).json({ error: "Agent not found" });
+  startAgentAutoRun(id);
+  res.json({ ok: true, agent: { ...agent, status: "active", autoRun: true } });
+});
+
+app.post("/agents/:id/stop", (req, res) => {
+  const { id } = req.params;
+  const agent = find("agents", a => a.id === id);
+  if (!agent) return res.status(404).json({ error: "Agent not found" });
+  stopAgentAutoRun(id);
+  res.json({ ok: true, agent: { ...agent, status: "idle", autoRun: false } });
+});
+
 app.get("/tokens", (req, res) => res.json(db.tokens));
 app.get("/decisions", (req, res) => res.json(db.decisions.slice().reverse().slice(0, 200)));
 
