@@ -54,10 +54,12 @@ export default function CommandCenterClient() {
 
   const activeAgents = agents.filter((agent) => agent.status !== 'idle').length;
   const hasMarketData = tokens.length > 0;
-  const pnl = positions.reduce((sum, position) => sum + (position.unrealized_pnl || 0), 0);
+  const markedPositions = positions.filter(position => position.mark_status !== 'unavailable' && position.unrealized_pnl !== null && position.unrealized_pnl !== undefined);
+  const unpricedPositionCount = positions.length - markedPositions.length;
+  const pnl = markedPositions.reduce((sum, position) => sum + (position.unrealized_pnl || 0), 0);
   const invested = positions.reduce((sum, position) => sum + (position.sol_invested || 0), 0);
   const balance = portfolioConfig?.balance;
-  const portfolioValue = typeof balance === 'number' ? balance + invested + pnl : null;
+  const portfolioValue = typeof balance === 'number' && unpricedPositionCount === 0 ? balance + invested + pnl : null;
   const latestDecisions = decisions.slice(0, 7);
   const marketTokens = tokens.slice(0, 8);
   const scannerMeta = scannerStatus?.lastSuccessAt
@@ -80,7 +82,7 @@ export default function CommandCenterClient() {
       </section>
 
       <section className="hive-metric-grid">
-        <MetricCard label="Portfolio Equity" value={portfolioValue === null ? '—' : `${portfolioValue.toFixed(4)} SOL`} change={portfolioValue === null ? 'Awaiting portfolio API' : `${pnl >= 0 ? '+' : ''}${pnl.toFixed(4)} SOL unrealized`} trend={pnl > 0 ? 'up' : pnl < 0 ? 'down' : 'neutral'} glow="purple" />
+        <MetricCard label="Portfolio Equity" value={portfolioValue === null ? '—' : `${portfolioValue.toFixed(4)} SOL`} change={unpricedPositionCount > 0 ? `${unpricedPositionCount} positions have no fresh mark` : portfolioValue === null ? 'Awaiting portfolio API' : `${pnl >= 0 ? '+' : ''}${pnl.toFixed(4)} SOL unrealized`} trend={unpricedPositionCount > 0 ? 'neutral' : pnl > 0 ? 'up' : pnl < 0 ? 'down' : 'neutral'} glow="purple" />
         <MetricCard label="Available Balance" value={balance === undefined ? '—' : `${balance.toFixed(4)} SOL`} change="Paper wallet" trend="neutral" glow="cyan" />
         <MetricCard label="Open Positions" value={portfolioConfig ? positions.length : '—'} change={portfolioConfig ? `${invested.toFixed(3)} SOL deployed` : 'Awaiting portfolio API'} trend="neutral" glow="green" />
         <MetricCard label="Market Universe" value={tokens.length} change="Assets returned by scanner" trend="neutral" glow="gold" />
@@ -150,7 +152,9 @@ export default function CommandCenterClient() {
             {positions.length ? positions.slice(0, 7).map((position) => (
               <div className="hive-position-row" key={position.id}>
                 <div><b>{position.symbol || position.mint.slice(0, 8) + '…'}</b><small>{position.qty.toFixed(4)} units · entry {position.entry_price.toPrecision(5)}</small></div>
-                <div className={`hive-position-pnl ${(position.unrealized_pnl || 0) >= 0 ? 'positive' : 'negative'}`}>{(position.unrealized_pnl || 0) >= 0 ? '+' : ''}{(position.unrealized_pnl || 0).toFixed(4)} SOL<small>{position.unrealized_pnl_pct !== undefined ? `${position.unrealized_pnl_pct.toFixed(2)}%` : 'P&L pending'}</small></div>
+                {position.mark_status === 'unavailable' || position.unrealized_pnl === null || position.unrealized_pnl === undefined
+                  ? <div className="hive-position-pnl">P&L unavailable<small>Waiting for fresh price</small></div>
+                  : <div className={`hive-position-pnl ${position.unrealized_pnl >= 0 ? 'positive' : 'negative'}`}>{position.unrealized_pnl >= 0 ? '+' : ''}{position.unrealized_pnl.toFixed(4)} SOL<small>{typeof position.unrealized_pnl_pct === 'number' ? `${position.unrealized_pnl_pct.toFixed(2)}%` : 'P&L pending'}</small></div>}
               </div>
             )) : <div className="hive-empty-state">{portfolioConfig ? 'No open paper positions have been recorded.' : 'Waiting for portfolio data from the backend.'}</div>}
           </div>
