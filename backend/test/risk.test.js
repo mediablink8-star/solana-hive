@@ -36,7 +36,7 @@ test("allows trading again after consecutive-loss cooldown expires", () => {
 });
 test("includes open mark-to-market losses in daily and weekly risk limits", () => {
   const positions=[{status:"open",mint:"mint-a",qty:1,original_qty:1,sol_invested:0.5,entry_price:1}];
-  const result=evaluateRiskState({portfolio,positions,ledger:[],tokens:[{mint:"mint-a",priceSol:0.96}],storageConfirmed:true,now});
+  const result=evaluateRiskState({portfolio,positions,ledger:[],tokens:[{mint:"mint-a",priceSol:0.96,updated_at:new Date(now).toISOString()}],storageConfirmed:true,now});
   assert.equal(result.dailyLimitHit,true); assert.equal(result.weeklyLimitHit,false);
   assert.ok(Math.abs(result.openUnrealizedPnl-(-0.04))<1e-10);
 });
@@ -44,6 +44,29 @@ test("blocks new entries when an existing position has no fresh price", () => {
   const positions=[{status:"open",mint:"mint-a",qty:1,original_qty:1,sol_invested:0.1,entry_price:1}];
   const result=evaluateRiskState({portfolio,positions,ledger:[],tokens:[],now});
   assert.equal(result.unpricedOpenPositions,1); assert.equal(result.canOpenTrade,false);
+});
+test("blocks new entries when an existing position only has a stale market price", () => {
+  const positions=[{status:"open",mint:"mint-a",qty:1,original_qty:1,sol_invested:0.1,entry_price:1}];
+  const staleToken={mint:"mint-a",priceSol:0.2,updated_at:new Date(now-4*60*1000).toISOString()};
+  const result=evaluateRiskState({portfolio,positions,ledger:[],tokens:[staleToken],storageConfirmed:true,now});
+  assert.equal(result.unpricedOpenPositions,1);
+  assert.equal(result.openUnrealizedPnl,0);
+  assert.equal(result.canOpenTrade,false);
+});
+test("rejects zero, missing, and future-dated prices as unpriced", () => {
+  const positions=[
+    {status:"open",mint:"zero",qty:1,original_qty:1,sol_invested:0.1,entry_price:1},
+    {status:"open",mint:"missing",qty:1,original_qty:1,sol_invested:0.1,entry_price:1},
+    {status:"open",mint:"future",qty:1,original_qty:1,sol_invested:0.1,entry_price:1},
+  ];
+  const tokens=[
+    {mint:"zero",priceSol:0,updated_at:new Date(now).toISOString()},
+    {mint:"missing",updated_at:new Date(now).toISOString()},
+    {mint:"future",priceSol:1,updated_at:new Date(now+60000).toISOString()},
+  ];
+  const result=evaluateRiskState({portfolio,positions,ledger:[],tokens,storageConfirmed:true,now});
+  assert.equal(result.unpricedOpenPositions,3);
+  assert.equal(result.canOpenTrade,false);
 });
 test("kill switch blocks new entries until explicitly resumed", () => {
   const paused={...portfolio,trading_paused:true};
