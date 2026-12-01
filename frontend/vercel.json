@@ -4,12 +4,6 @@
   "devCommand": "npm run dev",
   "installCommand": "npm install",
   "framework": "nextjs",
-  "rewrites": [
-    {
-      "source": "/api/backend/:path*",
-      "destination": "https://solana-hive-api.onrender.com/:path*"
-    }
-  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -32,10 +26,5 @@
         }
       ]
     }
-  ],
-  "env": {
-    "NEXT_PUBLIC_API_URL": "https://solana-hive-api.onrender.com",
-    "NEXT_PUBLIC_WS_URL": "wss://solana-hive-api.onrender.com",
-    "BACKEND_API_SECRET": "c2c6fba8168f2943a53c2360d309b4795609dde1e0600cafc0b90b33a0de2657"
-  }
+  ]
 }
