@@ -665,13 +665,15 @@ app.get("/token-security/:mint", async (req,res,next) => {
   } catch(error) { next(error); }
 });
 
-app.post("/paper-trade", (req,res) => {
+app.post("/paper-trade", async (req,res) => {
   const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
   const requested=num(req.body?.solAmount, cfg.balance*cfg.max_alloc);
   if(!token) return res.status(404).json({error:"Token not found"});
   if(!(token.priceSol>0)) return res.status(400).json({error:"Token is missing a valid SOL-denominated reference price. Run a fresh market scan."});
   if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
+  await enrichTokenSecurity(token);
   const risk=analyseToken(token);
+  if (token.rugcheck?.status !== "ok") return res.status(409).json({error:"Paper entry paused: a current RugCheck report is unavailable",security:token.rugcheck || {status:"unavailable"},risk});
   if (risk.recommendation !== "BUY") return res.status(400).json({error:"Paper trade requires an explicit BUY approval from the token risk screen",risk});
   const sizing=sizePaperTrade({ requested, portfolio:cfg, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage() });
   if (!sizing.canOpenTrade) return res.status(423).json({error:"Paper trade blocked by portfolio risk controls",risk:sizing});
