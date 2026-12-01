@@ -27,11 +27,22 @@ export function evaluateRiskState({ portfolio = {}, positions = [], ledger = [],
   }, 0);
   const dailyRealizedPnl = realizedSince(ledger, periodStart(now));
   const weeklyRealizedPnl = realizedSince(ledger, periodStart(now, true));
-  const tokenByMint = new Map(tokens.map((token) => [token.mint, token]));
+  const maxPriceAgeMs = 3 * 60 * 1000;
+  const tokenByMint = new Map(tokens
+    .filter((token) => {
+      const updatedAt = Date.parse(token.updated_at || "");
+      const price = Number(token.priceSol);
+      return Number.isFinite(price) && price > 0
+        && Number.isFinite(updatedAt)
+        && updatedAt >= now - maxPriceAgeMs
+        && updatedAt <= now + 30000;
+    })
+    .map((token) => [token.mint, token]));
   const unpricedOpenPositions = open.filter((position) => !tokenByMint.has(position.mint)).length;
   const openUnrealizedPnl = open.reduce((sum, position) => {
-    const currentPrice = number(tokenByMint.get(position.mint)?.priceSol, number(position.entry_price));
-    return sum + (currentPrice - number(position.entry_price)) * number(position.qty);
+    const token = tokenByMint.get(position.mint);
+    if (!token) return sum;
+    return sum + (number(token.priceSol) - number(position.entry_price)) * number(position.qty);
   }, 0);
   const dailyNetPnl = dailyRealizedPnl + openUnrealizedPnl;
   const weeklyNetPnl = weeklyRealizedPnl + openUnrealizedPnl;
