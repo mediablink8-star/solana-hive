@@ -233,11 +233,7 @@ export default function HiveNetworkClient() {
               {connectionMode.toUpperCase()}
             </span>
           </GlassPanel>
-          {lastHeartbeat && (
-            <span className="text-hive-textDim text-xs font-mono hidden sm:block">
-              REST polling active
-            </span>
-          )}
+          <span className="text-hive-textDim text-xs font-mono hidden sm:block">REST polling · no WebSocket session</span>
         </div>
       </div>
 
