@@ -132,7 +132,7 @@ function requestRugCheckReport(mint) {
 
 async function enrichTokenSecurity(token) {
   const existing = token.rugcheck;
-  const checkedAt = Date.parse(existing?.checkedAt || "");
+  const checkedAt = Date.parse(existing?.lastAttemptAt || existing?.checkedAt || "");
   const age = Date.now() - checkedAt;
   const ttl = existing?.status === "ok" ? RUGCHECK_CACHE_MS : RUGCHECK_FAILURE_CACHE_MS;
   if (Number.isFinite(checkedAt) && age >= 0 && age < ttl) return existing;
@@ -142,10 +142,11 @@ async function enrichTokenSecurity(token) {
       const report = await requestRugCheckReport(token.mint);
       token.rugcheck = normalizeRugCheckReport(report, now());
     } catch (error) {
-      token.rugcheck = {
-        status:"unavailable", source:"RugCheck", checkedAt:now(),
-        error:error instanceof Error ? error.message : "RugCheck request failed",
-      };
+      const message = error instanceof Error ? error.message : "RugCheck request failed";
+      const lastGoodReport = existing && (existing.status === "ok" || existing.status === "stale");
+      token.rugcheck = lastGoodReport
+        ? { ...existing, status:"stale", lastError:message, lastAttemptAt:now() }
+        : { status:"unavailable", source:"RugCheck", checkedAt:now(), lastAttemptAt:now(), error:message };
     }
     saveDb();
     return token.rugcheck;
