@@ -1,182 +1,181 @@
 'use client';
 
-export const dynamic = 'force-dynamic';
-
-import React, { useState } from 'react';
-import { useTokens, useWebSocket } from '@/hooks/useApi';
+import React, { useEffect, useState } from 'react';
+import { useTokens } from '@/hooks/useApi';
 import { clsx } from 'clsx';
 import type { Token } from '@/types';
 
 const TABS = [
-  { id: 'overview', label: 'Overview', icon: 'layout-dashboard' },
-  { id: 'technical', label: 'Technical', icon: 'trending-up' },
-  { id: 'social', label: 'Social', icon: 'users' },
-  { id: 'rug-check', label: 'Rug Check', icon: 'shield-alert' },
-  { id: 'holders', label: 'Holders', icon: 'user-round' },
-  { id: 'transactions', label: 'Transactions', icon: 'arrow-right-left' },
-];
+  { id: 'overview', label: 'Overview' },
+  { id: 'technical', label: 'Technical' },
+  { id: 'social', label: 'Social' },
+  { id: 'rug-check', label: 'Rug Check' },
+  { id: 'holders', label: 'Holders' },
+  { id: 'transactions', label: 'Transactions' },
+] as const;
 
-const ICONS: Record<string, React.ReactNode> = {
-  'layout-dashboard': <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1" strokeWidth="1.5" /><rect x="14" y="3" width="7" height="7" rx="1" strokeWidth="1.5" /><rect x="3" y="14" width="7" height="7" rx="1" strokeWidth="1.5" /><rect x="14" y="14" width="7" height="7" rx="1" strokeWidth="1.5" /></svg>,
-  'trending-up': <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" strokeWidth="1.5" /><polyline points="17 6 23 6 23 12" strokeWidth="1.5" /></svg>,
-  'users': <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" strokeWidth="1.5" /><circle cx="9" cy="7" r="4" strokeWidth="1.5" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" strokeWidth="1.5" /></svg>,
-  'shield-alert': <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" strokeWidth="1.5" /><path d="M12 8v4M12 16h.01" strokeWidth="1.5" /></svg>,
-  'user-round': <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" strokeWidth="1.5" /><circle cx="12" cy="7" r="4" strokeWidth="1.5" /></svg>,
-  'arrow-right-left': <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M7 7h10v10M7 17H7v-5H2" strokeWidth="1.5" /><path d="M17 7v10h-5" strokeWidth="1.5" /></svg>,
-};
+type TabId = typeof TABS[number]['id'];
 
-function TokenSelector({ tokens, selectedToken, onSelect }: { tokens: Token[]; selectedToken: Token | null; onSelect: (token: Token) => void }) {
-  return (
-    <div className="glass rounded-xl border border-hive-border/50 p-4">
-      <h3 className="font-semibold text-hive-text mb-3">Select Token</h3>
-      <div className="max-h-64 overflow-y-auto space-y-2">
-        {tokens.map((token) => (
-          <button
-            key={token.mint}
-            onClick={() => onSelect(token)}
-            className={clsx(
-              'w-full flex items-center gap-3 p-3 rounded-lg text-left transition-all',
-              selectedToken?.mint === token.mint
-                ? 'bg-gradient-to-r from-cyan/10 to-purple/10 border border-cyan/30'
-                : 'hover:bg-hive-bgCardHover/50 border border-hive-border/50'
-            )}
-          >
-            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-green/20 to-cyan/20 flex items-center justify-center">
-              <span className="text-sm font-bold text-green">{token.symbol?.charAt(0) || '$'}</span>
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="font-medium text-hive-text truncate">{token.symbol || 'Unknown'}</p>
-              <p className="text-hive-textDim text-xs truncate">{token.name || 'Unknown Token'}</p>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-hive-text text-sm">${token.price?.toFixed(6) || '0'}</p>
-              <p className="text-hive-textDim text-xs">${(token.liquidity || 0).toLocaleString()} liq.</p>
-            </div>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+function usd(value?: number) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  if (value > 0 && value < 0.000001) return `$${value.toExponential(2)}`;
+  return `$${value.toLocaleString(undefined, { maximumFractionDigits: value < 0.01 ? 8 : 2 })}`;
 }
 
-function OverviewTab({ token }: { token: Token | null }) {
-  if (!token) return <div className="text-center text-hive-textDim py-12">Select a token to view details</div>;
-  
-  return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="glass rounded-xl p-4">
-          <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">Current Price</p>
-          <p className="text-2xl font-bold font-mono text-gradient-cyan">${token.price?.toFixed(6) || '0'}</p>
-        </div>
-        <div className="glass rounded-xl p-4">
-          <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">Liquidity</p>
-          <p className="text-2xl font-bold font-mono text-green">${(token.liquidity || 0).toLocaleString()}</p>
-        </div>
-        <div className="glass rounded-xl p-4">
-          <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">24h Volume</p>
-          <p className="text-2xl font-bold font-mono text-cyan">${(token.volume24h || 0).toLocaleString()}</p>
-        </div>
-        <div className="glass rounded-xl p-4">
-          <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">24h Change</p>
-          <p className={`text-2xl font-bold font-mono ${token.priceChange24h && token.priceChange24h > 0 ? 'text-green' : token.priceChange24h && token.priceChange24h < 0 ? 'text-red' : 'text-hive-text'}`}>
-            {token.priceChange24h ? (token.priceChange24h > 0 ? '+' : '') + token.priceChange24h.toFixed(2) + '%' : '—'}
-          </p>
-        </div>
-      </div>
-
-      <div className="glass rounded-xl p-4">
-        <h3 className="font-semibold text-hive-text mb-3">Token Info</h3>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">Symbol</p>
-            <p className="font-mono text-hive-text">{token.symbol || 'Unknown'}</p>
-          </div>
-          <div>
-            <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">Name</p>
-            <p className="font-mono text-hive-text">{token.name || 'Unknown Token'}</p>
-          </div>
-          <div>
-            <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">Mint Address</p>
-            <p className="font-mono text-hive-textDim truncate">{token.mint}</p>
-          </div>
-          <div>
-            <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">Market Cap</p>
-            <p className="font-mono text-hive-text">${(token.marketCap || 0).toLocaleString()}</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+function Field({ label, value }: { label: string; value: React.ReactNode }) {
+  return <div className="rounded-xl bg-hive-bg/40 border border-hive-border/30 p-4">
+    <p className="text-xs font-mono uppercase tracking-wider text-hive-textDim">{label}</p>
+    <div className="mt-2 text-lg font-mono text-hive-text">{value}</div>
+  </div>;
 }
 
-function PlaceholderTab({ label }: { label: string }) {
-  return (
-    <div className="text-center text-hive-textDim py-12">
-      <p className="text-lg">{label} analysis coming soon</p>
-      <p className="text-sm mt-2">Data integration in progress</p>
+function TokenSelector({ tokens, selectedMint, onSelect }: { tokens: Token[]; selectedMint: string | null; onSelect: (mint: string) => void }) {
+  return <div className="glass rounded-xl border border-hive-border/50 p-4">
+    <div className="flex items-center justify-between mb-3"><h3 className="font-semibold text-hive-text">Fresh Market Tokens</h3><span className="text-xs font-mono text-hive-textDim">{tokens.length}</span></div>
+    <div className="max-h-[70vh] overflow-y-auto space-y-2">
+      {tokens.map((token) => <button key={token.mint} onClick={() => onSelect(token.mint)} className={clsx(
+        'w-full flex items-center gap-3 p-3 rounded-lg text-left border transition-all',
+        selectedMint === token.mint ? 'bg-cyan/10 border-cyan/30' : 'border-hive-border/40 hover:bg-hive-bgCardHover/50'
+      )}>
+        <span className="w-9 h-9 rounded-lg bg-cyan/10 flex items-center justify-center font-bold text-cyan">{token.symbol?.slice(0,1) || '?'}</span>
+        <span className="min-w-0 flex-1"><b className="block truncate text-sm text-hive-text">{token.symbol || 'Unknown'}</b><small className="block truncate text-xs text-hive-textDim">{token.name || token.mint}</small></span>
+        <span className="text-right"><b className="block font-mono text-xs text-hive-text">{usd(token.price)}</b><small className="text-xs text-hive-textDim">{token.priceChange24h === undefined ? '—' : `${token.priceChange24h >= 0 ? '+' : ''}${token.priceChange24h.toFixed(2)}%`}</small></span>
+      </button>)}
+      {!tokens.length && <p className="py-8 text-center text-sm text-hive-textDim">No named tokens returned by the latest scanner response.</p>}
     </div>
-  );
+  </div>;
+}
+
+function OverviewTab({ token }: { token: Token }) {
+  return <div className="space-y-5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <Field label="Price (USD)" value={usd(token.price)} />
+      <Field label="Liquidity" value={usd(token.liquidity)} />
+      <Field label="24h volume" value={usd(token.volume24h)} />
+      <Field label="24h change" value={typeof token.priceChange24h === 'number' ? `${token.priceChange24h >= 0 ? '+' : ''}${token.priceChange24h.toFixed(2)}%` : '—'} />
+      <Field label="Market cap" value={usd(token.marketCap)} />
+      <Field label="FDV" value={usd(token.fdv)} />
+      <Field label="Organic score" value={typeof token.organicScore === 'number' ? `${token.organicScore.toFixed(1)} / 100` : 'Not supplied'} />
+      <Field label="Provider verification" value={token.isVerified === undefined ? 'Not supplied' : token.isVerified ? 'Verified' : 'Not verified'} />
+    </div>
+    <div className="glass rounded-xl border border-hive-border/50 p-5">
+      <h3 className="font-semibold text-hive-text mb-3">Asset identity</h3>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+        <div><p className="text-xs text-hive-textDim">Name</p><p className="text-hive-text">{token.name || 'Not supplied'}</p></div>
+        <div><p className="text-xs text-hive-textDim">Symbol</p><p className="text-hive-text">{token.symbol || 'Not supplied'}</p></div>
+        <div><p className="text-xs text-hive-textDim">Mint address</p><p className="font-mono text-xs break-all text-hive-text">{token.mint}</p></div>
+        <div><p className="text-xs text-hive-textDim">Market source</p><p className="text-hive-text">{token.source || token.dexId || 'Not supplied'}</p></div>
+        <div><p className="text-xs text-hive-textDim">Price in SOL</p><p className="font-mono text-hive-text">{typeof token.priceSol === 'number' ? token.priceSol.toPrecision(7) : 'Not supplied'}</p></div>
+        <div><p className="text-xs text-hive-textDim">Updated</p><p className="font-mono text-hive-text">{new Date(token.updated_at).toLocaleString()}</p></div>
+      </div>
+    </div>
+  </div>;
+}
+
+function RugCheckTab({ token }: { token: Token }) {
+  const audit = token.audit;
+  if (!audit) return <div className="p-10 text-center text-hive-textDim">The market provider did not return audit fields for this token. No safety pass is inferred.</div>;
+  const authority = (value: boolean | undefined) => value === undefined
+    ? <span className="text-hive-textDim">Not supplied</span>
+    : value
+      ? <span className="text-green">Disabled</span>
+      : <span className="text-red">Enabled</span>;
+  return <div className="space-y-4">
+    <div className="rounded-xl border border-yellow/30 bg-yellow/5 p-4 text-sm text-hive-textDim">Provider audit signals only. This is not a complete smart-contract audit or a guarantee against rugs.</div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <Field label="Mint authority" value={authority(audit.mintAuthorityDisabled)} />
+      <Field label="Freeze authority" value={authority(audit.freezeAuthorityDisabled)} />
+      <Field label="Top holders concentration" value={typeof audit.topHoldersPercentage === 'number' ? `${audit.topHoldersPercentage.toFixed(2)}%` : 'Not supplied'} />
+      <Field label="Developer balance" value={typeof audit.devBalancePercentage === 'number' ? `${audit.devBalancePercentage.toFixed(4)}%` : 'Not supplied'} />
+      <Field label="Developer mints" value={audit.devMints ?? 'Not supplied'} />
+      <Field label="Developer migrations" value={audit.devMigrations ?? 'Not supplied'} />
+    </div>
+  </div>;
+}
+
+function HoldersTab({ token }: { token: Token }) {
+  return <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <Field label="Reported holder count" value={token.holderCount ?? token.holders ?? 'Not supplied'} />
+    <Field label="Top holders concentration" value={typeof token.audit?.topHoldersPercentage === 'number' ? `${token.audit.topHoldersPercentage.toFixed(2)}%` : 'Not supplied'} />
+    <div className="sm:col-span-2 rounded-xl border border-hive-border/40 p-4 text-sm text-hive-textDim">A full holder distribution and wallet-by-wallet breakdown are not provided by the current feed.</div>
+  </div>;
+}
+
+function TransactionsTab({ token }: { token: Token }) {
+  const buys = token.txns24h?.buys;
+  const sells = token.txns24h?.sells;
+  const total = (buys || 0) + (sells || 0);
+  return <div className="space-y-4">
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <Field label="24h buys" value={buys ?? 'Not supplied'} />
+      <Field label="24h sells" value={sells ?? 'Not supplied'} />
+      <Field label="Buy / sell ratio" value={typeof buys === 'number' && typeof sells === 'number' && sells > 0 ? (buys / sells).toFixed(3) : '—'} />
+    </div>
+    <div className="rounded-xl border border-hive-border/40 p-4">
+      <div className="flex items-center justify-between text-sm"><span className="text-green">Buys</span><b className="font-mono">{buys ?? '—'}</b></div>
+      <div className="mt-2 h-3 rounded-full bg-red/30 overflow-hidden">
+        <div className="h-full bg-green" style={{ width: total > 0 ? `${((buys || 0) / total) * 100}%` : '0%' }} />
+      </div>
+      <div className="mt-2 flex items-center justify-between text-sm"><span className="text-red">Sells</span><b className="font-mono">{sells ?? '—'}</b></div>
+    </div>
+    <Field label="24h volume" value={usd(token.volume24h)} />
+  </div>;
+}
+
+function PlaceholderTab({ title, description }: { title: string; description: string }) {
+  return <div className="p-12 text-center text-hive-textDim"><p className="text-lg text-hive-text">{title}</p><p className="mt-2 text-sm">{description}</p></div>;
 }
 
 export default function TokenIntelligencePage() {
-  const { tokens } = useTokens();
-  const { wsConnected } = useWebSocket();
-  const [selectedToken, setSelectedToken] = useState<Token | null>(tokens[0] || null);
-  const [activeTab, setActiveTab] = useState('overview');
+  const { tokens, error, lastUpdate, refetch } = useTokens();
+  const [selectedMint, setSelectedMint] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<TabId>('overview');
+  const namedTokens = tokens.filter((token) => token.symbol && token.symbol !== 'UNKNOWN' && token.name !== 'Unknown Token');
+  const selectedToken = namedTokens.find((token) => token.mint === selectedMint) || namedTokens[0] || null;
 
-  const validTokens = tokens.filter(t => t.symbol !== 'UNKNOWN');
+  useEffect(() => {
+    if (!selectedMint && namedTokens.length) setSelectedMint(namedTokens[0].mint);
+    else if (selectedMint && !namedTokens.some((token) => token.mint === selectedMint) && namedTokens.length) setSelectedMint(namedTokens[0].mint);
+  }, [namedTokens, selectedMint]);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Token Intelligence</h1>
-          <p className="text-hive-textDim mt-1">Deep token analysis and market intelligence</p>
+          <p className="mt-1 text-hive-textDim">Provider-supplied market, audit, holder and transaction fields</p>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full glass border border-hive-border/50">
-            <span className={clsx('w-2 h-2 rounded-full', wsConnected ? 'bg-green animate-pulse' : 'bg-red')} />
-            <span className={clsx('text-xs font-mono', wsConnected ? 'text-green' : 'text-red')}>
-              {wsConnected ? 'LIVE' : 'OFFLINE'}
-            </span>
-          </div>
+        <div className="flex items-center gap-3">
+          <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">REST POLLING · {tokens.length} TOKENS</span>
+          <button onClick={() => void refetch()} className="px-3 py-2 rounded-lg border border-hive-border/50 text-sm text-hive-text">Refresh</button>
         </div>
-      </div>
+      </header>
 
+      {error && <div className="rounded-xl border border-red/30 p-4 text-sm text-red">{error}</div>}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        <div className="lg:col-span-1">
-          <TokenSelector tokens={validTokens} selectedToken={selectedToken} onSelect={setSelectedToken} />
-        </div>
-
-        <div className="lg:col-span-3 space-y-6">
-          <div className="glass rounded-xl border border-hive-border/50 overflow-hidden">
-            <div className="px-4 py-3 border-b border-hive-border/50 flex flex-wrap gap-2">
-              {TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={clsx(
-                    'px-4 py-2 rounded-lg text-sm font-medium transition-all',
-                    activeTab === tab.id
-                      ? 'bg-gradient-to-r from-cyan/10 to-purple/10 text-cyan border border-cyan/30'
-                      : 'text-hive-textDim hover:text-hive-text hover:bg-hive-bgCardHover/50'
-                  )}
-                >
-                  <span className="flex items-center gap-1.5">{ICONS[tab.icon]} {tab.label}</span>
-                </button>
-              ))}
+        <aside className="lg:col-span-1"><TokenSelector tokens={namedTokens} selectedMint={selectedToken?.mint || null} onSelect={setSelectedMint} /></aside>
+        <section className="lg:col-span-3 glass rounded-xl border border-hive-border/50 overflow-hidden">
+          {selectedToken ? <>
+            <div className="p-5 border-b border-hive-border/50 flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="text-xl font-semibold text-hive-text">{selectedToken.name} <span className="text-hive-textDim">({selectedToken.symbol})</span></h2><p className="text-xs text-hive-textDim font-mono mt-1">{selectedToken.mint}</p></div>
+              <div className="text-right"><p className="text-lg font-mono text-cyan">{usd(selectedToken.price)}</p><p className="text-xs text-hive-textDim">{lastUpdate ? new Date(lastUpdate).toLocaleTimeString() : new Date(selectedToken.updated_at).toLocaleTimeString()}</p></div>
             </div>
-            <div className="p-6">
+            <nav className="px-4 py-3 border-b border-hive-border/50 flex flex-wrap gap-2">
+              {TABS.map((tab) => <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={clsx(
+                'px-3 py-2 rounded-lg text-sm transition-all border',
+                activeTab === tab.id ? 'bg-cyan/10 text-cyan border-cyan/30' : 'text-hive-textDim border-transparent hover:bg-hive-bgCardHover/50'
+              )}>{tab.label}</button>)}
+            </nav>
+            <div className="p-5">
               {activeTab === 'overview' && <OverviewTab token={selectedToken} />}
-              {activeTab === 'technical' && <PlaceholderTab label="Technical" />}
-              {activeTab === 'social' && <PlaceholderTab label="Social" />}
-              {activeTab === 'rug-check' && <PlaceholderTab label="Rug Check" />}
-              {activeTab === 'holders' && <PlaceholderTab label="Holders" />}
-              {activeTab === 'transactions' && <PlaceholderTab label="Transactions" />}
+              {activeTab === 'technical' && <PlaceholderTab title="Technical history unavailable" description="The current market feed provides point-in-time prices, not OHLC candles or indicator history." />}
+              {activeTab === 'social' && <PlaceholderTab title="Social provider not connected" description="No social sentiment, mention volume, or influencer metrics are being invented." />}
+              {activeTab === 'rug-check' && <RugCheckTab token={selectedToken} />}
+              {activeTab === 'holders' && <HoldersTab token={selectedToken} />}
+              {activeTab === 'transactions' && <TransactionsTab token={selectedToken} />}
             </div>
-          </div>
-        </div>
+          </> : <div className="p-16 text-center text-hive-textDim">{tokens.length ? 'No named tokens in the current scanner response.' : 'Waiting for fresh market data from the scanner.'}</div>}
+        </section>
       </div>
     </div>
   );
