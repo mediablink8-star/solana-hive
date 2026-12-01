@@ -56,8 +56,8 @@ export default function TradeHistoryClient() {
       <div className="grid grid-cols-2 xl:grid-cols-5 gap-4">
         {[
           ['Positions', metrics ? String(metrics.totalTrades) : '—'],
-          ['Win rate', metrics ? `${metrics.winRate.toFixed(1)}%` : '—'],
-          ['Realized P&L', metrics ? `${metrics.totalRealizedPnl >= 0 ? '+' : ''}${metrics.totalRealizedPnl.toFixed(4)} SOL` : '—'],
+          ['Win rate', metrics && (metrics.winningTrades + metrics.losingTrades) > 0 ? `${metrics.winRate.toFixed(1)}%` : '—'],
+          ['Realized P&L', metrics && metrics.totalTrades > 0 ? `${metrics.totalRealizedPnl >= 0 ? '+' : ''}${metrics.totalRealizedPnl.toFixed(4)} SOL` : '—'],
           ['Winning', metrics ? String(metrics.winningTrades) : '—'],
           ['Losing', metrics ? String(metrics.losingTrades) : '—'],
         ].map(([label, value]) => <div key={label} className="glass rounded-2xl border border-hive-border/50 p-5">
