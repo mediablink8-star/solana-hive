@@ -36,7 +36,7 @@ function PositionRow({
   const pnl = position.unrealized_pnl;
   const pnlPct = position.unrealized_pnl_pct;
   const hasFreshMark = position.mark_status !== 'unavailable' && token !== undefined && pnl !== null && pnl !== undefined;
-  const isProfit = hasFreshMark && pnl >= 0;
+  const isProfit = pnl !== null && pnl !== undefined && pnl >= 0;
   
   const isThisPositionLoading = partialExitState.loading && partialExitState.positionId === position.id;
 
