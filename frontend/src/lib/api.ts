@@ -31,12 +31,13 @@ export interface TokenChartCandle {
 
 export interface TokenChartResponse {
   mint: string;
-  poolAddress: string;
+  poolAddress: string | null;
   poolName: string | null;
   timeframe: string;
   source: string;
   updatedAt: string;
   stale?: boolean;
+  fallback?: boolean;
   candles: TokenChartCandle[];
 }
 
