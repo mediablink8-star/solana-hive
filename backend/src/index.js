@@ -1262,6 +1262,18 @@ app.get("/snapshots", (_req,res) => res.json(db.snapshots.slice().reverse().slic
 app.post("/snapshot", (_req,res) => res.json({ok:true,snapshot:createSnapshot()}));
 app.use((err,req,res,_next) => { console.error("API error",req.method,req.path,err.message); res.status(err.status || 502).json({error:err.message || "Internal server error"}); });
 
+const wsTickets = new Map();
+
+app.post("/ws-ticket", (_req,res) => {
+  const issuedAt = Date.now();
+  for (const [ticket, expiresAt] of wsTickets) {
+    if (expiresAt <= issuedAt) wsTickets.delete(ticket);
+  }
+  const ticket = crypto.randomBytes(32).toString("base64url");
+  wsTickets.set(ticket, issuedAt + 30_000);
+  res.json({ ticket, expiresIn: 30 });
+});
+
 const PORT=process.env.PORT || 4000;
 const server=app.listen(PORT,()=>{
   console.log(`SOLANA HIVE API listening on ${PORT}`);
@@ -1274,15 +1286,17 @@ const wss = new WebSocket.Server({ server, path: "/ws" });
 const wsClients = new Set();
 
 wss.on("connection", (ws, req) => {
-  // Authenticate via query param or header
+  // Accept a short-lived, single-use ticket issued by the API-key-protected
+  // /ws-ticket endpoint. The long-lived API_SECRET never reaches the browser.
   const url = new URL(req.url, `http://${req.headers.host}`);
-  const token = url.searchParams.get("token") || req.headers["sec-websocket-protocol"];
-  const secret = process.env.API_SECRET;
-  
-  if (!secret || secret.length < 32 || token !== secret) {
-    ws.close(4001, "Unauthorized");
+  const ticket = url.searchParams.get("ticket");
+  const expiresAt = ticket ? wsTickets.get(ticket) : undefined;
+  if (!expiresAt || expiresAt <= Date.now()) {
+    if (ticket) wsTickets.delete(ticket);
+    ws.close(4001, "Unauthorized or expired ticket");
     return;
   }
+  wsTickets.delete(ticket);
   
   wsClients.add(ws);
   console.log("WebSocket client connected, total:", wsClients.size);
