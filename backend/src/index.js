@@ -818,17 +818,23 @@ app.get("/performance/agents", (_req,res) => {
   res.json(names.map(agent=>{const rows=db.decisions.filter(d=>d.agent===agent);return {agent,totalRecommendations:rows.length,buyRecommendations:rows.filter(d=>d.recommendation==="BUY").length,holdRecommendations:rows.filter(d=>d.recommendation==="HOLD").length,rejectRecommendations:rows.filter(d=>d.recommendation==="REJECT").length,successfulPredictions:null,failedPredictions:null,avgReturn:null,avgReturnAfterFees:null,performanceVerified:false,metricStatus:"not_measured",accuracyByCondition:{},strategyPerformance:{}};}));
 });
 app.get("/performance/strategies", (_req,res) => res.json([]));
-app.get("/validation/status", (_req,res) => res.json({
-  start:db.experiment.start_time,
-  tokens:freshTokens(), tokenCount:freshTokens().length, storageConfirmed:hasDurableStorage(),
-  now:now()
-}));
-app.get("/validation/report", (_req,res) => res.json({
-  tokens:freshTokens(), tokenCount:freshTokens().length, storageConfirmed:hasDurableStorage(),
-  decisions:db.decisions.length,
-  positions:db.positions.length,
-  generatedAt:now()
-}));
+app.get("/validation/status", (_req,res) => {
+  const tokens=freshTokens();
+  res.json({
+    start:db.experiment.start_time,
+    tokens, tokenCount:tokens.length, storageConfirmed:hasDurableStorage(),
+    now:now()
+  });
+});
+app.get("/validation/report", (_req,res) => {
+  const tokens=freshTokens();
+  res.json({
+    tokens, tokenCount:tokens.length, storageConfirmed:hasDurableStorage(),
+    decisions:db.decisions.length,
+    positions:db.positions.length,
+    generatedAt:now()
+  });
+});
 app.post("/heartbeat", (_req,res) => { db.heartbeat.push({ts:now()}); db.heartbeat=db.heartbeat.slice(-1000); saveDb(); res.json({ok:true}); });
 app.get("/heartbeat", (_req,res) => { const last=db.heartbeat.at(-1); res.json({lastHeartbeat:last?.ts || null}); });
 app.get("/uptime", (_req,res) => { const start=new Date(db.experiment.start_time); res.json({uptimeMs:Date.now()-start.getTime(),start:db.experiment.start_time,now:now()}); });
