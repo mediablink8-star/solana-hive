@@ -239,7 +239,12 @@ export default function HiveNetworkClient() {
 
       {/* Main Network View */}
       <GlassPanel variant="elevated" glow="purple" className="hive-web-panel relative overflow-hidden">
-        <div className="hive-web-heading absolute top-4 left-5 z-10">\n          <span>HIVE TOPOLOGY / 01</span>\n          <strong>NEURAL WEB FIELD</strong>\n          <small>{activeAgents} ACTIVE · {agents.length - activeAgents} IDLE · {decisions.length} RECORDED DECISIONS</small>\n        </div>\n        <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
+        <div className="hive-web-heading absolute top-4 left-5 z-10">
+          <span>HIVE TOPOLOGY / 01</span>
+          <strong>NEURAL WEB FIELD</strong>
+          <small>{activeAgents} ACTIVE · {agents.length - activeAgents} IDLE · {decisions.length} RECORDED DECISIONS</small>
+        </div>
+        <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
           <GlassPanel variant="subtle" className="px-4 py-2 flex items-center gap-2">
             <span className="text-hive-textDim text-xs font-mono">{agents.length} AGENT NODES</span>
             <GlowRing size={12} color="cyan" intensity={1.5} />
