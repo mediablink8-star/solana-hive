@@ -91,8 +91,10 @@ export interface Portfolio {
 
 export interface PerformanceMetrics {
   totalRealizedPnl: number;
-  totalUnrealizedPnl: number;
-  netROI: number;
+  totalUnrealizedPnl: number | null;
+  netROI: number | null;
+  unrealizedComplete?: boolean;
+  unpricedPositions?: number;
   winRate: number;
   avgProfit: number;
   avgLoss: number;
@@ -156,7 +158,8 @@ export interface PortfolioReconciliation {
   balance: number;
   ledger: LedgerEntry[];
   openCost?: number;
-  openMarketValue?: number;
+  openMarketValue?: number | null;
+  unpricedPositions?: number;
   ledgerNet?: number;
   reconciled?: boolean;
 }
@@ -173,10 +176,11 @@ export interface Snapshot {
   id: number;
   ts: string;
   balance: number;
-  equity?: number;
-  drawdown?: number;
-  pnl?: number;
-  unrealizedPnl?: number;
+  equity?: number | null;
+  drawdown?: number | null;
+  pnl?: number | null;
+  unrealizedPnl?: number | null;
+  unpricedPositions?: number;
   tokens: number;
   positions: number;
 }

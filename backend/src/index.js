@@ -124,12 +124,21 @@ function publicPosition(p) {
 function createSnapshot() {
   const cfg = db.portfolio_config;
   const open = openPositions();
-  const marketValue = open.reduce((sum,p) => sum + num(p.qty) * num(findToken(p.mint)?.priceSol, p.entry_price), 0);
+  const marked = open.map(position => ({ position, token:findToken(position.mint) }));
+  const unpricedPositions = marked.filter(({token}) => !token || !(num(token.priceSol) > 0)).length;
+  const marketValue = marked.reduce((sum,{position,token}) => sum + (token && num(token.priceSol) > 0 ? num(position.qty) * num(token.priceSol) : 0), 0);
   const cost = open.reduce((sum,p) => sum + num(p.sol_invested) * (num(p.qty)/(num(p.original_qty)||num(p.qty)||1)), 0);
-  const equity = round(num(cfg.balance) + marketValue);
-  const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
-  const peak = Math.max(previousPeak,equity);
-  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens(), storageConfirmed:hasDurableStorage(), positions:open.length };
+  const equity = unpricedPositions ? null : round(num(cfg.balance) + marketValue);
+  const previousPeak = db.snapshots.reduce((peak,s) => Number.isFinite(Number(s.equity)) ? Math.max(peak,Number(s.equity)) : peak, num(cfg.initial_balance,1));
+  const peak = equity === null ? previousPeak : Math.max(previousPeak,equity);
+  const snapshot = {
+    id:Date.now(), ts:now(), balance:round(cfg.balance), equity,
+    unrealizedPnl:unpricedPositions ? null : round(marketValue-cost),
+    pnl:equity === null ? null : round(equity-num(cfg.initial_balance,1)),
+    drawdown:equity === null ? null : peak>0 ? round((peak-equity)/peak,6) : 0,
+    tokens:freshTokens().length, storageConfirmed:hasDurableStorage(),
+    positions:open.length, unpricedPositions,
+  };
   db.snapshots.push(snapshot);
   db.snapshots = db.snapshots.slice(-1000);
   saveDb();
@@ -820,22 +829,28 @@ app.get("/portfolio", (_req,res) => res.json({config:db.portfolio_config,openPos
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
 app.get("/trade-history", (_req,res) => res.json(db.positions.slice().reverse()));
 app.get("/portfolio/reconciliation", (_req,res) => {
-  const openCost=openPositions().reduce((s,p)=>s+num(p.sol_invested)*(num(p.qty)/(num(p.original_qty)||num(p.qty)||1)),0);
-  const openValue=openPositions().reduce((s,p)=>s+num(p.qty)*num(findToken(p.mint)?.price,p.entry_price),0);
+  const open=openPositions();
+  const openCost=open.reduce((s,p)=>s+num(p.sol_invested)*(num(p.qty)/(num(p.original_qty)||num(p.qty)||1)),0);
+  const marked=open.map(p=>({position:p,token:findToken(p.mint)}));
+  const unpricedPositions=marked.filter(({token})=>!token || !(num(token.priceSol)>0)).length;
+  const openValue=unpricedPositions ? null : marked.reduce((s,{position,token})=>s+num(position.qty)*num(token.priceSol),0);
   const ledgerNet=db.ledger.reduce((s,e)=>s+num(e.amount),0);
-  res.json({balance:db.portfolio_config.balance,ledger:db.ledger,openCost:round(openCost),openMarketValue:round(openValue),ledgerNet:round(ledgerNet),reconciled:Math.abs(db.portfolio_config.balance-(db.portfolio_config.initial_balance+ledgerNet))<1e-7});
+  res.json({balance:db.portfolio_config.balance,ledger:db.ledger,openCost:round(openCost),openMarketValue:openValue===null?null:round(openValue),unpricedPositions,ledgerNet:round(ledgerNet),reconciled:Math.abs(db.portfolio_config.balance-(db.portfolio_config.initial_balance+ledgerNet))<1e-7});
 });
 app.get("/performance", (_req,res) => {
   const closed=db.positions.filter(p=>p.status==="closed");
   const wins=closed.filter(p=>num(p.realized_pnl)>0), losses=closed.filter(p=>num(p.realized_pnl)<0);
   const realized=db.positions.reduce((s,p)=>s+num(p.realized_pnl),0);
-  const unrealized=openPositions().reduce((s,p)=>s+publicPosition(p).unrealized_pnl,0);
+  const marked=openPositions().map(p=>publicPosition(p));
+  const unpricedPositions=marked.filter(p=>p.mark_status!=="fresh").length;
+  const unrealized=marked.reduce((s,p)=>s+num(p.unrealized_pnl),0);
+  const unrealizedComplete=unpricedPositions===0;
   const grossWins=wins.reduce((s,p)=>s+num(p.realized_pnl),0), grossLoss=Math.abs(losses.reduce((s,p)=>s+num(p.realized_pnl),0));
   const fees=db.positions.reduce((s,p)=>s+num(p.entry_fee)+num(p.exit_fee),0);
   const slippageCost=db.ledger.reduce((s,e)=>s+num(e.reference?.slippageCost),0);
   const maxDrawdown=db.snapshots.reduce((m,s)=>Math.max(m,num(s.drawdown)),0)*100;
   const totalTrades=db.positions.length;
-  res.json({totalRealizedPnl:round(realized),totalUnrealizedPnl:round(unrealized),netROI:db.portfolio_config.initial_balance?round((realized+unrealized)/db.portfolio_config.initial_balance*100,3):0,winRate:closed.length?round(wins.length/closed.length*100,2):0,avgProfit:wins.length?round(grossWins/wins.length):0,avgLoss:losses.length?round(-grossLoss/losses.length):0,maxDrawdown:round(maxDrawdown,3),profitFactor:grossLoss?round(grossWins/grossLoss,3):grossWins?null:0,totalTrades,winningTrades:wins.length,losingTrades:losses.length,feesPaid:round(fees),slippageCost:round(slippageCost)});
+  res.json({totalRealizedPnl:round(realized),totalUnrealizedPnl:unrealizedComplete?round(unrealized):null,unrealizedComplete,unpricedPositions,netROI:unrealizedComplete&&db.portfolio_config.initial_balance?round((realized+unrealized)/db.portfolio_config.initial_balance*100,3):null,winRate:closed.length?round(wins.length/closed.length*100,2):0,avgProfit:wins.length?round(grossWins/wins.length):0,avgLoss:losses.length?round(-grossLoss/losses.length):0,maxDrawdown:round(maxDrawdown,3),profitFactor:grossLoss?round(grossWins/grossLoss,3):grossWins?null:0,totalTrades,winningTrades:wins.length,losingTrades:losses.length,feesPaid:round(fees),slippageCost:round(slippageCost)});
 });
 app.get("/performance/agents", (_req,res) => {
   const names=[...new Set(db.decisions.map(d=>d.agent))];
