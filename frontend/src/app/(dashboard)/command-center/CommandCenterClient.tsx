@@ -143,10 +143,19 @@ const OpenPositionsList = ({ positions }: { positions: Position[] }) => {
                 <p className="font-medium text-sm truncate">{position.symbol || position.mint.slice(0, 8) + '…'}</p>
                 <p className="text-hive-textDim text-xs font-mono">{position.qty.toFixed(4)} units · entry ${position.entry_price.toPrecision(5)}</p>
               </div>
-              <div className={clsx('text-right flex-shrink-0', (position.unrealized_pnl || 0) >= 0 ? 'text-green' : 'text-red')}>
-                <p className="font-mono text-sm">{(position.unrealized_pnl || 0) >= 0 ? '+' : ''}{(position.unrealized_pnl || 0).toFixed(4)} SOL</p>
-                <p className="text-hive-textDim text-[10px]">{position.unrealized_pnl_pct !== undefined && position.unrealized_pnl_pct !== null ? `${position.unrealized_pnl_pct.toFixed(2)}%` : 'P&L pending'}</p>
-              </div>
+              {position.unrealized_pnl !== null && position.unrealized_pnl !== undefined &&
+              position.unrealized_pnl_pct !== null && position.unrealized_pnl_pct !== undefined &&
+              position.mark_status !== 'unavailable' ? (
+                <div className={clsx('text-right flex-shrink-0', position.unrealized_pnl >= 0 ? 'text-green' : 'text-red')}>
+                  <p className="font-mono text-sm">{position.unrealized_pnl >= 0 ? '+' : ''}{position.unrealized_pnl.toFixed(4)} SOL</p>
+                  <p className="text-hive-textDim text-[10px]">{position.unrealized_pnl_pct.toFixed(2)}%</p>
+                </div>
+              ) : (
+                <div className="text-right flex-shrink-0 text-hive-textDim">
+                  <p className="font-mono text-sm">— SOL</p>
+                  <p className="text-[10px]">P&amp;L pending</p>
+                </div>
+              )}
             </div>
           </div>
         )) : (
