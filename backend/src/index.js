@@ -47,7 +47,7 @@ function freshDb() {
   return {
     agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
     portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.1, stop_loss:0.15, take_profit:0.3, trading_paused:false },
-    ledger: [], heartbeat: [], downtime: [], snapshots: [],
+    ledger: [], heartbeat: [], downtime: [], snapshots: [], price_history: [],
     experiment: { id:1, start_time:now() }
   };
 }
@@ -64,6 +64,7 @@ function loadDb() {
       ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
       heartbeat: Array.isArray(saved.heartbeat) ? saved.heartbeat : [],
       snapshots: Array.isArray(saved.snapshots) ? saved.snapshots : [],
+      price_history: Array.isArray(saved.price_history) ? saved.price_history : [],
       portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}) }
     };
   } catch (error) {
@@ -416,7 +417,13 @@ async function scanTokens() {
       discovered.push(discoveredToken);
     }
     scanned.push(token);
+    const observedPrice = num(token.price);
+    if (observedPrice > 0) db.price_history.push({
+      mint:token.mint, time:Math.floor(Date.now()/1000), price:observedPrice,
+      source:token.source || source
+    });
   }
+  db.price_history = db.price_history.slice(-50000);
   db.tokens.sort((a,b) => num(b.liquidity)-num(a.liquidity));
   db.tokens = db.tokens.slice(0, 500);
   saveDb();
@@ -572,6 +579,28 @@ function geckoRetryDelay(error) {
   }
   return 60_000;
 }
+function buildObservedPriceCandles(mint, timeframe, selected) {
+  const durationSeconds = selected.timeframe === "minute" ? selected.aggregate * 60
+    : selected.timeframe === "hour" ? selected.aggregate * 3600 : selected.aggregate * 86400;
+  const cutoff = Math.floor(Date.now()/1000) - durationSeconds * 200;
+  const observations = db.price_history.filter(point => point.mint === mint && point.time >= cutoff && point.price > 0)
+    .sort((a,b) => a.time-b.time);
+  const buckets = new Map();
+  for (const point of observations) {
+    const bucket = Math.floor(point.time/durationSeconds)*durationSeconds;
+    const candle = buckets.get(bucket);
+    if (!candle) buckets.set(bucket,{time:bucket,open:point.price,high:point.price,low:point.price,close:point.price,volume:0});
+    else { candle.high=Math.max(candle.high,point.price); candle.low=Math.min(candle.low,point.price); candle.close=point.price; }
+  }
+  return [...buckets.values()].sort((a,b)=>a.time-b.time);
+}
+function observedChartResponse(mint,timeframe,selected) {
+  const candles=buildObservedPriceCandles(mint,timeframe,selected);
+  if (!candles.length) return null;
+  return { mint, poolAddress:null, poolName:null, timeframe,
+    source:"Solana Hive observed market prices", fallback:true, stale:true,
+    updatedAt:new Date(candles[candles.length-1].time*1000).toISOString(), candles };
+}
 function chartResponse(data, stale = false) {
   return { ...data, stale, updatedAt:data.updatedAt };
 }
@@ -593,6 +622,8 @@ app.get("/chart/:mint", async (req,res,next) => {
   // the last valid snapshot instead of turning a transient 429 into a broken UI.
   if (Date.now() < geckoChartCooldownUntil) {
     if (cached && age < 30 * 60_000) return res.json(chartResponse(cached.data, true));
+    const observed=observedChartResponse(mint,timeframe,selected);
+    if (observed) return res.json(observed);
     return res.status(503).set("Retry-After", String(Math.ceil((geckoChartCooldownUntil-Date.now())/1000))).json({
       error:"Chart provider is rate-limiting requests. Please retry shortly.",
       retryAfterSeconds:Math.ceil((geckoChartCooldownUntil-Date.now())/1000)
@@ -651,6 +682,8 @@ app.get("/chart/:mint", async (req,res,next) => {
         geckoChartCooldownUntil=Date.now()+geckoRetryDelay(error);
         console.warn("GeckoTerminal chart rate limit; cooling down for",Math.ceil((geckoChartCooldownUntil-Date.now())/1000),"seconds");
         if (cached && age < 30 * 60_000) return chartResponse(cached.data,true);
+        const observed=observedChartResponse(mint,timeframe,selected);
+        if (observed) return observed;
         const limited=new Error("GeckoTerminal is rate-limiting chart requests. Please wait before retrying.");
         limited.status=503;
         limited.retryAfter=String(Math.ceil((geckoChartCooldownUntil-Date.now())/1000));
