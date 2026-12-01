@@ -26,12 +26,13 @@ test("normalizes authority, holder, risk, Token-2022 and liquidity report fields
 });
 
 test("does not mistake missing authority or holder fields for safe values", () => {
-  const result=normalizeRugCheckReport({mint:"mint-b",token:{},topHolders:[{pct:null}],totalHolders:null,score_normalised:null});
+  const result=normalizeRugCheckReport({mint:"mint-b",token:{extensions:{transferHook:{}}},topHolders:[{pct:null}],totalHolders:null,score_normalised:null});
   assert.equal(result.mintAuthorityDisabled,null);
   assert.equal(result.freezeAuthorityDisabled,null);
   assert.equal(result.topHoldersPercentage,null);
   assert.equal(result.normalizedScore,null);
   assert.equal(result.holderCount,null);
+  assert.deepEqual(result.tokenExtensions,["transferHook"]);
 });
 
 test("rejects malformed or mint-less RugCheck responses", () => {
