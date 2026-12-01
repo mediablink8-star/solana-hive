@@ -1002,3 +1002,12 @@ body::after{background-image:linear-gradient(rgba(168,85,247,.035) 1px,transpare
   .hive-web-heading small{display:none}
   .hive-web-legend{padding:8px!important}
 }
+
+
+/* Additional crawler lanes for the full registered agent team */
+.hive-crawler:nth-child(4){top:12%;left:58%;animation-duration:52s}
+.hive-crawler:nth-child(5){top:82%;left:34%;animation-duration:61s}
+.hive-crawler:nth-child(6){top:31%;left:82%;animation-duration:47s}
+.hive-crawler:nth-child(7){top:57%;left:9%;animation-duration:56s}
+.hive-crawler:nth-child(8){top:88%;left:84%;animation-duration:64s}
+@media(max-width:900px){.hive-crawler:nth-child(n+5){display:none}}
