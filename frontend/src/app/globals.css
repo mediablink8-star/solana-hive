@@ -863,3 +863,21 @@ body::after{background-image:linear-gradient(rgba(168,85,247,.035) 1px,transpare
 @media(prefers-reduced-motion:reduce){
   .hive-metric-grid>div:hover,.hive-nav-link:hover{transform:none}
 }
+
+
+/* Live scanner pair ticker */
+.hive-ticker{gap:14px;min-width:0}
+.hive-ticker-label{padding-left:2px;white-space:nowrap}
+.hive-ticker-viewport{position:relative;display:flex;align-items:center;flex:1;min-width:0;overflow:hidden;mask-image:linear-gradient(90deg,transparent 0,#000 2%,#000 98%,transparent 100%)}
+.hive-ticker-marquee{display:flex;width:max-content;will-change:transform;animation:hive-pair-marquee 75s linear infinite}
+.hive-ticker-group{display:flex;align-items:center;flex:none;gap:24px;padding-right:24px}
+.hive-ticker-viewport:hover .hive-ticker-marquee{animation-play-state:paused}
+.hive-ticker-item{gap:8px;min-height:32px;padding:0 3px;border-right:1px solid rgba(168,85,247,.12)}
+.hive-ticker-item .ticker-price{color:#f3eaff;font-weight:600}
+.hive-ticker-item .ticker-meta{color:#817692;font-size:8px}
+.hive-ticker-item .ticker-pair{color:#b18bd8;font-size:8px;text-transform:uppercase}
+.hive-ticker-item .ticker-time{color:#6e6683;font-size:8px}
+.hive-ticker-item .ticker-new{padding:2px 4px;border-radius:3px;background:rgba(52,211,153,.12);color:#4de6ac;font-size:7px;font-style:normal;letter-spacing:.08em}
+@keyframes hive-pair-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.hive-ticker-marquee{animation:none}}
+@media(max-width:900px){.hive-network-tag{display:none}.hive-ticker{gap:10px}.hive-ticker-label{font-size:8px}.hive-ticker-mode{display:none}.hive-ticker-marquee{animation-duration:55s}}
