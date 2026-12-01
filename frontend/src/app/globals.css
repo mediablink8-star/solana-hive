@@ -644,3 +644,10 @@ body::after{background-image:linear-gradient(rgba(168,85,247,.035) 1px,transpare
 .hive-crawler:after{content:"";position:absolute;left:17px;top:-38px;width:1px;height:38px;background:linear-gradient(180deg,transparent,rgba(192,132,252,.62))}
 .crawler-two{z-index:58}
 @keyframes leg-step{to{filter:brightness(1.7);}}
+
+
+.hive-agent-status{flex:none;padding:4px 6px;border:1px solid rgba(168,85,247,.25);border-radius:4px;color:#c5a6e8;background:rgba(168,85,247,.07);font:7px 'JetBrains Mono',monospace;letter-spacing:.06em}
+.hive-agent-status.status-idle{color:#89819b;border-color:rgba(137,129,155,.2);background:rgba(137,129,155,.05)}
+.hive-agent-status.status-analyzing,.hive-agent-status.status-communicating{color:#c7a2ff;border-color:rgba(192,132,252,.32);background:rgba(168,85,247,.1)}
+.hive-agent-status.status-executing,.hive-agent-status.status-approving{color:#54e2aa;border-color:rgba(57,230,163,.28);background:rgba(57,230,163,.07)}
+.hive-agent-status.status-rejecting{color:#ff829b;border-color:rgba(255,113,141,.3);background:rgba(255,113,141,.07)}
