@@ -43,12 +43,12 @@ function MarketTicker() {
   const items = tokens.slice(0, 7);
   return (
     <div className="hive-ticker">
-      <div className="hive-ticker-label"><span className="hive-live-dot" /> MARKET FEED <span className="hive-ticker-mode">API POLLING</span></div>
+      <div className="hive-ticker-label"><span className={`hive-live-dot ${items.length ? "" : "is-waiting"}`} /> MARKET FEED <span className="hive-ticker-mode">API POLLING</span></div>
       <div className="hive-ticker-track">
         {items.length ? items.map((token) => (
           <div className="hive-ticker-item" key={token.mint}>
             <strong>{token.symbol || token.mint.slice(0, 5)}</strong>
-            <span>${Number(token.price || 0).toPrecision(5)}</span>
+            <span>{Number.isFinite(Number(token.price)) && Number(token.price) > 0 ? `${Number(token.price).toPrecision(5)}` : "—"}</span>
             {typeof token.priceChange24h === 'number' && <em className={token.priceChange24h >= 0 ? 'positive' : 'negative'}>{token.priceChange24h >= 0 ? '+' : ''}{token.priceChange24h.toFixed(2)}%</em>}
           </div>
         )) : <span className="hive-ticker-empty">Waiting for scanner market data…</span>}
@@ -101,6 +101,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   const { setVisible } = useWalletModal();
   const portfolioConfig = useDataStore((state) => state.portfolioConfig);
   const agents = useDataStore((state) => state.agents);
+  const tokens = useDataStore((state) => state.tokens);
   const sidebarOpen = useUIStore((state) => state.sidebarOpen);
   const setSidebarOpen = useUIStore((state) => state.setSidebarOpen);
   const groups = ['OPERATIONS', 'MARKETS', 'TRADING', 'SYSTEM'];
@@ -122,9 +123,9 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
           <span className="hive-brand-copy"><b>SOLANA <em>HIVE</em></b><small>AUTONOMOUS TRADING INTELLIGENCE</small></span>
         </Link>
         <div className="hive-sidebar-status">
-          <span className="hive-live-dot" />
-          <span>HIVE CORE</span>
-          <strong>OPERATIONAL</strong>
+          <span className={`hive-live-dot ${tokens.length ? "" : "is-waiting"}`} />
+          <span>MARKET DATA</span>
+          <strong>{tokens.length ? "RECEIVING" : "WAITING"}</strong>
         </div>
         <nav className="hive-nav" aria-label="Primary navigation">
           {groups.map((group) => (
