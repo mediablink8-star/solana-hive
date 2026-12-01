@@ -118,7 +118,7 @@ function createSnapshot() {
   const equity = round(num(cfg.balance) + marketValue);
   const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
   const peak = Math.max(previousPeak,equity);
-  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens(), storageConfirmed:hasDurableStorage().length, positions:open.length };
+  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens(), storageConfirmed:hasDurableStorage(), storageConfirmed:hasDurableStorage().length, positions:open.length };
   db.snapshots.push(snapshot);
   db.snapshots = db.snapshots.slice(-1000);
   saveDb();
@@ -713,7 +713,7 @@ app.post("/paper-trade", (req,res) => {
   if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
   const risk=analyseToken(token);
   if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by market risk screen",risk});
-  const sizing=sizePaperTrade({ requested, portfolio:cfg, positions:db.positions, ledger:db.ledger, tokens:freshTokens() });
+  const sizing=sizePaperTrade({ requested, portfolio:cfg, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage() });
   if (!sizing.canOpenTrade) return res.status(423).json({error:"Paper trade blocked by portfolio risk controls",risk:sizing});
   const amount=sizing.amount;
   if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"No available paper allocation under current risk limits",risk:sizing});
@@ -744,20 +744,20 @@ app.post("/partial-exit", (req,res) => {
 app.post("/risk-veto", (req,res) => { const mint=String(req.body?.mint||""); const decision={id:Date.now(),mint,agent:"Risk Manager",findings:String(req.body?.reason||"Manual risk veto"),confidence:100,recommendation:"REJECT",created_at:now()}; db.decisions.push(decision); saveDb(); res.json({vetoed:true,mint}); });
 
 app.get("/risk/status", (_req,res) => res.json(evaluateRiskState({
-  portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger, tokens:freshTokens()
+  portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage()
 })));
 app.post("/kill-switch", (req,res) => {
   db.portfolio_config.trading_paused = true;
   saveDb();
   recordEvent("trading_kill_switch", { reason:String(req.body?.reason || "Manual emergency pause") });
-  res.json({ ok:true, tradingPaused:true, risk:evaluateRiskState({ portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger, tokens:freshTokens() }) });
+  res.json({ ok:true, tradingPaused:true, risk:evaluateRiskState({ portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage() }) });
 });
 app.post("/resume-trading", (req,res) => {
   if (req.body?.confirmation !== "RESUME PAPER TRADING") return res.status(400).json({ error:"Explicit confirmation required: RESUME PAPER TRADING" });
   db.portfolio_config.trading_paused = false;
   saveDb();
   recordEvent("trading_resumed", { mode:"paper" });
-  res.json({ ok:true, tradingPaused:false, risk:evaluateRiskState({ portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger, tokens:freshTokens() }) });
+  res.json({ ok:true, tradingPaused:false, risk:evaluateRiskState({ portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage() }) });
 });
 app.get("/portfolio", (_req,res) => res.json({config:db.portfolio_config,openPositions:openPositions().map(publicPosition)}));
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
@@ -787,11 +787,11 @@ app.get("/performance/agents", (_req,res) => {
 app.get("/performance/strategies", (_req,res) => res.json([]));
 app.get("/validation/status", (_req,res) => res.json({
   start:db.experiment.start_time,
-  tokens:freshTokens().length,
+  tokens:freshTokens(), storageConfirmed:hasDurableStorage().length,
   now:now()
 }));
 app.get("/validation/report", (_req,res) => res.json({
-  tokens:freshTokens().length,
+  tokens:freshTokens(), storageConfirmed:hasDurableStorage().length,
   decisions:db.decisions.length,
   positions:db.positions.length,
   generatedAt:now()
