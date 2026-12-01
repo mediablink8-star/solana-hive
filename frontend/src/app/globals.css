@@ -651,3 +651,52 @@ body::after{background-image:linear-gradient(rgba(168,85,247,.035) 1px,transpare
 .hive-agent-status.status-analyzing,.hive-agent-status.status-communicating{color:#c7a2ff;border-color:rgba(192,132,252,.32);background:rgba(168,85,247,.1)}
 .hive-agent-status.status-executing,.hive-agent-status.status-approving{color:#54e2aa;border-color:rgba(57,230,163,.28);background:rgba(57,230,163,.07)}
 .hive-agent-status.status-rejecting{color:#ff829b;border-color:rgba(255,113,141,.3);background:rgba(255,113,141,.07)}
+
+
+/* Final command-deck refinement: leg articulation, readable density and truthful feed state */
+.hive-crawler{will-change:transform;opacity:.78}
+.crawler-leg{animation:spider-leg-cycle .34s ease-in-out infinite alternate;transform-origin:0 50%}
+.leg-1{--leg-angle:205deg}.leg-2{--leg-angle:235deg}.leg-3{--leg-angle:145deg}.leg-4{--leg-angle:115deg}
+.leg-5{--leg-angle:-25deg}.leg-6{--leg-angle:-55deg}.leg-7{--leg-angle:25deg}.leg-8{--leg-angle:55deg}
+.leg-1,.leg-4,.leg-5,.leg-8{animation-delay:-.17s}
+@keyframes spider-leg-cycle{from{transform:rotate(var(--leg-angle)) scaleX(1)}to{transform:rotate(calc(var(--leg-angle) + 13deg)) scaleX(.78)}}
+.hive-live-dot.is-waiting{background:#a78bfa;box-shadow:0 0 8px rgba(167,139,250,.55);animation:none}
+.hive-sidebar-status strong{margin-left:auto;color:#6fe4b2;font-size:8px;letter-spacing:.08em}
+.hive-sidebar-status:has(.is-waiting) strong{color:#b89ce4}
+.hive-nav-group{margin-bottom:13px}
+.hive-nav-label{padding:0 11px;margin:0 0 7px;color:#776b90;font-size:8px;letter-spacing:.18em}
+.hive-nav-link{min-height:39px;font-size:12px}
+.hive-nav-icon{font-size:16px}
+.hive-topbar{min-height:92px}
+.hive-topbar-left h1{font-size:23px}
+.hive-eyebrow{font-size:9px}
+.hive-ticker{min-height:52px}
+.hive-ticker-item{font-size:11px}
+.hive-page-content{padding-top:25px}
+.hive-terminal-dock{width:min(610px,calc(100vw - 310px));}
+.hive-terminal-head{padding:12px 16px}
+.hive-terminal-content{font-size:10px;line-height:1.9;max-height:210px;overflow:auto}
+.hive-command-center{gap:20px}
+.hive-command-hero{padding:28px 32px}
+.hive-hero-copy p{font-size:13px}
+.hive-section-heading h2{font-size:11px;letter-spacing:.14em}
+.hive-section-meta{font-size:8px}
+.hive-agent-info b,.hive-token-name b,.hive-position-row b{font-size:11px}
+.hive-agent-info small,.hive-token-name small,.hive-position-row small{font-size:9px}
+.hive-data-table th{font-size:9px}
+.hive-data-table td{font-size:10px}
+.hive-empty-state{font-size:10px}
+.hive-safety-note{font-size:9px}
+@media(max-width:1100px){
+  .hive-terminal-dock{width:min(520px,calc(100vw - 270px))}
+}
+@media(max-width:760px){
+  .hive-page-content{padding-top:17px}
+  .hive-terminal-content{max-height:145px;font-size:9px}
+  .hive-command-hero{padding:20px}
+  .hive-topbar{min-height:76px}
+  .hive-topbar-left h1{font-size:19px}
+}
+@media(prefers-reduced-motion:reduce){
+  .crawler-leg{animation:none!important}
+}
