@@ -220,7 +220,7 @@ async function scanJupiter() {
 }
 async function scanGeckoTerminal() {
   const [data, solUsd] = await Promise.all([
-    fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&duration=24h&page=1", "GeckoTerminal"),
+    fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/new_pools?include=base_token&page=1", "GeckoTerminal"),
     getSolUsdGecko()
   ]);
   const tokens = new Map((data.included || []).filter(item => item.type === "token").map(item => [item.id, item.attributes || {}]));
@@ -270,6 +270,19 @@ async function scanTokens() {
       }
     }
   }
+  // Independently ingest the provider's newest Solana pools. The main
+  // Jupiter/DexScreener feed is useful for liquidity and trading activity,
+  // but it is not a new-pair feed by itself.
+  try {
+    const newPools = await scanGeckoTerminal();
+    if (newPools.length) {
+      pairs.push(...newPools);
+      console.log("New Solana pools discovered:", newPools.length);
+    }
+  } catch (discoveryError) {
+    console.warn("GeckoTerminal new-pool discovery unavailable:", discoveryError.message);
+  }
+
   const best = new Map();
   for (const token of pairs) {
     if (!token) continue;
