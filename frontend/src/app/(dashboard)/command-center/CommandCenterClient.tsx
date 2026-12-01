@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useDataStore } from '@/store';
 import type { SpiderNode } from '@/types';
-import { GlassPanel, MetricCard, StatusBadge } from '@/components/UI';
+import { GlassPanel, MetricCard } from '@/components/UI';
 
 const SpiderHive = dynamic(
   () => import('@/components/SpiderHive/SpiderHive').then((module) => module.SpiderHive),
@@ -77,7 +77,7 @@ export default function CommandCenterClient() {
                 <div className="hive-agent-row" key={agent.id}>
                   <span className={`hive-agent-avatar state-${agent.status}`}>{agent.name.slice(0, 1)}</span>
                   <div className="hive-agent-info"><b>{agent.name}</b><small>{agent.currentTask || agent.role}</small></div>
-                  <StatusBadge status={agent.status} size="sm" />
+                  <span className={`hive-agent-status status-${agent.status}`}>{agent.status.toUpperCase()}</span>
                 </div>
               )) : <div className="hive-empty-state">Waiting for the agent registry to respond.</div>}
             </div>
