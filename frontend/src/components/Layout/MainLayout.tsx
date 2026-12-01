@@ -101,7 +101,8 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   const { setVisible } = useWalletModal();
   const portfolioConfig = useDataStore((state) => state.portfolioConfig);
   const agents = useDataStore((state) => state.agents);
-  const { sidebarOpen, setSidebarOpen } = useUIStore();
+  const sidebarOpen = useUIStore((state) => state.sidebarOpen);
+  const setSidebarOpen = useUIStore((state) => state.setSidebarOpen);
   const groups = ['OPERATIONS', 'MARKETS', 'TRADING', 'SYSTEM'];
 
   return (
