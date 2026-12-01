@@ -1,78 +1,108 @@
 'use client';
 
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api } from '@/lib/api';
+import type { AgentDecision, PerformanceMetrics, Position } from '@/types';
+
+type Filter = 'all' | 'open' | 'closed';
 
 export default function TradeHistoryClient() {
+  const [trades, setTrades] = useState<Position[]>([]);
+  const [decisions, setDecisions] = useState<AgentDecision[]>([]);
+  const [metrics, setMetrics] = useState<PerformanceMetrics | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [tradeRows, decisionRows, performance] = await Promise.all([
+        api.getTradeHistory(),
+        api.getDecisions(200),
+        api.getPerformanceMetrics(),
+      ]);
+      setTrades(tradeRows);
+      setDecisions(decisionRows);
+      setMetrics(performance);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load trade history');
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const interval = setInterval(() => void refresh(), 15000);
+    return () => clearInterval(interval);
+  }, [refresh]);
+
+  const visibleTrades = useMemo(() => trades.filter((trade) =>
+    filter === 'all' || trade.status === filter
+  ), [trades, filter]);
+
+  const tabs: Filter[] = ['all', 'open', 'closed'];
+
   return (
-      <div className="space-y-6 p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Trade History</h1>
-            <p className="text-hive-textDim mt-1">Complete paper trading history and performance</p>
-          </div>
-          <div className="flex items-center gap-4 flex-wrap">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-hive-bgCardHover/50 border border-hive-border/50">
-              <span className="w-2 h-2 rounded-full bg-green animate-pulse" />
-              <span className="text-xs font-mono text-green">LIVE</span>
-            </div>
-          </div>
+    <div className="space-y-6 p-4 sm:p-8">
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div>
+          <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Trade History</h1>
+          <p className="mt-1 text-hive-textDim">Persisted paper positions and recorded analysis decisions</p>
         </div>
+        <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">REST POLLING · 15S</span>
+      </header>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-5">
-            <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">Total Trades</p>
-            <p className="text-2xl font-bold font-mono text-gradient-cyan mt-1">0</p>
-          </div>
-          <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-5">
-            <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">Win Rate</p>
-            <p className="text-2xl font-bold font-mono text-green mt-1">0%</p>
-          </div>
-          <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-5">
-            <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">Total P&L</p>
-            <p className="text-2xl font-bold font-mono text-green mt-1">+0.0000 SOL</p>
-          </div>
-          <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-5">
-            <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">Winning</p>
-            <p className="text-2xl font-bold font-mono text-green mt-1">0</p>
-          </div>
-          <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-5">
-            <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">Losing</p>
-            <p className="text-2xl font-bold font-mono text-red mt-1">0</p>
-          </div>
-        </div>
+      {error && <div className="rounded-xl border border-red/30 p-4 text-sm text-red">{error}</div>}
 
-        <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-4">
-          <div className="flex flex-wrap gap-3">
-            <button className="bg-gradient-to-r from-cyan to-purple px-4 py-2 rounded-xl text-hive-bg font-semibold shadow-glow-cyan">All</button>
-            <button className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl text-hive-textDim hover:text-hive-text hover:bg-hive-bgCardHover/50">Open</button>
-            <button className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl text-hive-textDim hover:text-hive-text hover:bg-hive-bgCardHover/50">Closed</button>
-            <button className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl text-hive-textDim hover:text-hive-text hover:bg-hive-bgCardHover/50">Partial</button>
-          </div>
-        </div>
-
-        <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 overflow-hidden">
-          <div className="p-12 text-center">
-            <svg className="w-16 h-16 mx-auto text-hive-textDim mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeWidth="1.5" />
-            </svg>
-            <h3 className="text-hive-text text-lg mb-2">No Trade History</h3>
-            <p className="text-hive-textDim">Execute paper trades to see history here</p>
-          </div>
-        </div>
-
-        <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 overflow-hidden">
-          <div className="px-5 py-4 border-b border-hive-border/50 flex items-center justify-between">
-            <h3 className="font-semibold text-hive-text">Agent Decisions</h3>
-            <span className="text-hive-textDim text-xs font-mono">0 decisions</span>
-          </div>
-          <div className="p-6 text-center text-hive-textDim">
-            <svg className="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path d="M9 11l3 3L22 4" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <p>Run analysis cycles to see agent decisions here</p>
-          </div>
-        </div>
+      <div className="grid grid-cols-2 xl:grid-cols-5 gap-4">
+        {[
+          ['Positions', metrics ? String(metrics.totalTrades) : '—'],
+          ['Win rate', metrics && (metrics.winningTrades + metrics.losingTrades) > 0 ? `${metrics.winRate.toFixed(1)}%` : '—'],
+          ['Realized P&L', metrics && metrics.totalTrades > 0 ? `${metrics.totalRealizedPnl >= 0 ? '+' : ''}${metrics.totalRealizedPnl.toFixed(4)} SOL` : '—'],
+          ['Winning', metrics ? String(metrics.winningTrades) : '—'],
+          ['Losing', metrics ? String(metrics.losingTrades) : '—'],
+        ].map(([label, value]) => <div key={label} className="glass rounded-2xl border border-hive-border/50 p-5">
+          <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">{label}</p>
+          <p className="mt-2 text-xl font-bold font-mono text-hive-text">{value}</p>
+        </div>)}
       </div>
+
+      <section className="glass rounded-2xl border border-hive-border/50 overflow-hidden">
+        <div className="p-5 border-b border-hive-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h2 className="font-semibold text-hive-text">Paper Positions</h2>
+          <div className="flex gap-2">
+            {tabs.map((tab) => <button key={tab} onClick={() => setFilter(tab)} className={`px-3 py-1.5 rounded-lg text-xs font-mono uppercase ${filter === tab ? 'bg-cyan/15 text-cyan border border-cyan/30' : 'text-hive-textDim border border-hive-border/40'}`}>{tab}</button>)}
+          </div>
+        </div>
+        {visibleTrades.length ? <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="text-xs uppercase font-mono text-hive-textDim bg-hive-bg/40"><tr>
+              <th className="p-4 text-left">Asset</th><th className="p-4 text-right">Quantity</th><th className="p-4 text-right">Entry</th><th className="p-4 text-right">Exit / Mark</th><th className="p-4 text-right">Realized P&L</th><th className="p-4 text-left">Status</th><th className="p-4 text-left">Opened</th>
+            </tr></thead>
+            <tbody>{visibleTrades.map((trade) => <tr key={trade.id} className="border-t border-hive-border/30">
+              <td className="p-4"><b>{trade.symbol || trade.mint.slice(0, 8) + '…'}</b><p className="text-xs text-hive-textDim font-mono">{trade.mint.slice(0, 14)}…</p></td>
+              <td className="p-4 text-right font-mono">{trade.qty.toFixed(5)}</td>
+              <td className="p-4 text-right font-mono">{trade.entry_price.toPrecision(6)}</td>
+              <td className="p-4 text-right font-mono">{trade.exit_price ? trade.exit_price.toPrecision(6) : trade.current_price ? trade.current_price.toPrecision(6) : '—'}</td>
+              <td className={`p-4 text-right font-mono ${(trade.realized_pnl || 0) >= 0 ? 'text-green' : 'text-red'}`}>{trade.realized_pnl === undefined ? '—' : `${trade.realized_pnl >= 0 ? '+' : ''}${trade.realized_pnl.toFixed(5)} SOL`}</td>
+              <td className="p-4"><span className="rounded-full px-2 py-1 text-xs font-mono border border-hive-border/50">{trade.status.toUpperCase()}</span></td>
+              <td className="p-4 text-xs text-hive-textDim">{new Date(trade.created_at).toLocaleString()}</td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <div className="p-12 text-center text-hive-textDim">{trades.length ? 'No positions match this filter.' : 'No paper positions have been recorded by the backend.'}</div>}
+      </section>
+
+      <section className="glass rounded-2xl border border-hive-border/50 overflow-hidden">
+        <div className="p-5 border-b border-hive-border/50 flex items-center justify-between">
+          <h2 className="font-semibold text-hive-text">Recorded Decisions</h2>
+          <span className="text-xs font-mono text-hive-textDim">{decisions.length} records</span>
+        </div>
+        {decisions.length ? <div className="divide-y divide-hive-border/30">
+          {decisions.slice(0, 30).map((decision) => <div key={decision.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+            <div><p className="text-sm font-medium text-hive-text">{decision.agent} · {decision.recommendation}</p><p className="text-xs font-mono text-hive-textDim">{decision.mint}</p><p className="text-xs text-hive-textDim mt-1">{decision.findings}</p></div>
+            <div className="text-right"><p className="font-mono text-sm">{(decision.confidence * 100).toFixed(1)}%</p><p className="text-xs text-hive-textDim">{new Date(decision.created_at).toLocaleString()}</p></div>
+          </div>)}
+        </div> : <div className="p-10 text-center text-hive-textDim">No analysis decisions have been recorded.</div>}
+      </section>
+    </div>
   );
 }

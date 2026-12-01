@@ -1,164 +1,139 @@
 'use client';
 
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, type SystemEvent } from '@/lib/api';
+import type { AgentDecision, Portfolio, PortfolioReconciliation } from '@/types';
 
-export default function RiskManagementClient() {
-  return (
-      <div className="space-y-6 p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Risk Management</h1>
-            <p className="text-hive-textDim mt-1">Portfolio risk controls, exposure limits, and veto authority</p>
-          </div>
-          <div className="flex items-center gap-4 flex-wrap">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-hive-bgCardHover/50 border border-hive-border/50">
-              <span className="w-2 h-2 rounded-full bg-green animate-pulse" />
-              <span className="text-xs font-mono text-green">LIVE</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-green/10 border border-green/30 rounded-2xl p-5">
-          <div className="flex items-center justify-between flex-wrap gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-green/20 flex items-center justify-center">
-                <svg className="w-5 h-5 text-green" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path d="M22 11.08V12a10 10 0 11-5.93-9.14" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M22 4L12 14.01l-3-3" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </div>
-              <div>
-                <p className="font-semibold text-hive-text">Portfolio Within Risk Limits</p>
-                <p className="text-hive-textDim text-sm mt-1">All risk parameters within limits</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              <button className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl border border-hive-border/50 hover:border-cyan/30 transition-colors text-sm font-medium">View Alerts</button>
-              <button className="bg-gradient-to-r from-cyan to-purple px-4 py-2 rounded-xl text-hive-bg font-medium hover:opacity-90">Emergency Stop</button>
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">Portfolio Exposure</p>
-                <p className="text-2xl font-bold font-mono text-gradient-cyan mt-1">0.0%</p>
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-cyan/10 flex items-center justify-center">
-                <svg className="w-6 h-6 text-cyan" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <circle cx="12" cy="12" r="10" strokeWidth="1.5" />
-                  <path d="M12 6v6l4 2" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-              </div>
-            </div>
-          </div>
-          <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">Open Positions</p>
-                <p className="text-2xl font-bold font-mono text-gradient-purple mt-1">0 / 3</p>
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-purple/10 flex items-center justify-center">
-                <svg className="w-6 h-6 text-purple" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" strokeWidth="1.5" />
-                  <rect x="2" y="6" width="20" height="14" rx="2" strokeWidth="1.5" />
-                </svg>
-              </div>
-            </div>
-          </div>
-          <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">Available Slots</p>
-                <p className="text-2xl font-bold font-mono text-green mt-1">3</p>
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-green/10 flex items-center justify-center">
-                <svg className="w-6 h-6 text-green" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path d="M22 11.08V12a10 10 0 11-5.93-9.14" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M22 4L12 14.01l-3-3" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </div>
-            </div>
-          </div>
-          <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider">Available Balance</p>
-                <p className="text-2xl font-bold font-mono text-gradient-cyan mt-1">1.0000 SOL</p>
-              </div>
-              <div className="w-12 h-12 rounded-xl bg-cyan/10 flex items-center justify-center">
-                <svg className="w-6 h-6 text-cyan" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" strokeWidth="1.5" />
-                  <path d="M3 5v14a2 2 0 0 0 2 2h16v-4" strokeWidth="1.5" />
-                  <path d="M3 11h18" strokeWidth="1.5" />
-                </svg>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 overflow-hidden">
-          <div className="px-6 py-4 border-b border-hive-border/50 flex items-center justify-between">
-            <h3 className="font-semibold text-hive-text">Risk Rules Configuration</h3>
-            <span className="text-hive-textDim text-xs font-mono">Active Rules: 4</span>
-          </div>
-          <div className="p-6 space-y-4">
-            <RiskRuleCard title="Max Positions" description="Maximum concurrent open positions" value="3" icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" strokeWidth="1.5" /><rect x="2" y="6" width="20" height="14" rx="2" strokeWidth="1.5" /></svg>} />
-            <RiskRuleCard title="Max Allocation per Position" description="Maximum percentage of portfolio per single position" value="10%" icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" strokeWidth="1.5" /><path d="M12 6v6l4 2" strokeWidth="1.5" strokeLinecap="round" /></svg>} />
-            <RiskRuleCard title="Stop Loss" description="Automatic exit when position loses this percentage" value="15%" icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /><path d="M12 9v4M12 17h.01" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>} />
-            <RiskRuleCard title="Take Profit" description="Automatic exit when position gains this percentage" value="30%" icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" strokeWidth="1.5" /><path d="M12 6v6l4 2" strokeWidth="1.5" strokeLinecap="round" /></svg>} />
-          </div>
-        </div>
-
-        <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 overflow-hidden">
-          <div className="px-6 py-4 border-b border-hive-border/50 flex items-center justify-between">
-            <h3 className="font-semibold text-hive-text">Risk Manager Vetoes</h3>
-            <span className="text-hive-textDim text-xs font-mono">0 vetoes</span>
-          </div>
-          <div className="p-6 text-center text-hive-textDim">
-            <svg className="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M12 9v4M12 17h.01" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <p>No risk vetoes recorded. Risk Manager approves all analyzed trades.</p>
-          </div>
-        </div>
-
-        <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 overflow-hidden">
-          <div className="px-6 py-4 border-b border-hive-border/50 flex items-center justify-between">
-            <h3 className="font-semibold text-hive-text">Position Risk Monitor</h3>
-            <span className="text-hive-textDim text-xs font-mono">0 positions monitored</span>
-          </div>
-          <div className="p-6 text-center text-hive-textDim">
-            <svg className="w-12 h-12 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" strokeWidth="1.5" />
-              <rect x="2" y="6" width="20" height="14" rx="2" strokeWidth="1.5" />
-            </svg>
-            <p>No open positions to monitor</p>
-          </div>
-        </div>
-      </div>
-  );
+function sol(value: number | undefined) {
+  return typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(4)} SOL` : '—';
 }
 
-function RiskRuleCard({ title, description, value, icon }: { title: string; description: string; value: string; icon: React.ReactNode }) {
+function Rule({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return <div className="rounded-xl border border-hive-border/40 bg-hive-bg/30 p-4">
+    <p className="text-xs font-mono uppercase tracking-wider text-hive-textDim">{label}</p>
+    <p className="mt-2 text-2xl font-bold font-mono text-hive-text">{value}</p>
+    <p className="mt-1 text-xs text-hive-textDim">{detail}</p>
+  </div>;
+}
+
+export default function RiskManagementClient() {
+  const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
+  const [reconciliation, setReconciliation] = useState<PortfolioReconciliation | null>(null);
+  const [decisions, setDecisions] = useState<AgentDecision[]>([]);
+  const [events, setEvents] = useState<SystemEvent[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [p, r, d, e] = await Promise.all([
+        api.getPortfolio(),
+        api.getPortfolioReconciliation(),
+        api.getDecisions(200),
+        api.getEvents(200),
+      ]);
+      setPortfolio(p);
+      setReconciliation(r);
+      setDecisions(d);
+      setEvents(e);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load risk data');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const interval = setInterval(() => void refresh(), 15000);
+    return () => clearInterval(interval);
+  }, [refresh]);
+
+  const config = portfolio?.config;
+  const positions = portfolio?.openPositions || [];
+  const initialCapital = config?.initial_balance || 0;
+  const deployed = reconciliation?.openCost ?? 0;
+  const exposurePct = initialCapital > 0 ? deployed / initialCapital * 100 : null;
+  const rejected = decisions.filter((decision) => decision.recommendation === 'REJECT');
+  const vetoEvents = events.filter((event) => event.type === 'risk_veto' || event.type === 'risk_vetoed');
+  const breachedPosition = config && initialCapital > 0 && positions.some((position) => {
+    const cost = position.sol_invested * (position.qty / (position.original_qty || position.qty || 1));
+    return cost > initialCapital * config.max_alloc + 1e-8;
+  });
+  const breached = Boolean(config && reconciliation && (
+    !reconciliation.reconciled || positions.length > config.max_positions || breachedPosition
+  ));
+  const statusLabel = !config || !reconciliation ? 'WAITING FOR DATA' : breached ? 'CHECK REQUIRED' : 'WITHIN CONFIGURED LIMITS';
+
+  const positionRows = useMemo(() => positions.map((position) => ({
+    ...position,
+    currentExposure: position.sol_invested * (position.qty / (position.original_qty || position.qty || 1)),
+  })), [positions]);
+
   return (
-    <div className="bg-hive-bgCardHover/50 rounded-xl p-4 border border-hive-border/50">
-      <div className="flex items-start gap-4">
-        <div className="w-10 h-10 rounded-lg bg-cyan/10 flex items-center justify-center flex-shrink-0 text-cyan">
-          {icon}
+    <div className="space-y-6 p-4 sm:p-8">
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div>
+          <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Risk Management</h1>
+          <p className="mt-1 text-hive-textDim">Configured paper-trading limits, real positions, and recorded veto events</p>
         </div>
-        <div className="flex-1 min-w-0">
-          <h4 className="font-semibold text-hive-text">{title}</h4>
-          <p className="text-hive-textDim text-sm mb-2">{description}</p>
-          <div className="flex items-center justify-between">
-            <span className="text-2xl font-bold font-mono text-gradient-cyan">{value}</span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-green/20 text-green">ACTIVE</span>
-          </div>
+        <div className="flex items-center gap-3">
+          <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">BACKEND DATA</span>
+          <button onClick={() => void refresh()} className="px-3 py-2 rounded-lg border border-hive-border/50 text-sm text-hive-text">Refresh</button>
         </div>
-      </div>
+      </header>
+
+      {error && <div className="rounded-xl border border-red/30 p-4 text-sm text-red">{error}</div>}
+
+      <section className={`rounded-2xl border p-5 ${breached ? 'bg-red/10 border-red/30' : 'bg-hive-bgCardHover/40 border-hive-border/50'}`}>
+        <p className="text-xs font-mono uppercase tracking-wider text-hive-textDim">Risk check derived from current backend state</p>
+        <h2 className={`mt-2 text-xl font-bold ${breached ? 'text-red' : 'text-hive-text'}`}>{statusLabel}</h2>
+        <p className="mt-1 text-sm text-hive-textDim">
+          {reconciliation ? reconciliation.reconciled ? 'Paper ledger reconciles against the configured starting balance.' : 'Paper ledger does not reconcile with the configured starting balance.' : loading ? 'Loading portfolio and ledger state…' : 'Risk state unavailable.'}
+        </p>
+      </section>
+
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <Rule label="Deployed capital" value={reconciliation ? sol(deployed) : '—'} detail={exposurePct === null ? 'Starting capital unavailable' : `${exposurePct.toFixed(2)}% of starting paper capital`} />
+        <Rule label="Open positions" value={config ? `${positions.length} / ${config.max_positions}` : '—'} detail={config ? `${Math.max(0, config.max_positions - positions.length)} slots available` : 'Waiting for portfolio config'} />
+        <Rule label="Rejected recommendations" value={String(rejected.length)} detail="Recorded REJECT decisions only" />
+        <Rule label="Risk veto events" value={String(vetoEvents.length)} detail="Recorded backend veto events only" />
+      </section>
+
+      <section className="glass rounded-2xl border border-hive-border/50 overflow-hidden">
+        <div className="p-5 border-b border-hive-border/50"><h2 className="font-semibold text-hive-text">Configured Risk Limits</h2></div>
+        <div className="p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <Rule label="Maximum positions" value={config ? String(config.max_positions) : '—'} detail="Concurrent open paper positions" />
+          <Rule label="Maximum allocation" value={config ? `${(config.max_alloc * 100).toFixed(1)}%` : '—'} detail="Per-position cap against initial paper capital" />
+          <Rule label="Stop-loss threshold" value={config ? `${(config.stop_loss * 100).toFixed(1)}%` : '—'} detail="Configured threshold; automatic exit is not claimed" />
+          <Rule label="Take-profit threshold" value={config ? `${(config.take_profit * 100).toFixed(1)}%` : '—'} detail="Configured threshold; automatic exit is not claimed" />
+        </div>
+      </section>
+
+      <section className="glass rounded-2xl border border-hive-border/50 overflow-hidden">
+        <div className="p-5 border-b border-hive-border/50 flex items-center justify-between gap-3"><h2 className="font-semibold text-hive-text">Position Risk Monitor</h2><span className="text-xs font-mono text-hive-textDim">{positions.length} open</span></div>
+        {positionRows.length ? <div className="divide-y divide-hive-border/30">
+          {positionRows.map((position) => {
+            const withinCap = Boolean(config && initialCapital > 0 && position.currentExposure <= initialCapital * config.max_alloc + 1e-8);
+            return <div key={position.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+              <div><p className="font-medium text-hive-text">{position.symbol || position.mint.slice(0, 10)}</p><p className="text-xs text-hive-textDim font-mono">{position.mint}</p></div>
+              <div><p className="text-xs text-hive-textDim">Cost basis</p><p className="font-mono text-sm">{sol(position.currentExposure)}</p></div>
+              <div><p className="text-xs text-hive-textDim">Unrealized P&L</p><p className={`font-mono text-sm ${(position.unrealized_pnl || 0) >= 0 ? 'text-green' : 'text-red'}`}>{sol(position.unrealized_pnl)}</p></div>
+              <span className={`px-2 py-1 rounded-full text-xs font-mono border ${withinCap ? 'border-green/30 text-green' : 'border-red/30 text-red'}`}>{withinCap ? 'WITHIN CAP' : 'CHECK EXPOSURE'}</span>
+            </div>;
+          })}
+        </div> : <div className="p-10 text-center text-hive-textDim">{loading ? 'Loading positions…' : 'No open paper positions are currently recorded.'}</div>}
+      </section>
+
+      <section className="glass rounded-2xl border border-hive-border/50 overflow-hidden">
+        <div className="p-5 border-b border-hive-border/50 flex items-center justify-between gap-3"><h2 className="font-semibold text-hive-text">Risk Veto History</h2><span className="text-xs font-mono text-hive-textDim">{vetoEvents.length} recorded events</span></div>
+        {vetoEvents.length ? <div className="divide-y divide-hive-border/30">
+          {vetoEvents.map((event) => <div key={event.id} className="p-4"><p className="text-sm text-hive-text">{event.type.replace(/_/g, ' ').toUpperCase()}</p><p className="text-xs text-hive-textDim mt-1">{new Date(event.created_at).toLocaleString()}</p><pre className="mt-2 text-xs text-hive-textDim whitespace-pre-wrap">{JSON.stringify(event.payload, null, 2)}</pre></div>)}
+        </div> : <div className="p-10 text-center text-hive-textDim">No risk-veto events have been recorded. This is not evidence that every token passed analysis.</div>}
+      </section>
+
+      <p className="text-xs text-hive-textDim">Paper mode only. No live trading kill switch or on-chain execution control is connected in this deployment.</p>
     </div>
   );
 }
