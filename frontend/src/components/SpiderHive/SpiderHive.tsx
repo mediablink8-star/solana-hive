@@ -424,6 +424,7 @@ function SpiderWebLattice() {
     }
     return new THREE.BufferGeometry().setFromPoints(points);
   }), []);
+  const ringLines = useMemo(() => rings.map((geometry) => new THREE.Line(geometry, ringMaterial)), [rings, ringMaterial]);
   const spokes = useMemo(() => {
     const points: THREE.Vector3[] = [];
     const count = 24;
@@ -444,6 +445,7 @@ function SpiderWebLattice() {
     }
     return new THREE.BufferGeometry().setFromPoints(points);
   }, []);
+  const spokeLine = useMemo(() => new THREE.LineSegments(spokes, spokeMaterial), [spokes, spokeMaterial]);
   useFrame((state) => {
     const pulse = 0.5 + Math.sin(state.clock.elapsedTime * 0.65) * 0.5;
     ringMaterial.opacity = 0.12 + pulse * 0.08;
@@ -452,10 +454,10 @@ function SpiderWebLattice() {
   });
   return (
     <group ref={groupRef}>
-      {rings.map((geometry, index) => (
-        <primitive key={index} object={new THREE.Line(geometry, ringMaterial)} />
+      {ringLines.map((line, index) => (
+        <primitive key={index} object={line} />
       ))}
-      <primitive object={new THREE.LineSegments(spokes, spokeMaterial)} />
+      <primitive object={spokeLine} />
       <mesh position={[0, 0, -8.8]}>
         <circleGeometry args={[2.4, 48]} />
         <meshBasicMaterial color="#a855f7" transparent opacity={0.055} blending={THREE.AdditiveBlending} depthWrite={false} />
