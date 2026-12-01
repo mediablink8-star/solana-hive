@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { useDataStore, useUIStore } from '@/store';
+import type { Agent, Token } from '@/types';
+import TokenChartModal from '@/components/Market/TokenChartModal';
 
 const NAV = [
   { id: 'command-center', label: 'Command Center', group: 'OPERATIONS', icon: '⌘' },
@@ -25,33 +27,57 @@ const NAV = [
   { id: 'settings', label: 'Settings', group: 'SYSTEM', icon: '⚙' },
 ];
 
-function CrawlingSpider({ variant = 'one' }: { variant?: 'one' | 'two' | 'three' }) {
+function CrawlingSpider({ agent, variant = 'one', style }: { agent: Agent; variant?: 'one' | 'two' | 'three'; style?: React.CSSProperties }) {
   return (
-    <div className={`hive-crawler crawler-${variant}`} aria-hidden="true">
+    <div className={`hive-crawler crawler-${variant} crawler-state-${agent.status}`} title={`${agent.name} · ${agent.status}`} aria-label={`${agent.name}, ${agent.status}`} style={style}>
       <span className="crawler-leg leg-1" /><span className="crawler-leg leg-2" />
       <span className="crawler-leg leg-3" /><span className="crawler-leg leg-4" />
       <span className="crawler-leg leg-5" /><span className="crawler-leg leg-6" />
       <span className="crawler-leg leg-7" /><span className="crawler-leg leg-8" />
       <span className="crawler-body" /><span className="crawler-head" />
-      <span className="crawler-eye eye-left" /><span className="crawler-eye eye-right" />
+      <span className="crawler-eye eye-left" /><span className="crawler-eye eye-right" /><span className="crawler-tag">{agent.name.toUpperCase()} · {agent.status.toUpperCase()}</span>
     </div>
   );
 }
 
-function MarketTicker() {
+function MarketTicker({ onSelect }: { onSelect: (token: Token) => void }) {
   const tokens = useDataStore((state) => state.tokens);
-  const items = tokens.slice(0, 7);
+  const items = [...tokens]
+    .filter((token) => token.mint)
+    .sort((a, b) => Date.parse(b.first_seen_at || b.detected_at || b.updated_at || '') - Date.parse(a.first_seen_at || a.detected_at || a.updated_at || ''))
+    .slice(0, 40);
+  const formatUsd = (value?: number) => typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value < 0.000001 ? `${value.toExponential(2)}` : `${value.toLocaleString(undefined, { maximumFractionDigits: value < 0.01 ? 8 : 2 })}`
+    : '—';
+  const renderToken = (token: typeof items[number], copy: number) => {
+    const detectedAt = token.detected_at ? Date.parse(token.detected_at) : NaN;
+    const isNew = Number.isFinite(detectedAt) && Date.now() - detectedAt < 10 * 60 * 1000;
+    return (
+      <button type="button" className="hive-ticker-item" key={`${token.mint}-${copy}`} title={`${token.name || token.symbol} · Open live chart`} aria-label={`Open live chart for ${token.symbol || token.mint}`} onClick={() => onSelect(token)}>
+        {isNew && <em className="ticker-new">NEW</em>}
+        <strong>{token.symbol || token.mint.slice(0, 6)}</strong>
+        <span className="ticker-price">{formatUsd(token.price)}</span>
+        <span className="ticker-meta">LIQ {formatUsd(token.liquidity)}</span>
+        <span className="ticker-meta">VOL {formatUsd(token.volume24h)}</span>
+        <span className="ticker-pair">{token.dexId || token.source || 'SOLANA'}</span>
+        {token.detected_at && <time className="ticker-time">{new Date(token.detected_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>}
+      </button>
+    );
+  };
   return (
-    <div className="hive-ticker">
-      <div className="hive-ticker-label"><span className={`hive-live-dot ${items.length ? "" : "is-waiting"}`} /> MARKET FEED <span className="hive-ticker-mode">API POLLING</span></div>
-      <div className="hive-ticker-track">
-        {items.length ? items.map((token) => (
-          <div className="hive-ticker-item" key={token.mint}>
-            <strong>{token.symbol || token.mint.slice(0, 5)}</strong>
-            <span>{Number.isFinite(Number(token.price)) && Number(token.price) > 0 ? `${Number(token.price).toPrecision(5)}` : "—"}</span>
-            {typeof token.priceChange24h === 'number' && <em className={token.priceChange24h >= 0 ? 'positive' : 'negative'}>{token.priceChange24h >= 0 ? '+' : ''}{token.priceChange24h.toFixed(2)}%</em>}
+    <div className="hive-ticker" aria-label="Live newly detected Solana pairs">
+      <div className="hive-ticker-label">
+        <span className={`hive-live-dot ${items.length ? "" : "is-waiting"}`} />
+        NEW PAIRS
+        <span className="hive-ticker-mode">{items.length} TRACKED</span>
+      </div>
+      <div className="hive-ticker-viewport">
+        {items.length ? (
+          <div className="hive-ticker-marquee">
+            <div className="hive-ticker-group">{items.map((token) => renderToken(token, 0))}</div>
+            <div className="hive-ticker-group" aria-hidden="true">{items.map((token) => renderToken(token, 1))}</div>
           </div>
-        )) : <span className="hive-ticker-empty">Waiting for scanner market data…</span>}
+        ) : <span className="hive-ticker-empty">Waiting for real scanner pair discoveries…</span>}
       </div>
       <span className="hive-network-tag">SOLANA · MAINNET-BETA</span>
     </div>
@@ -97,6 +123,8 @@ function TerminalDock() {
 export function MainLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileNav, setMobileNav] = useState(false);
+  const [selectedMarketToken, setSelectedMarketToken] = useState<Token | null>(null);
+  const closeMarketChart = useCallback(() => setSelectedMarketToken(null), []);
   const { connected, publicKey } = useWallet();
   const { setVisible } = useWalletModal();
   const portfolioConfig = useDataStore((state) => state.portfolioConfig);
@@ -114,9 +142,11 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="hive-app-shell">
       <div className="hive-ambient-grid" aria-hidden="true" />
-      <CrawlingSpider />
-      <CrawlingSpider variant="two" />
-      <CrawlingSpider variant="three" />
+      <div className="hive-crawler-layer" aria-label="Registered agents moving through the interface">
+        {agents.slice(0, 8).map((agent, index) => (
+          <CrawlingSpider key={agent.id} agent={agent} variant={(["one", "two", "three"] as const)[index % 3]} style={{ animationDelay: `${index * -5}s` }} />
+        ))}
+      </div>
       <aside className={`hive-sidebar ${sidebarOpen ? '' : 'sidebar-collapsed'} ${mobileNav ? 'mobile-open' : ''}`}>
         <Link href="/command-center" className="hive-brand" onClick={() => setMobileNav(false)}>
           <span className="hive-brand-mark"><span>H</span><i /></span>
@@ -163,11 +193,12 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
             <button className={`hive-connect-button ${connected ? 'is-connected' : ''}`} onClick={() => connected ? undefined : setVisible(true)}>{connected ? '● WALLET CONNECTED' : '＋ CONNECT WALLET'}</button>
           </div>
         </header>
-        <MarketTicker />
+        <MarketTicker onSelect={setSelectedMarketToken} />
         <div className="hive-page-content">{children}</div>
         <footer className="hive-footer"><span>◈ SOLANA HIVE</span><span>INDEPENDENT AGENTS · SHARED INTELLIGENCE · PAPER MODE</span><span>MAINNET DATA / NO LIVE EXECUTION</span></footer>
       </main>
       <TerminalDock />
+      <TokenChartModal token={selectedMarketToken} onClose={closeMarketChart} />
     </div>
   );
 }

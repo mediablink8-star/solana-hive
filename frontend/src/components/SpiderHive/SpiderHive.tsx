@@ -12,24 +12,24 @@ import { GlassPanel, GlowRing } from '@/components/UI';
 
 const NODE_RADIUS = 1.8;
 const JARVIS_RADIUS = 3.5;
-const PARTICLE_COUNT = 80;
+const PARTICLE_COUNT = 28;
 
 const nodeColors: Record<string, THREE.Color> = {
-  '#00e5ff': new THREE.Color(0x00e5ff),
+  '#00e5ff': new THREE.Color(0xb77af2),
   '#b87dff': new THREE.Color(0xb87dff),
-  '#00ff88': new THREE.Color(0x00ff88),
-  '#ff3366': new THREE.Color(0xff3366),
-  '#ff8800': new THREE.Color(0xff8800),
+  '#00ff88': new THREE.Color(0x8c74f8),
+  '#ff3366': new THREE.Color(0xff718d),
+  '#ff8800': new THREE.Color(0xd8a4ff),
 };
 
 const stateColors: Record<string, THREE.Color> = {
   idle: new THREE.Color(0x4a5d73),
-  active: new THREE.Color(0x00e5ff),
-  thinking: new THREE.Color(0xb87dff),
-  communicating: new THREE.Color(0x00ff88),
-  approving: new THREE.Color(0x00ff88),
-  rejecting: new THREE.Color(0xff3366),
-  executing: new THREE.Color(0xff8800),
+  active: new THREE.Color(0xc084fc),
+  thinking: new THREE.Color(0xa78bfa),
+  communicating: new THREE.Color(0x9b7bff),
+  approving: new THREE.Color(0x65e8ba),
+  rejecting: new THREE.Color(0xff718d),
+  executing: new THREE.Color(0xc084fc),
 };
 
 function NodeMesh({ node, isJarvis, onClick, onHover, onHoverEnd }: {
@@ -177,8 +177,8 @@ function NodeMesh({ node, isJarvis, onClick, onHover, onHoverEnd }: {
             <div className="text-gradient-cyan font-display font-bold text-lg tracking-wider">J.A.R.V.I.S.</div>
             <div className="text-hive-textDim text-xs font-mono uppercase tracking-widest mt-1">CENTRAL INTELLIGENCE</div>
             <div className="flex items-center justify-center gap-1 mt-2">
-              <div className="w-1.5 h-1.5 rounded-full bg-cyan animate-pulse" />
-              <span className="text-cyan text-[10px] font-mono">ACTIVE</span>
+              <div className={clsx("w-1.5 h-1.5 rounded-full", node.state === "idle" ? "bg-hive-textDim" : "bg-purple animate-pulse")} />
+              <span className="text-purple text-[10px] font-mono">{node.state.toUpperCase()}</span>
             </div>
           </div>
         </Html>
@@ -406,6 +406,66 @@ function CoreParticles({ baseColor, radius }: { baseColor: THREE.Color; radius: 
   return <points ref={particlesRef} geometry={geometry} material={material} />;
 }
 
+function SpiderWebLattice() {
+  const groupRef = useRef<THREE.Group>(null);
+  const ringMaterial = useMemo(() => new THREE.LineBasicMaterial({
+    color: 0x9b65d8, transparent: true, opacity: 0.17,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }), []);
+  const spokeMaterial = useMemo(() => new THREE.LineBasicMaterial({
+    color: 0x7546b3, transparent: true, opacity: 0.11,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }), []);
+  const rings = useMemo(() => [9, 18, 27, 36].map((radius) => {
+    const points: THREE.Vector3[] = [];
+    for (let i = 0; i <= 160; i++) {
+      const angle = (i / 160) * Math.PI * 2;
+      points.push(new THREE.Vector3(Math.cos(angle) * radius, Math.sin(angle) * radius, -9));
+    }
+    return new THREE.BufferGeometry().setFromPoints(points);
+  }), []);
+  const ringLines = useMemo(() => rings.map((geometry) => new THREE.Line(geometry, ringMaterial)), [rings, ringMaterial]);
+  const spokes = useMemo(() => {
+    const points: THREE.Vector3[] = [];
+    const count = 24;
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      const endX = Math.cos(angle) * 39;
+      const endY = Math.sin(angle) * 39;
+      points.push(new THREE.Vector3(0, 0, -9), new THREE.Vector3(endX, endY, -9));
+      // Radial cross-strands give the lattice a woven, spider-web structure.
+      for (let ring = 1; ring < 4; ring++) {
+        const radius = ring * 9;
+        const nextAngle = angle + (Math.PI * 2 / count);
+        points.push(
+          new THREE.Vector3(Math.cos(angle) * radius, Math.sin(angle) * radius, -9),
+          new THREE.Vector3(Math.cos(nextAngle) * radius, Math.sin(nextAngle) * radius, -9)
+        );
+      }
+    }
+    return new THREE.BufferGeometry().setFromPoints(points);
+  }, []);
+  const spokeLine = useMemo(() => new THREE.LineSegments(spokes, spokeMaterial), [spokes, spokeMaterial]);
+  useFrame((state) => {
+    const pulse = 0.5 + Math.sin(state.clock.elapsedTime * 0.65) * 0.5;
+    ringMaterial.opacity = 0.12 + pulse * 0.08;
+    spokeMaterial.opacity = 0.07 + pulse * 0.055;
+    if (groupRef.current) groupRef.current.rotation.z = Math.sin(state.clock.elapsedTime * 0.08) * 0.025;
+  });
+  return (
+    <group ref={groupRef}>
+      {ringLines.map((line, index) => (
+        <primitive key={index} object={line} />
+      ))}
+      <primitive object={spokeLine} />
+      <mesh position={[0, 0, -8.8]}>
+        <circleGeometry args={[2.4, 48]} />
+        <meshBasicMaterial color="#a855f7" transparent opacity={0.055} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
 function EdgeLine({ edge, sourcePos, targetPos }: {
   edge: SpiderEdge;
   sourcePos: [number, number, number];
@@ -583,7 +643,7 @@ function Particles({ edge, sourcePos, targetPos }: {
       if (activeParticle) alpha = 1;
       
       alphas.setX(i, alpha);
-      sizes.setX(i, activeParticle ? sizes.getX(i) * 2.5 : sizes.getX(i));
+      
     }
     
     positions.needsUpdate = true;
@@ -694,7 +754,7 @@ export function SpiderHiveCanvas({ onNodeClick }: { onNodeClick: (node: SpiderNo
         gl={{ antialias: true, alpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' }}
         shadows={false}
         onCreated={({ gl }) => {
-          gl.setClearColor(0x03050a, 1);
+          gl.setClearColor(0x080510, 1);
           const context = gl.getContext();
           if (context) {
             console.log('[SpiderHive] WebGL context created', { 
@@ -704,16 +764,16 @@ export function SpiderHiveCanvas({ onNodeClick }: { onNodeClick: (node: SpiderNo
           }
         }}
       >
-        <color attach="background" args={['#03050a']} />
-        <fog attach="fog" args={['#03050a', 60, 300]} />
+        <color attach="background" args={['#080510']} />
+        <fog attach="fog" args={['#080510', 60, 300]} />
         
         {/* Lighting setup */}
         <ambientLight intensity={0.4} color="#1a2a4a" />
-        <directionalLight position={[40, 80, 40]} intensity={1.2} color="#00e5ff" castShadow />
-        <directionalLight position={[-40, -80, -40]} intensity={0.6} color="#b87dff" />
-        <pointLight position={[0, 0, 15]} color="#00e5ff" intensity={0.8} distance={150} decay={2} />
-        <pointLight position={[0, 0, -15]} color="#b87dff" intensity={0.4} distance={150} decay={2} />
-        <hemisphereLight color="#00e5ff" groundColor="#0a0f1a" intensity={0.3} />
+        <directionalLight position={[40, 80, 40]} intensity={1.2} color="#a855f7" castShadow />
+        <directionalLight position={[-40, -80, -40]} intensity={0.6} color="#c084fc" />
+        <pointLight position={[0, 0, 15]} color="#a855f7" intensity={0.8} distance={150} decay={2} />
+        <pointLight position={[0, 0, -15]} color="#c084fc" intensity={0.6} distance={150} decay={2} />
+        <hemisphereLight color="#c084fc" groundColor="#090512" intensity={0.3} />
         
         {/* Ground plane with contact shadows */}
         <ContactShadows 
@@ -721,7 +781,7 @@ export function SpiderHiveCanvas({ onNodeClick }: { onNodeClick: (node: SpiderNo
           opacity={0.15} 
           scale={200} 
           blur={2} 
-          color="#00e5ff" 
+          color="#b77af2" 
         />
         
         {/* Subtle grid floor */}
@@ -731,7 +791,7 @@ export function SpiderHiveCanvas({ onNodeClick }: { onNodeClick: (node: SpiderNo
         <mesh position={[0, -45, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[200, 200]} />
           <meshBasicMaterial 
-            color="#03050a" 
+            color="#080510" 
             transparent 
             opacity={0.25}
             side={THREE.DoubleSide}
@@ -753,7 +813,9 @@ export function SpiderHiveCanvas({ onNodeClick }: { onNodeClick: (node: SpiderNo
           autoRotateSpeed={0.5}
         />
         
-        {/* Edges with particles */}
+        <SpiderWebLattice />
+        
+        {/* Agent communication paths and moving signal particles */}
         {edges.map((edge, idx) => {
           const sourceNode = nodes.find(n => n.id === edge.source);
           const targetNode = nodes.find(n => n.id === edge.target);

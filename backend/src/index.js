@@ -2,6 +2,7 @@ import express from "express";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { evaluateRiskState, sizePaperTrade } from "./risk.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -25,6 +26,10 @@ const DATA_DIR = process.env.DATA_DIR || process.cwd();
 mkdirSync(DATA_DIR, { recursive: true });
 const DB_FILE = process.env.DB_FILE || path.join(DATA_DIR, "solana_hive.json");
 const now = () => new Date().toISOString();
+function hasDurableStorage() {
+  const dataDir = String(process.env.DATA_DIR || "").replaceAll(String.fromCharCode(92), "/");
+  return process.env.PERSISTENT_STORAGE_CONFIRMED === "true" && dataDir.startsWith("/var/data");
+}
 const num = (v, fallback = 0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
 const round = (v, places = 9) => Number(Number(v).toFixed(places));
 const defaultAgents = [
@@ -41,8 +46,8 @@ const defaultAgents = [
 function freshDb() {
   return {
     agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
-    portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.1, stop_loss:0.15, take_profit:0.3 },
-    ledger: [], heartbeat: [], downtime: [], snapshots: [],
+    portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.1, stop_loss:0.15, take_profit:0.3, trading_paused:false },
+    ledger: [], heartbeat: [], downtime: [], snapshots: [], price_history: [],
     experiment: { id:1, start_time:now() }
   };
 }
@@ -59,6 +64,7 @@ function loadDb() {
       ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
       heartbeat: Array.isArray(saved.heartbeat) ? saved.heartbeat : [],
       snapshots: Array.isArray(saved.snapshots) ? saved.snapshots : [],
+      price_history: Array.isArray(saved.price_history) ? saved.price_history : [],
       portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}) }
     };
   } catch (error) {
@@ -392,21 +398,91 @@ function createSnapshot() {
   const equity = round(num(cfg.balance) + marketValue);
   const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
   const peak = Math.max(previousPeak,equity);
-  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens().length, positions:open.length };
+  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens(), storageConfirmed:hasDurableStorage(), storageConfirmed:hasDurableStorage().length, positions:open.length };
   db.snapshots.push(snapshot);
   db.snapshots = db.snapshots.slice(-1000);
   saveDb();
   return snapshot;
 }
 function parseDexResponse(response, label) {
-  if (!response.ok) throw new Error(`${label} returned HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(`${label} returned HTTP ${response.status}`);
+    error.status = response.status;
+    error.retryAfter = response.headers.get("retry-after");
+    throw error;
+  }
   const type = response.headers.get("content-type") || "";
   if (!type.includes("application/json")) throw new Error(`${label} returned non-JSON content (${type || "unknown content type"})`);
   return response.json();
 }
+const providerCache = new Map();
+const providerInflight = new Map();
+const providerCooldowns = new Map();
+function providerKey(label) {
+  if (label.startsWith("GeckoTerminal")) return "GeckoTerminal";
+  if (label.startsWith("Jupiter")) return "Jupiter";
+  if (label.startsWith("DexScreener")) return "DexScreener";
+  return label;
+}
+function providerCacheTtl(label) {
+  if (label.includes("OHLCV")) return 60_000;
+  if (label.includes("token pools")) return 10 * 60_000;
+  if (label.startsWith("GeckoTerminal")) return 5 * 60_000;
+  if (label.startsWith("Jupiter")) return 150_000;
+  if (label.startsWith("DexScreener")) return 150_000;
+  return 30_000;
+}
+function providerRetryDelay(error) {
+  const header = error?.retryAfter;
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.min(10 * 60_000, Math.max(30_000, seconds * 1000));
+    const date = Date.parse(header);
+    if (Number.isFinite(date)) return Math.min(10 * 60_000, Math.max(30_000, date - Date.now()));
+  }
+  return error?.status === 429 ? 120_000 : 30_000;
+}
 async function fetchDex(url, label = "DexScreener", extraHeaders = {}) {
-  const response = await fetch(url, { headers:{ accept:"application/json", "user-agent":"SolanaHive/1.0", ...extraHeaders }, signal:AbortSignal.timeout(12000) });
-  return parseDexResponse(response, label);
+  const key = providerKey(label);
+  const cached = providerCache.get(url);
+  if (cached && Date.now() - cached.at < providerCacheTtl(label)) return cached.data;
+  if (providerInflight.has(url)) return providerInflight.get(url);
+  const cooldownUntil = providerCooldowns.get(key) || 0;
+  if (Date.now() < cooldownUntil) {
+    if (cached && !label.includes("OHLCV")) {
+      console.warn(key + " cooling down; serving stale cached response for " + label);
+      return cached.data;
+    }
+    const error = new Error(key + " is cooling down after provider rate limiting");
+    error.status = 429;
+    error.retryAfter = String(Math.ceil((cooldownUntil - Date.now()) / 1000));
+    throw error;
+  }
+  const task = (async () => {
+    try {
+      const response = await fetch(url, {
+        headers:{ accept:"application/json", "user-agent":"SolanaHive/1.0", ...extraHeaders },
+        signal:AbortSignal.timeout(12000)
+      });
+      const data = await parseDexResponse(response, label);
+      providerCache.set(url, { at:Date.now(), data });
+      providerCooldowns.delete(key);
+      return data;
+    } catch (error) {
+      if (error.status === 429 || error.status >= 500) {
+        providerCooldowns.set(key, Date.now() + providerRetryDelay(error));
+        if (cached && !label.includes("OHLCV")) {
+          console.warn(key + " returned HTTP " + error.status + "; serving stale cached response for " + label);
+          return cached.data;
+        }
+      }
+      throw error;
+    } finally {
+      providerInflight.delete(url);
+    }
+  })();
+  providerInflight.set(url, task);
+  return task;
 }
 let lastJupiterRequestAt = 0;
 let jupiterQueue = Promise.resolve();
@@ -431,7 +507,7 @@ const scannerStatus = {
   lastError: null,
   source: null,
   scanned: 0,
-  intervalMs: 60000
+  intervalMs: 120000
 };
 async function getSolUsdDex() {
   const data = await fetchDex(`https://api.dexscreener.com/latest/dex/tokens/${WRAPPED_SOL_MINT}`);
@@ -499,7 +575,7 @@ async function scanJupiter() {
 }
 async function scanGeckoTerminal() {
   const [data, solUsd] = await Promise.all([
-    fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&duration=24h&page=1", "GeckoTerminal"),
+    fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/new_pools?include=base_token&page=1", "GeckoTerminal"),
     getSolUsdGecko()
   ]);
   const tokens = new Map((data.included || []).filter(item => item.type === "token").map(item => [item.id, item.attributes || {}]));
@@ -522,6 +598,40 @@ async function scanGeckoTerminal() {
     };
   }).filter(Boolean);
 }
+function executePaperExit(pos, qty, marketPrice, reason = "manual_exit") {
+  if (!pos || pos.status !== "open" || !(qty > 0) || qty > pos.qty + 1e-12 || !(marketPrice > 0)) return null;
+  const slippageRate = 0.005, feeRate = 0.0025;
+  const exitPrice = marketPrice * (1 - slippageRate);
+  const gross = qty * exitPrice, fee = gross * feeRate, proceeds = gross - fee;
+  const allocatedEntry = pos.sol_invested * (qty / (pos.original_qty || pos.qty));
+  const realized = proceeds - allocatedEntry;
+  const slippageCost = qty * (marketPrice - exitPrice);
+  pos.qty = round(Math.max(0, pos.qty - qty));
+  pos.exit_qty = round(num(pos.exit_qty) + qty);
+  pos.realized_pnl = round(num(pos.realized_pnl) + realized);
+  pos.exit_price = exitPrice;
+  pos.exit_fee = round(num(pos.exit_fee) + fee);
+  pos.updated_at = now();
+  if (pos.qty <= 1e-12) { pos.qty = 0; pos.status = "closed"; pos.closed_at = now(); }
+  db.portfolio_config.balance = round(db.portfolio_config.balance + proceeds);
+  addLedger("paper_sell", proceeds, { positionId:pos.id, mint:pos.mint, qty, price:exitPrice, fee, realizedPnl:realized, slippageCost:round(slippageCost), reason });
+  saveDb();
+  recordEvent(reason === "stop_loss" || reason === "take_profit" ? "paper_auto_exit" : "paper_position_reduced", { positionId:pos.id, mint:pos.mint, qty, proceeds, realizedPnl:realized, reason });
+  createSnapshot();
+  return { ok:true, positionId:pos.id, qty, exitPrice, proceeds, fee, realizedPnl:round(realized), remainingQty:pos.qty, status:pos.status, balance:db.portfolio_config.balance, reason };
+}
+function manageOpenPositions() {
+  const stopLoss = Math.max(0, num(db.portfolio_config.stop_loss, 0.15));
+  const takeProfit = Math.max(0, num(db.portfolio_config.take_profit, 0.30));
+  if (!stopLoss && !takeProfit) return;
+  for (const pos of openPositions()) {
+    const price = num(findToken(pos.mint)?.priceSol);
+    if (!(price > 0)) continue;
+    if (stopLoss > 0 && price <= pos.entry_price * (1 - stopLoss)) executePaperExit(pos, pos.qty, price, "stop_loss");
+    else if (takeProfit > 0 && price >= pos.entry_price * (1 + takeProfit)) executePaperExit(pos, pos.qty, price, "take_profit");
+  }
+}
+
 async function scanTokens() {
   scannerStatus.status = "scanning";
   scannerStatus.lastStartedAt = now();
@@ -549,6 +659,19 @@ async function scanTokens() {
       }
     }
   }
+  // Independently ingest the provider's newest Solana pools. The main
+  // Jupiter/DexScreener feed is useful for liquidity and trading activity,
+  // but it is not a new-pair feed by itself.
+  try {
+    const newPools = await scanGeckoTerminal();
+    if (newPools.length) {
+      pairs.push(...newPools);
+      console.log("New Solana pools discovered:", newPools.length);
+    }
+  } catch (discoveryError) {
+    console.warn("GeckoTerminal new-pool discovery unavailable:", discoveryError.message);
+  }
+
   const best = new Map();
   for (const token of pairs) {
     if (!token) continue;
@@ -556,22 +679,55 @@ async function scanTokens() {
     if (!old || token.liquidity > old.liquidity) best.set(token.mint, token);
   }
   const scanned = [];
+  const discovered = [];
   for (const token of best.values()) {
     const idx = db.tokens.findIndex(t => t.mint === token.mint);
-    if (idx >= 0) db.tokens[idx] = { ...db.tokens[idx], ...token };
-    else db.tokens.push(token);
+    if (idx >= 0) {
+      const existing = db.tokens[idx];
+      db.tokens[idx] = {
+        ...existing,
+        ...token,
+        first_seen_at: existing.first_seen_at || existing.updated_at || now(),
+      };
+    } else {
+      const detectedAt = now();
+      const discoveredToken = { ...token, first_seen_at: detectedAt, detected_at: detectedAt };
+      db.tokens.push(discoveredToken);
+      discovered.push(discoveredToken);
+    }
     scanned.push(token);
+    const observedPrice = num(token.price);
+    if (observedPrice > 0) db.price_history.push({
+      mint:token.mint, time:Math.floor(Date.now()/1000), price:observedPrice,
+      source:token.source || source
+    });
   }
+  db.price_history = db.price_history.slice(-50000);
   db.tokens.sort((a,b) => num(b.liquidity)-num(a.liquidity));
   db.tokens = db.tokens.slice(0, 500);
   saveDb();
+  manageOpenPositions();
   scannerStatus.status = "healthy";
   scannerStatus.lastSuccessAt = now();
   scannerStatus.lastError = null;
   scannerStatus.source = source;
   scannerStatus.scanned = scanned.length;
-  console.log("Market scan completed:", { scanned:scanned.length, source });
-  recordEvent("scan_completed", { scanned:scanned.length, source });
+  console.log("Market scan completed:", { scanned:scanned.length, newlyDiscovered:discovered.length, source });
+  for (const token of discovered) {
+    recordEvent("token_discovered", {
+      mint: token.mint,
+      symbol: token.symbol,
+      name: token.name,
+      price: token.price,
+      liquidity: token.liquidity,
+      volume24h: token.volume24h,
+      pairAddress: token.pairAddress || null,
+      dexId: token.dexId || source,
+      detected_at: token.detected_at,
+      source,
+    });
+  }
+  recordEvent("scan_completed", { scanned:scanned.length, newlyDiscovered:discovered.length, source });
   broadcast({ type:"scan", payload:{ scanned:scanned.length, source }, timestamp:now() });
   createSnapshot();
   return scanned.length;
@@ -591,6 +747,14 @@ function analyseToken(token) {
   if (sells > 0 && buys/sells > 5) flags.push("Buy/sell imbalance");
   if (!vol) flags.push("No reported 24h volume");
   const audit = token.audit || {};
+  const auditCoverage = {
+    mintAuthorityKnown:typeof audit.mintAuthorityDisabled === "boolean",
+    freezeAuthorityKnown:typeof audit.freezeAuthorityDisabled === "boolean",
+    holderConcentrationKnown:audit.topHoldersPercentage !== undefined && audit.topHoldersPercentage !== null && Number.isFinite(Number(audit.topHoldersPercentage))
+  };
+  if (!auditCoverage.mintAuthorityKnown) flags.push("Mint authority status unavailable");
+  if (!auditCoverage.freezeAuthorityKnown) flags.push("Freeze authority status unavailable");
+  if (!auditCoverage.holderConcentrationKnown) flags.push("Holder concentration data unavailable");
   if (audit.isSus === true) flags.push("Jupiter flagged this token as suspicious");
   if (audit.mintAuthorityDisabled === false) flags.push("Mint authority is still enabled");
   if (audit.freezeAuthorityDisabled === false) flags.push("Freeze authority is still enabled");
@@ -615,9 +779,10 @@ function analyseToken(token) {
   if (token.isVerified === false) score -= 3;
   score = Math.round(Math.max(0,Math.min(100,score)));
   const critical = liq < 5000 || change <= -70 || (fdv > 0 && liq > 0 && fdv/liq > 250) || audit.isSus === true || audit.mintAuthorityDisabled === false || audit.freezeAuthorityDisabled === false || num(audit.topHoldersPercentage) >= 70;
-  const recommendation = critical || score < 45 ? "REJECT" : score >= 70 && flags.length <= 1 ? "BUY" : "HOLD";
-  const confidence = Math.round(Math.min(95, 50 + Math.abs(score-50)*0.8 + (txns > 100 ? 5 : 0)));
-  return { score, recommendation, confidence, flags, metrics:{ liquidity:liq, volume24h:vol, priceChange24h:change, transactions24h:txns, buys24h:buys, sells24h:sells, fdv, fdvToLiquidity:fdv && liq ? round(fdv/liq,2) : null, organicScore:num(token.organicScore), holderCount:num(token.holderCount), isVerified:token.isVerified ?? null, audit } };
+  const auditComplete = auditCoverage.mintAuthorityKnown && auditCoverage.freezeAuthorityKnown && auditCoverage.holderConcentrationKnown;
+  const recommendation = critical || score < 45 ? "REJECT" : score >= 70 && flags.length <= 1 && auditComplete ? "BUY" : "HOLD";
+  const confidence = Math.round(Math.max(5, Math.min(95, 50 + Math.abs(score-50)*0.8 + (txns > 100 ? 5 : 0) - Object.values(auditCoverage).filter(known => !known).length * 12)));
+  return { score, recommendation, confidence, flags, metrics:{ liquidity:liq, volume24h:vol, priceChange24h:change, transactions24h:txns, buys24h:buys, sells24h:sells, fdv, fdvToLiquidity:fdv && liq ? round(fdv/liq,2) : null, organicScore:num(token.organicScore), holderCount:num(token.holderCount), isVerified:token.isVerified ?? null, auditCoverage, audit } };
 }
 function addDecision(mint, agent, findings, confidence, recommendation, analysis) {
   const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint, agent, findings, confidence, recommendation, score:analysis.score, risk_flags:analysis.flags, created_at:now() };
@@ -645,7 +810,7 @@ function runAnalysis(mint) {
   saveDb();
   recordEvent("analysis_completed", { mint, score:a.score, recommendation:a.recommendation });
   broadcast({ type:"analysis_complete", payload:{ mint, ...a }, timestamp:now() });
-  return { ok:true, mint, ...a, agents:created.length, decisions:created };
+  return { ok:true, mint, analysisMode:"deterministic_rule_based_screen", externalAgentsUsed:false, ...a, agents:created.length, decisions:created };
 }
 
 function requireApiKey(req,res,next) {
@@ -660,7 +825,167 @@ function requireApiKey(req,res,next) {
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
 app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), time:now() }));
 app.use(requireApiKey);
+app.get("/system/readiness", (_req,res) => res.json({
+  paperTradingOnly:true,
+  liveExecutionEnabled:false,
+  agentRuntime:"deterministic_rule_based_screen",
+  externalAgentBridgeConfigured:false,
+  durableStorageConfirmed:hasDurableStorage(),
+  storageMode:hasDurableStorage() ? "render_persistent_disk" : "ephemeral_or_unconfirmed",
+  providerScanIntervalMs:scannerStatus.intervalMs,
+  generatedAt:now()
+}));
 
+const chartCache = new Map();
+const chartPoolCache = new Map();
+const chartInflight = new Map();
+let geckoChartCooldownUntil = 0;
+const chartTimeframes = {
+  "1m": { timeframe:"minute", aggregate:1 },
+  "5m": { timeframe:"minute", aggregate:5 },
+  "15m": { timeframe:"minute", aggregate:15 },
+  "1h": { timeframe:"hour", aggregate:1 },
+  "4h": { timeframe:"hour", aggregate:4 },
+  "1d": { timeframe:"day", aggregate:1 }
+};
+function geckoRetryDelay(error) {
+  const header = error?.retryAfter;
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.min(10 * 60 * 1000, Math.max(30_000, seconds * 1000));
+    const date = Date.parse(header);
+    if (Number.isFinite(date)) return Math.min(10 * 60 * 1000, Math.max(30_000, date - Date.now()));
+  }
+  return 60_000;
+}
+function buildObservedPriceCandles(mint, timeframe, selected) {
+  const durationSeconds = selected.timeframe === "minute" ? selected.aggregate * 60
+    : selected.timeframe === "hour" ? selected.aggregate * 3600 : selected.aggregate * 86400;
+  const cutoff = Math.floor(Date.now()/1000) - durationSeconds * 200;
+  const observations = db.price_history.filter(point => point.mint === mint && point.time >= cutoff && point.price > 0)
+    .sort((a,b) => a.time-b.time);
+  const buckets = new Map();
+  for (const point of observations) {
+    const bucket = Math.floor(point.time/durationSeconds)*durationSeconds;
+    const candle = buckets.get(bucket);
+    if (!candle) buckets.set(bucket,{time:bucket,open:point.price,high:point.price,low:point.price,close:point.price,volume:0});
+    else { candle.high=Math.max(candle.high,point.price); candle.low=Math.min(candle.low,point.price); candle.close=point.price; }
+  }
+  return [...buckets.values()].sort((a,b)=>a.time-b.time);
+}
+function observedChartResponse(mint,timeframe,selected) {
+  const candles=buildObservedPriceCandles(mint,timeframe,selected);
+  if (!candles.length) return null;
+  return { mint, poolAddress:null, poolName:null, timeframe,
+    source:"Solana Hive observed market prices", fallback:true, stale:true,
+    updatedAt:new Date(candles[candles.length-1].time*1000).toISOString(), candles };
+}
+function chartResponse(data, stale = false) {
+  return { ...data, stale, updatedAt:data.updatedAt };
+}
+app.get("/chart/:mint", async (req,res,next) => {
+  const mint=String(req.params.mint || "");
+  const timeframe=String(req.query.timeframe || "5m");
+  const selected=chartTimeframes[timeframe];
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return res.status(400).json({error:"A valid Solana mint address is required"});
+  if (!selected) return res.status(400).json({error:"Unsupported chart timeframe"});
+
+  const cacheKey=mint+":"+timeframe;
+  const cached=chartCache.get(cacheKey);
+  const age=cached ? Date.now()-cached.at : Infinity;
+  // A chart remains useful for a short period. Avoid asking GeckoTerminal for
+  // the same candles on every modal refresh or timeframe re-render.
+  if (cached && age < 60_000) return res.json(chartResponse(cached.data, age > 15_000));
+
+  // GeckoTerminal applies a shared IP rate limit. Respect Retry-After and serve
+  // the last valid snapshot instead of turning a transient 429 into a broken UI.
+  if (Date.now() < geckoChartCooldownUntil) {
+    if (cached && age < 30 * 60_000) return res.json(chartResponse(cached.data, true));
+    const observed=observedChartResponse(mint,timeframe,selected);
+    if (observed) return res.json(observed);
+    return res.status(503).set("Retry-After", String(Math.ceil((geckoChartCooldownUntil-Date.now())/1000))).json({
+      error:"Chart provider is rate-limiting requests. Please retry shortly.",
+      retryAfterSeconds:Math.ceil((geckoChartCooldownUntil-Date.now())/1000)
+    });
+  }
+
+  if (chartInflight.has(cacheKey)) {
+    try { return res.json(await chartInflight.get(cacheKey)); } catch(error) { return next(error); }
+  }
+
+  const task=(async () => {
+    try {
+      // Pool metadata changes much less often than candles. Resolve it once per
+      // mint and reuse it across timeframes.
+      let selectedPool=chartPoolCache.get(mint);
+      if (!selectedPool || Date.now()-selectedPool.at > 10 * 60_000) {
+        const poolResponse=await fetchDex(
+          `https://api.geckoterminal.com/api/v2/networks/solana/tokens/${encodeURIComponent(mint)}/pools?page=1`,
+          "GeckoTerminal token pools"
+        );
+        const pools=Array.isArray(poolResponse.data) ? poolResponse.data : [];
+        const tokenPools=pools.map(item => {
+          const baseId=String(item.relationships?.base_token?.data?.id || "").replace(/^solana_/, "");
+          const quoteId=String(item.relationships?.quote_token?.data?.id || "").replace(/^solana_/, "");
+          const tokenSide=baseId===mint ? "base" : quoteId===mint ? "quote" : null;
+          return { item, tokenSide };
+        }).filter(entry => entry.tokenSide && entry.item?.attributes?.address);
+        const best=tokenPools.sort((a,b)=>num(b.item.attributes?.reserve_in_usd)-num(a.item.attributes?.reserve_in_usd))[0];
+        if (!best) {
+          const error=new Error("No indexed liquidity pool with a resolvable token side was found for this mint yet");
+          error.status=404;
+          throw error;
+        }
+        selectedPool={ item:best.item, tokenSide:best.tokenSide, at:Date.now() };
+        chartPoolCache.set(mint,selectedPool);
+      }
+      const pool=selectedPool.item;
+      const poolAddress=pool.attributes.address;
+      const url=`https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/${selected.timeframe}?aggregate=${selected.aggregate}&limit=200&currency=usd&token=${selectedPool.tokenSide}`;
+      const history=await fetchDex(url,"GeckoTerminal OHLCV");
+      const rows=history.data?.attributes?.ohlcv_list;
+      if (!Array.isArray(rows)) throw new Error("GeckoTerminal returned an unexpected OHLCV response");
+      const candles=rows.map(row=>({
+        time:Number(row[0]), open:Number(row[1]), high:Number(row[2]),
+        low:Number(row[3]), close:Number(row[4]), volume:Number(row[5])
+      })).filter(row=>Number.isFinite(row.time)&&row.time>0&&[row.open,row.high,row.low,row.close,row.volume].every(Number.isFinite))
+        .sort((a,b)=>a.time-b.time);
+      const data={
+        mint, poolAddress, poolName:pool.attributes.name || null,
+        timeframe, source:"GeckoTerminal", updatedAt:now(), candles
+      };
+      chartCache.set(cacheKey,{at:Date.now(),data});
+      return chartResponse(data,false);
+    } catch(error) {
+      if (error.status === 429) {
+        geckoChartCooldownUntil=Date.now()+geckoRetryDelay(error);
+        console.warn("GeckoTerminal chart rate limit; cooling down for",Math.ceil((geckoChartCooldownUntil-Date.now())/1000),"seconds");
+        if (cached && age < 30 * 60_000) return chartResponse(cached.data,true);
+        const observed=observedChartResponse(mint,timeframe,selected);
+        if (observed) return observed;
+        const limited=new Error("GeckoTerminal is rate-limiting chart requests. Please wait before retrying.");
+        limited.status=503;
+        limited.retryAfter=String(Math.ceil((geckoChartCooldownUntil-Date.now())/1000));
+        throw limited;
+      }
+      if (cached && age < 30 * 60_000 && error.status !== 404) {
+        console.warn("Serving cached chart snapshot after provider error:",error.message);
+        return chartResponse(cached.data,true);
+      }
+      throw error;
+    } finally {
+      chartInflight.delete(cacheKey);
+    }
+  })();
+  chartInflight.set(cacheKey,task);
+  try {
+    const data=await task;
+    return res.json(data);
+  } catch(error) {
+    if (error.status === 503 && error.retryAfter) res.set("Retry-After",error.retryAfter);
+    return res.status(error.status || 502).json({error:error.message || "Unable to load token chart"});
+  }
+});
 app.get("/agents", (_req,res) => res.json(db.agents));
 
 // Agent control endpoints
@@ -684,6 +1009,8 @@ app.get("/events", (req,res) => {
   res.json(db.events.slice().reverse().slice(0, limit));
 });
 app.post("/scan", async (_req,res,next) => {
+  if (scanInProgress) return res.status(409).json({ error:"A market scan is already running" });
+  scanInProgress = true;
   try {
     res.json({ scanned:await scanTokens() });
   } catch(e) {
@@ -692,6 +1019,8 @@ app.post("/scan", async (_req,res,next) => {
     scannerStatus.lastFailureAt = now();
     recordEvent("scan_failed", { error:e.message });
     next(e);
+  } finally {
+    scanInProgress = false;
   }
 });
 app.get("/decisions", (req,res) => { const limit=Math.min(500,Math.max(1,num(req.query.limit,200))); res.json(db.decisions.slice().reverse().slice(0,limit)); });
@@ -704,12 +1033,12 @@ app.post("/paper-trade", (req,res) => {
   if(!token) return res.status(404).json({error:"Token not found"});
   if(!(token.priceSol>0)) return res.status(400).json({error:"Token is missing a valid SOL-denominated reference price. Run a fresh market scan."});
   if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
-  if(openPositions().length>=cfg.max_positions) return res.status(400).json({error:"Maximum open positions reached"});
   const risk=analyseToken(token);
-  if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by risk checks",risk});
-  const maxAmount=Math.min(cfg.balance,cfg.initial_balance*cfg.max_alloc);
-  const amount=Math.min(requested,maxAmount);
-  if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
+  if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by market risk screen",risk});
+  const sizing=sizePaperTrade({ requested, portfolio:cfg, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage() });
+  if (!sizing.canOpenTrade) return res.status(423).json({error:"Paper trade blocked by portfolio risk controls",risk:sizing});
+  const amount=sizing.amount;
+  if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"No available paper allocation under current risk limits",risk:sizing});
   const feeRate=0.0025, slippageRate=0.005, execPrice=token.priceSol*(1+slippageRate);
   const fee=amount*feeRate, qty=(amount-fee)/execPrice;
   const slippageCost=qty*(execPrice-token.priceSol);
@@ -723,37 +1052,35 @@ app.post("/paper-trade", (req,res) => {
   recordEvent("paper_trade_opened",{positionId:id,mint,amount,qty});
   createSnapshot();
   broadcast({type:"trade_executed",payload:{position:publicPosition(pos)},timestamp:now()});
-  res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
+  res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance,risk:sizing});
 });
 app.post("/partial-exit", (req,res) => {
   const positionId=num(req.body?.positionId,-1), qty=num(req.body?.qty,-1);
   const pos=db.positions.find(p=>p.id===positionId && p.status==="open");
   if(!pos) return res.status(404).json({error:"Open position not found"});
   if(!Number.isFinite(qty) || qty<=0 || qty>pos.qty+1e-12) return res.status(400).json({error:"Exit quantity must be greater than zero and no larger than remaining position quantity"});
-  const token=findToken(pos.mint), marketPrice=num(token?.priceSol);
+  const marketPrice=num(findToken(pos.mint)?.priceSol);
   if(!(marketPrice>0)) return res.status(409).json({error:"No valid SOL-denominated market price available for this token"});
-  const slippageRate=0.005, feeRate=0.0025, exitPrice=marketPrice*(1-slippageRate);
-  const gross=qty*exitPrice, fee=gross*feeRate, proceeds=gross-fee;
-  const slippageCost=qty*(marketPrice-exitPrice);
-  const allocatedEntry=pos.sol_invested*(qty/(pos.original_qty || pos.qty));
-  const realized=proceeds-allocatedEntry;
-  pos.qty=round(Math.max(0,pos.qty-qty));
-  pos.exit_qty=round(num(pos.exit_qty)+qty);
-  pos.realized_pnl=round(num(pos.realized_pnl)+realized);
-  pos.exit_price=exitPrice;
-  pos.exit_fee=round(num(pos.exit_fee)+fee);
-  pos.updated_at=now();
-  if(pos.qty<=1e-12) { pos.qty=0; pos.status="closed"; pos.closed_at=now(); }
-  db.portfolio_config.balance=round(db.portfolio_config.balance+proceeds);
-  addLedger("paper_sell",proceeds,{positionId,mint:pos.mint,qty,price:exitPrice,fee,realizedPnl:realized,slippageCost:round(slippageCost)});
-  saveDb();
-  recordEvent("paper_position_reduced",{positionId,qty,proceeds,realizedPnl:realized});
-  createSnapshot();
-  broadcast({type:"position_update",payload:{position:publicPosition(pos)},timestamp:now()});
-  res.json({ok:true,positionId,qty,exitPrice,proceeds,fee,realizedPnl:round(realized),remainingQty:pos.qty,status:pos.status,balance:db.portfolio_config.balance});
+  res.json(executePaperExit(pos,qty,marketPrice,"manual_partial_exit"));
 });
 app.post("/risk-veto", (req,res) => { const mint=String(req.body?.mint||""); const decision={id:Date.now(),mint,agent:"Risk Manager",findings:String(req.body?.reason||"Manual risk veto"),confidence:100,recommendation:"REJECT",created_at:now()}; db.decisions.push(decision); saveDb(); res.json({vetoed:true,mint}); });
 
+app.get("/risk/status", (_req,res) => res.json(evaluateRiskState({
+  portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage()
+})));
+app.post("/kill-switch", (req,res) => {
+  db.portfolio_config.trading_paused = true;
+  saveDb();
+  recordEvent("trading_kill_switch", { reason:String(req.body?.reason || "Manual emergency pause") });
+  res.json({ ok:true, tradingPaused:true, risk:evaluateRiskState({ portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage() }) });
+});
+app.post("/resume-trading", (req,res) => {
+  if (req.body?.confirmation !== "RESUME PAPER TRADING") return res.status(400).json({ error:"Explicit confirmation required: RESUME PAPER TRADING" });
+  db.portfolio_config.trading_paused = false;
+  saveDb();
+  recordEvent("trading_resumed", { mode:"paper" });
+  res.json({ ok:true, tradingPaused:false, risk:evaluateRiskState({ portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage() }) });
+});
 app.get("/portfolio", (_req,res) => res.json({config:db.portfolio_config,openPositions:openPositions().map(publicPosition)}));
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
 app.get("/trade-history", (_req,res) => res.json(db.positions.slice().reverse()));
@@ -777,16 +1104,16 @@ app.get("/performance", (_req,res) => {
 });
 app.get("/performance/agents", (_req,res) => {
   const names=[...new Set(db.decisions.map(d=>d.agent))];
-  res.json(names.map(agent=>{const rows=db.decisions.filter(d=>d.agent===agent);return {agent,totalRecommendations:rows.length,buyRecommendations:rows.filter(d=>d.recommendation==="BUY").length,holdRecommendations:rows.filter(d=>d.recommendation==="HOLD").length,rejectRecommendations:rows.filter(d=>d.recommendation==="REJECT").length,successfulPredictions:0,failedPredictions:0,avgReturn:0,avgReturnAfterFees:0,accuracyByCondition:{},strategyPerformance:{}};}));
+  res.json(names.map(agent=>{const rows=db.decisions.filter(d=>d.agent===agent);return {agent,totalRecommendations:rows.length,buyRecommendations:rows.filter(d=>d.recommendation==="BUY").length,holdRecommendations:rows.filter(d=>d.recommendation==="HOLD").length,rejectRecommendations:rows.filter(d=>d.recommendation==="REJECT").length,successfulPredictions:null,failedPredictions:null,avgReturn:null,avgReturnAfterFees:null,performanceVerified:false,metricStatus:"not_measured",accuracyByCondition:{},strategyPerformance:{}};}));
 });
 app.get("/performance/strategies", (_req,res) => res.json([]));
 app.get("/validation/status", (_req,res) => res.json({
   start:db.experiment.start_time,
-  tokens:freshTokens().length,
+  tokens:freshTokens(), storageConfirmed:hasDurableStorage().length,
   now:now()
 }));
 app.get("/validation/report", (_req,res) => res.json({
-  tokens:freshTokens().length,
+  tokens:freshTokens(), storageConfirmed:hasDurableStorage().length,
   decisions:db.decisions.length,
   positions:db.positions.length,
   generatedAt:now()
@@ -935,6 +1262,6 @@ async function scheduledScan() {
 }
 if (process.env.DISABLE_SCHEDULED_SCAN !== "1") {
   setTimeout(scheduledScan,5000);
-  setInterval(scheduledScan,60000);
+  setInterval(scheduledScan,120000);
 }
 export { db, broadcast };

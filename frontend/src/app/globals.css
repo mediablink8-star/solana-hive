@@ -863,3 +863,151 @@ body::after{background-image:linear-gradient(rgba(168,85,247,.035) 1px,transpare
 @media(prefers-reduced-motion:reduce){
   .hive-metric-grid>div:hover,.hive-nav-link:hover{transform:none}
 }
+
+
+/* Live scanner pair ticker */
+.hive-ticker{gap:14px;min-width:0}
+.hive-ticker-label{padding-left:2px;white-space:nowrap}
+.hive-ticker-viewport{position:relative;display:flex;align-items:center;flex:1;min-width:0;overflow:hidden;mask-image:linear-gradient(90deg,transparent 0,#000 2%,#000 98%,transparent 100%)}
+.hive-ticker-marquee{display:flex;width:max-content;will-change:transform;animation:hive-pair-marquee 75s linear infinite}
+.hive-ticker-group{display:flex;align-items:center;flex:none;gap:24px;padding-right:24px}
+.hive-ticker-viewport:hover .hive-ticker-marquee{animation-play-state:paused}
+.hive-ticker-item{gap:8px;min-height:32px;padding:0 3px;border-right:1px solid rgba(168,85,247,.12)}
+.hive-ticker-item .ticker-price{color:#f3eaff;font-weight:600}
+.hive-ticker-item .ticker-meta{color:#817692;font-size:8px}
+.hive-ticker-item .ticker-pair{color:#b18bd8;font-size:8px;text-transform:uppercase}
+.hive-ticker-item .ticker-time{color:#6e6683;font-size:8px}
+.hive-ticker-item .ticker-new{padding:2px 4px;border-radius:3px;background:rgba(52,211,153,.12);color:#4de6ac;font-size:7px;font-style:normal;letter-spacing:.08em}
+@keyframes hive-pair-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.hive-ticker-marquee{animation:none}}
+@media(max-width:900px){.hive-network-tag{display:none}.hive-ticker{gap:10px}.hive-ticker-label{font-size:8px}.hive-ticker-mode{display:none}.hive-ticker-marquee{animation-duration:55s}}
+
+
+/* Clickable market ticker pair entries */
+.hive-ticker-item{appearance:none;background:transparent;border:0;cursor:pointer;border-radius:4px;padding:5px 7px;transition:background .18s ease,transform .18s ease}
+.hive-ticker-item:hover{background:rgba(34,211,238,.08);transform:translateY(-1px)}
+.hive-ticker-item:focus-visible{outline:1px solid rgba(34,211,238,.75);outline-offset:2px}
+
+
+/* ── LIVING HIVE TERMINAL / final visual pass ─────────────────── */
+:root{--hive-bg:#07040f;--hive-surface:rgba(15,9,27,.92);--hive-surface-raised:rgba(25,14,43,.96);--hive-stroke:rgba(173,112,244,.24);--hive-stroke-hot:rgba(204,157,255,.52);--hive-violet:#bd82ff;--hive-cyan:#9b7bff;--hive-green:#65e8ba}
+.hive-app-shell{background:radial-gradient(ellipse at 70% 8%,rgba(105,45,171,.13),transparent 42%),radial-gradient(ellipse at 8% 85%,rgba(74,38,124,.12),transparent 38%),#07040f}
+.hive-ambient-grid{opacity:.22;background-image:linear-gradient(rgba(179,126,244,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(179,126,244,.055) 1px,transparent 1px);background-size:42px 42px;mask-image:radial-gradient(ellipse at 60% 40%,#000 0%,transparent 78%)}
+.hive-main:before{background:radial-gradient(ellipse at 70% 0%,rgba(136,67,210,.17),transparent 38%),radial-gradient(ellipse at 12% 90%,rgba(94,57,161,.12),transparent 35%),radial-gradient(ellipse at 90% 70%,rgba(74,37,120,.1),transparent 32%)}
+.hive-sidebar{background:linear-gradient(180deg,rgba(17,10,30,.99),rgba(7,5,14,.99));border-right-color:rgba(174,115,239,.25);box-shadow:14px 0 52px rgba(0,0,0,.32),inset -1px 0 rgba(206,165,255,.035)}
+.hive-topbar{background:linear-gradient(180deg,rgba(13,8,24,.97),rgba(9,6,17,.88));border-bottom-color:rgba(180,126,242,.2);box-shadow:0 12px 40px rgba(0,0,0,.12)}
+.hive-topbar:after{background:linear-gradient(90deg,transparent,rgba(177,115,245,.62),rgba(135,104,255,.5),transparent);opacity:.8}
+.hive-top-stat{background:linear-gradient(145deg,rgba(31,18,51,.74),rgba(12,8,22,.75));border-color:rgba(180,126,242,.2);box-shadow:inset 0 1px rgba(255,255,255,.035),0 6px 20px rgba(0,0,0,.12)}
+.hive-connect-button{background:linear-gradient(135deg,rgba(131,74,196,.23),rgba(74,44,124,.18));border-color:rgba(190,139,250,.42);color:#e7d3ff;box-shadow:0 0 25px rgba(145,76,219,.13),inset 0 1px rgba(255,255,255,.06)}
+.hive-nav-link{border-radius:7px}
+.hive-nav-link.active{background:linear-gradient(100deg,rgba(149,85,220,.25),rgba(86,50,136,.1));border-color:rgba(194,145,250,.28);box-shadow:inset 2px 0 #c18cff,0 6px 22px rgba(83,38,132,.13)}
+.hive-page-content{max-width:1900px}
+.hive-page-content:before{background:linear-gradient(90deg,rgba(190,140,255,.28),rgba(115,79,190,.05),transparent)}
+.hive-footer{color:#766a8b;border-color:rgba(177,126,244,.2)}
+.hive-ticker{min-height:56px;background:linear-gradient(90deg,rgba(18,10,31,.97),rgba(10,7,18,.96));border-bottom-color:rgba(182,129,244,.22);box-shadow:0 8px 26px rgba(0,0,0,.18),inset 0 1px rgba(255,255,255,.025)}
+.hive-ticker-label{color:#d2b7f2;font-weight:700;letter-spacing:.13em}
+.hive-ticker-mode{color:#8e7ba8}
+.hive-ticker-marquee{animation-duration:135s!important}
+.hive-ticker-group{gap:30px}
+.hive-ticker-item{min-height:38px;padding:5px 13px;gap:9px;border-right-color:rgba(176,125,236,.16);border-radius:6px}
+.hive-ticker-item:hover{background:rgba(155,99,221,.13);box-shadow:0 0 18px rgba(151,88,222,.12)}
+.hive-ticker-item strong{color:#f0e5ff}
+.hive-ticker-item .ticker-price{color:#d7c0fa;font-weight:700}
+.hive-ticker-item .ticker-meta{color:#9788aa}
+.hive-ticker-item .ticker-pair{color:#b79be4}
+.hive-ticker-item .ticker-time{color:#827493}
+.hive-network-tag{background:rgba(125,77,182,.08);border-color:rgba(178,131,238,.2);color:#bca2dc}
+.hive-terminal-dock{border-color:rgba(190,137,251,.38);background:linear-gradient(145deg,rgba(18,11,31,.985),rgba(6,5,13,.985));box-shadow:0 22px 80px rgba(0,0,0,.66),0 0 42px rgba(139,76,214,.16),inset 0 1px rgba(255,255,255,.045)}
+.hive-terminal-head{background:linear-gradient(90deg,rgba(130,72,194,.2),rgba(32,18,52,.56) 52%,rgba(11,8,19,.75));border-bottom-color:rgba(185,132,244,.24)}
+.hive-terminal-title{color:#e0c8ff}
+.hive-terminal-content{color:#b6a8c9}
+.terminal-line b{color:#d5b3ff}
+.terminal-cursor-line{color:#c39af0}
+.terminal-cursor-line i{background:#d3aaff;box-shadow:0 0 12px rgba(195,138,248,.65)}
+.hive-command-hero,.hive-panel-shell,.hive-metric-grid>div{box-shadow:0 18px 55px rgba(0,0,0,.3),inset 0 1px rgba(255,255,255,.035)}
+.hive-panel-shell{background:linear-gradient(155deg,rgba(22,14,37,.94),rgba(9,7,17,.96))!important;border-color:rgba(179,125,239,.2)!important}
+.hive-metric-grid>div{background:linear-gradient(145deg,rgba(31,19,51,.88),rgba(11,8,20,.96))!important;border-color:rgba(179,125,239,.2)!important}
+.hive-command-hero{background:radial-gradient(ellipse at 80% 42%,rgba(155,93,226,.23),transparent 42%),linear-gradient(110deg,rgba(24,14,41,.99),rgba(10,7,19,.97) 64%,rgba(28,14,45,.96));border-color:rgba(194,143,249,.34)}
+.hive-command-hero:before{opacity:.42}
+.hive-command-hero:after{border-color:rgba(190,139,250,.3);box-shadow:0 0 0 32px rgba(168,85,247,.05),0 0 0 72px rgba(168,85,247,.035),0 0 110px rgba(168,85,247,.14),inset 0 0 60px rgba(168,85,247,.18)}
+.hive-hero-copy h2 em{background:linear-gradient(100deg,#f0dcff,#c084fc 48%,#8d78ff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hive-agent-row,.hive-market-row,.hive-position-row{border-bottom-color:rgba(181,129,240,.12)}
+.hive-agent-avatar,.hive-token-avatar{box-shadow:0 0 20px rgba(159,93,222,.08),inset 0 1px rgba(255,255,255,.06)}
+.hive-data-table th{color:#a18eb9;border-bottom-color:rgba(184,130,243,.22)}
+.hive-data-table td{color:#e0d4ef;border-bottom-color:rgba(184,130,243,.1)}
+.hive-verdict{box-shadow:inset 0 1px rgba(255,255,255,.04)}
+.hive-safety-note{background:linear-gradient(90deg,rgba(157,117,49,.07),rgba(25,17,29,.28));border-color:rgba(211,174,103,.2)}
+/* Real registered agents drive the small roaming digital spiders. */
+.hive-crawler-layer{position:fixed;inset:0;z-index:48;pointer-events:none;overflow:hidden}
+.hive-crawler{width:40px;height:36px;opacity:.92;filter:drop-shadow(0 0 8px rgba(188,129,255,.85)) drop-shadow(0 0 18px rgba(125,73,194,.35))}
+.hive-crawler:after{left:19px;top:-46px;height:46px;background:linear-gradient(180deg,transparent,rgba(196,148,255,.72));box-shadow:0 0 7px rgba(171,105,242,.22)}
+.crawler-body{left:13px;top:11px;width:15px;height:16px;background:radial-gradient(circle at 32% 22%,#f0d9ff 0%,#bb83f4 28%,#7134ae 68%,#21102f 100%);border:1px solid #e0c1ff;box-shadow:0 0 12px rgba(184,125,255,.95),inset 0 -3px 6px rgba(16,6,28,.65)}
+.crawler-head{left:16px;top:3px;width:9px;height:9px;background:radial-gradient(circle at 30% 25%,#fff,#d5a5ff 70%);box-shadow:0 0 10px #d5a5ff}
+.crawler-leg{width:15px;height:1.7px;background:linear-gradient(90deg,#f0d7ff,#a76bdd);box-shadow:0 0 5px rgba(190,130,255,.8)}
+.crawler-tag{position:absolute;left:42px;top:11px;white-space:nowrap;padding:3px 6px;border:1px solid rgba(192,139,249,.26);border-radius:4px;background:rgba(12,7,21,.88);color:#d9c0f5;font:7px 'JetBrains Mono',monospace;letter-spacing:.08em;box-shadow:0 5px 18px rgba(0,0,0,.25);opacity:.88}
+.crawler-state-idle .crawler-tag{color:#9e90b0;border-color:rgba(155,139,174,.22)}
+.crawler-state-analyzing .crawler-body,.crawler-state-communicating .crawler-body{box-shadow:0 0 16px rgba(192,139,249,1),0 0 32px rgba(168,85,247,.6)}
+.crawler-state-executing .crawler-body,.crawler-state-approving .crawler-body{box-shadow:0 0 16px rgba(101,232,186,.9),0 0 30px rgba(101,232,186,.35);border-color:#9af4d1}
+.crawler-state-rejecting .crawler-body{box-shadow:0 0 16px rgba(255,113,141,.9);border-color:#ff9caf}
+.crawler-state-idle{opacity:.62}
+.crawler-one{top:20%;left:18%;animation:crawler-route-one 48s linear infinite}
+.crawler-two{top:66%;left:75%;animation:crawler-route-two 58s linear infinite}
+.crawler-three{top:40%;left:91%;animation:crawler-route-three 43s linear infinite}
+@media(max-width:900px){.hive-ticker-marquee{animation-duration:110s!important}.hive-ticker-group{gap:18px}.hive-crawler{opacity:.58;transform:scale(.84)}.crawler-tag{display:none}}
+@media(prefers-reduced-motion:reduce){.hive-ticker-marquee,.hive-crawler,.crawler-leg{animation:none!important}}
+
+
+/* Neural web field — map chrome and readable overlays */
+.hive-web-panel{
+  min-height:640px;
+  border:1px solid rgba(187,133,249,.32)!important;
+  background:
+    radial-gradient(ellipse at 50% 45%,rgba(106,54,166,.18),transparent 58%),
+    linear-gradient(160deg,rgba(18,11,31,.96),rgba(6,5,14,.98))!important;
+  box-shadow:0 28px 90px rgba(0,0,0,.4),0 0 42px rgba(136,76,205,.12),inset 0 1px rgba(238,220,255,.055);
+}
+.hive-web-panel:before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+  background:radial-gradient(circle at 50% 45%,transparent 0 24%,rgba(182,128,245,.035) 24.2%,transparent 24.6%,transparent 38%,rgba(182,128,245,.025) 38.2%,transparent 38.5%);
+}
+.hive-web-panel>div:has(canvas){position:relative;z-index:1}
+.hive-web-heading{
+  display:flex;flex-direction:column;gap:4px;
+  padding:10px 13px;border:1px solid rgba(185,132,245,.24);border-radius:8px;
+  background:linear-gradient(135deg,rgba(20,12,35,.88),rgba(8,6,16,.82));
+  box-shadow:0 10px 30px rgba(0,0,0,.28),inset 0 1px rgba(255,255,255,.04);
+  backdrop-filter:blur(16px);
+}
+.hive-web-heading span{color:#9e80c4;font:8px 'JetBrains Mono',monospace;letter-spacing:.18em}
+.hive-web-heading strong{color:#e8d5ff;font:600 12px 'JetBrains Mono',monospace;letter-spacing:.12em}
+.hive-web-heading small{color:#8f82a5;font:7px 'JetBrains Mono',monospace;letter-spacing:.09em}
+.hive-web-legend{
+  background:linear-gradient(135deg,rgba(20,12,35,.94),rgba(7,6,15,.94))!important;
+  border:1px solid rgba(184,132,245,.25)!important;
+  box-shadow:0 15px 40px rgba(0,0,0,.42),0 0 24px rgba(139,76,208,.12),inset 0 1px rgba(255,255,255,.05);
+  backdrop-filter:blur(18px);
+}
+.hive-web-legend .text-hive-text{color:#e4d3f7}
+.hive-web-legend .font-medium{color:#c8b6dc;font-size:10px}
+.hive-web-legend .font-medium:hover{color:#f0dfff}
+.hive-network-stage{
+  border-color:rgba(185,132,245,.22);
+  background:radial-gradient(ellipse at 50% 48%,rgba(108,54,171,.22),transparent 62%),linear-gradient(180deg,rgba(12,7,23,.82),rgba(5,4,12,.98));
+  box-shadow:inset 0 0 90px rgba(120,68,181,.07),0 14px 40px rgba(0,0,0,.24);
+}
+.hive-node-selection{padding:9px 12px;border:1px solid rgba(187,133,249,.18);border-radius:7px;background:rgba(19,11,32,.65)}
+@media(max-width:760px){
+  .hive-web-panel{min-height:490px}
+  .hive-web-heading{top:12px!important;left:12px!important;padding:7px 9px}
+  .hive-web-heading small{display:none}
+  .hive-web-legend{padding:8px!important}
+}
+
+
+/* Additional crawler lanes for the full registered agent team */
+.hive-crawler:nth-child(4){top:12%;left:58%;animation-duration:52s}
+.hive-crawler:nth-child(5){top:82%;left:34%;animation-duration:61s}
+.hive-crawler:nth-child(6){top:31%;left:82%;animation-duration:47s}
+.hive-crawler:nth-child(7){top:57%;left:9%;animation-duration:56s}
+.hive-crawler:nth-child(8){top:88%;left:84%;animation-duration:64s}
+@media(max-width:900px){.hive-crawler:nth-child(n+5){display:none}}

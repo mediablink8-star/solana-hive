@@ -35,6 +35,27 @@ export interface WSMessage {
 // All browser requests use the same-origin Next.js proxy. Credentials stay server-side.
 const API_BASE = '/api/backend';
 
+export interface TokenChartCandle {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface TokenChartResponse {
+  mint: string;
+  poolAddress: string | null;
+  poolName: string | null;
+  timeframe: string;
+  source: string;
+  updatedAt: string;
+  stale?: boolean;
+  fallback?: boolean;
+  candles: TokenChartCandle[];
+}
+
 export interface ScannerStatus {
   status: 'waiting' | 'scanning' | 'healthy' | 'error';
   lastStartedAt: string | null;
@@ -52,6 +73,37 @@ export interface SystemEvent {
   type: string;
   payload: Record<string, unknown>;
   created_at: string;
+}
+
+export interface RiskStatus {
+  canOpenTrade: boolean;
+  blockedReasons: string[];
+  tradingPaused: boolean;
+  dailyNetPnl: number;
+  weeklyNetPnl: number;
+  dailyLossLimitSol: number;
+  weeklyLossLimitSol: number;
+  dailyLimitHit: boolean;
+  weeklyLimitHit: boolean;
+  consecutiveLosses: number;
+  cooldownActive: boolean;
+  cooldownUntil: string | null;
+  openPositions: number;
+  maxPositions: number;
+  openExposure: number;
+  maxExposure: number;
+  unpricedOpenPositions: number;
+  maxRiskPerTrade: number;
+}
+export interface SystemReadiness {
+  paperTradingOnly: boolean;
+  liveExecutionEnabled: boolean;
+  agentRuntime: string;
+  externalAgentBridgeConfigured: boolean;
+  durableStorageConfirmed: boolean;
+  storageMode: string;
+  providerScanIntervalMs: number;
+  generatedAt: string;
 }
 
 class ApiClient {
@@ -94,6 +146,10 @@ class ApiClient {
   async getTokens(): Promise<Token[]> {
     return this.request<Token[]>('/tokens');
   }
+  async getTokenChart(mint: string, timeframe: string): Promise<TokenChartResponse> {
+    return this.request<TokenChartResponse>(`/chart/${encodeURIComponent(mint)}?timeframe=${encodeURIComponent(timeframe)}`);
+  }
+
 
   async getScannerStatus(): Promise<ScannerStatus> {
     return this.request<ScannerStatus>('/scanner/status');
@@ -160,6 +216,19 @@ class ApiClient {
   async getPortfolioConfig(): Promise<PortfolioConfig> {
     const portfolio = await this.getPortfolio();
     return portfolio.config;
+  }
+
+  async getRiskStatus(): Promise<RiskStatus> {
+    return this.request<RiskStatus>('/risk/status');
+  }
+  async getSystemReadiness(): Promise<SystemReadiness> {
+    return this.request<SystemReadiness>('/system/readiness');
+  }
+  async killSwitch(reason = 'Manual pause from Risk Management'): Promise<{ ok: boolean; tradingPaused: boolean }> {
+    return this.request('/kill-switch', { method:'POST', body:JSON.stringify({ reason }) });
+  }
+  async resumePaperTrading(): Promise<{ ok: boolean; tradingPaused: boolean }> {
+    return this.request('/resume-trading', { method:'POST', body:JSON.stringify({ confirmation:'RESUME PAPER TRADING' }) });
   }
 
   // Paper Trading

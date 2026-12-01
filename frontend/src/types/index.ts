@@ -5,6 +5,8 @@ export interface Token {
   price: number;
   liquidity: number;
   updated_at: string;
+  first_seen_at?: string;
+  detected_at?: string;
   volume24h?: number;
   priceChange24h?: number;
   holders?: number;
