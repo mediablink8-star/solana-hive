@@ -447,12 +447,17 @@ app.get("/chart/:mint", async (req,res,next) => {
       "GeckoTerminal token pools"
     );
     const pools=Array.isArray(poolResponse.data) ? poolResponse.data : [];
-    const pool=pools
-      .filter(item => item?.attributes?.address)
-      .sort((a,b)=>num(b.attributes?.reserve_in_usd)-num(a.attributes?.reserve_in_usd))[0];
-    if (!pool) return res.status(404).json({error:"No indexed GeckoTerminal liquidity pool was found for this token yet"});
+    const tokenPools=pools.map(item => {
+      const baseId=String(item.relationships?.base_token?.data?.id || "").replace(/^solana_/, "");
+      const quoteId=String(item.relationships?.quote_token?.data?.id || "").replace(/^solana_/, "");
+      const tokenSide=baseId===mint ? "base" : quoteId===mint ? "quote" : null;
+      return { item, tokenSide };
+    }).filter(entry => entry.tokenSide && entry.item?.attributes?.address);
+    const selectedPool=tokenPools.sort((a,b)=>num(b.item.attributes?.reserve_in_usd)-num(a.item.attributes?.reserve_in_usd))[0];
+    if (!selectedPool) return res.status(404).json({error:"No indexed liquidity pool with a resolvable token side was found for this mint yet"});
+    const pool=selectedPool.item;
     const poolAddress=pool.attributes.address;
-    const url=`https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/${selected.timeframe}?aggregate=${selected.aggregate}&limit=200&currency=usd&token=base`;
+    const url=`https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/${selected.timeframe}?aggregate=${selected.aggregate}&limit=200&currency=usd&token=${selectedPool.tokenSide}`;
     const history=await fetchDex(url,"GeckoTerminal OHLCV");
     const rows=history.data?.attributes?.ohlcv_list;
     if (!Array.isArray(rows)) throw new Error("GeckoTerminal returned an unexpected OHLCV response");
