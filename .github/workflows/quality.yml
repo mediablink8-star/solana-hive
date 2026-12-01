@@ -43,7 +43,7 @@ jobs:
       - name: Install frontend dependencies and reconcile lockfile
         run: |
           npm install --no-audit --no-fund
-          npm audit fix --no-fund || true
+          timeout 90s npm audit fix --no-fund || true
         working-directory: frontend
       - name: Generate dependency audit report
         working-directory: frontend
