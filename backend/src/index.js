@@ -277,10 +277,22 @@ async function scanTokens() {
     if (!old || token.liquidity > old.liquidity) best.set(token.mint, token);
   }
   const scanned = [];
+  const discovered = [];
   for (const token of best.values()) {
     const idx = db.tokens.findIndex(t => t.mint === token.mint);
-    if (idx >= 0) db.tokens[idx] = { ...db.tokens[idx], ...token };
-    else db.tokens.push(token);
+    if (idx >= 0) {
+      const existing = db.tokens[idx];
+      db.tokens[idx] = {
+        ...existing,
+        ...token,
+        first_seen_at: existing.first_seen_at || existing.updated_at || now(),
+      };
+    } else {
+      const detectedAt = now();
+      const discoveredToken = { ...token, first_seen_at: detectedAt, detected_at: detectedAt };
+      db.tokens.push(discoveredToken);
+      discovered.push(discoveredToken);
+    }
     scanned.push(token);
   }
   db.tokens.sort((a,b) => num(b.liquidity)-num(a.liquidity));
@@ -291,8 +303,22 @@ async function scanTokens() {
   scannerStatus.lastError = null;
   scannerStatus.source = source;
   scannerStatus.scanned = scanned.length;
-  console.log("Market scan completed:", { scanned:scanned.length, source });
-  recordEvent("scan_completed", { scanned:scanned.length, source });
+  console.log("Market scan completed:", { scanned:scanned.length, newlyDiscovered:discovered.length, source });
+  for (const token of discovered) {
+    recordEvent("token_discovered", {
+      mint: token.mint,
+      symbol: token.symbol,
+      name: token.name,
+      price: token.price,
+      liquidity: token.liquidity,
+      volume24h: token.volume24h,
+      pairAddress: token.pairAddress || null,
+      dexId: token.dexId || source,
+      detected_at: token.detected_at,
+      source,
+    });
+  }
+  recordEvent("scan_completed", { scanned:scanned.length, newlyDiscovered:discovered.length, source });
   broadcast({ type:"scan", payload:{ scanned:scanned.length, source }, timestamp:now() });
   createSnapshot();
   return scanned.length;
