@@ -64,7 +64,7 @@ export default function PortfolioAnalyticsClient() {
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Portfolio Analytics</h1>
-          <p className="mt-1 text-hive-textDim">Realized results, live position marks, and persisted equity snapshots</p>
+          <p className="mt-1 text-hive-textDim">Realized results, live position marks, and recorded equity snapshots</p>
         </div>
         <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">BACKEND DATA · 15S REFRESH</span>
       </header>
@@ -80,7 +80,7 @@ export default function PortfolioAnalyticsClient() {
 
       <GlassPanel variant="strong" glow="cyan" className="p-5">
         <div className="flex items-center justify-between gap-3 mb-4">
-          <h2 className="font-semibold text-hive-text">Persisted Equity History</h2>
+          <h2 className="font-semibold text-hive-text">Recorded Equity History</h2>
           <span className="text-xs font-mono text-hive-textDim">{snapshots.length} snapshots</span>
         </div>
         {equityData.length > 1 ? <EquityCurveChart data={equityData} /> :
