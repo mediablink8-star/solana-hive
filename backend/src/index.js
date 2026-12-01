@@ -421,6 +421,59 @@ app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", ti
 app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), time:now() }));
 app.use(requireApiKey);
 
+const chartCache = new Map();
+const chartTimeframes = {
+  "1m": { timeframe:"minute", aggregate:1 },
+  "5m": { timeframe:"minute", aggregate:5 },
+  "15m": { timeframe:"minute", aggregate:15 },
+  "1h": { timeframe:"hour", aggregate:1 },
+  "4h": { timeframe:"hour", aggregate:4 },
+  "1d": { timeframe:"day", aggregate:1 }
+};
+app.get("/chart/:mint", async (req,res,next) => {
+  try {
+    const mint=String(req.params.mint || "");
+    const selected=chartTimeframes[String(req.query.timeframe || "5m")];
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return res.status(400).json({error:"A valid Solana mint address is required"});
+    if (!selected) return res.status(400).json({error:"Unsupported chart timeframe"});
+    const cacheKey=mint+":"+String(req.query.timeframe || "5m");
+    const cached=chartCache.get(cacheKey);
+    if (cached && Date.now()-cached.at<15000) return res.json(cached.data);
+
+    // Resolve the actual liquidity pool for this mint. Never fabricate candles
+    // or substitute another token's chart when market history is unavailable.
+    const poolResponse=await fetchDex(
+      `https://api.geckoterminal.com/api/v2/networks/solana/tokens/${encodeURIComponent(mint)}/pools?page=1`,
+      "GeckoTerminal token pools"
+    );
+    const pools=Array.isArray(poolResponse.data) ? poolResponse.data : [];
+    const pool=pools
+      .filter(item => item?.attributes?.address)
+      .sort((a,b)=>num(b.attributes?.reserve_in_usd)-num(a.attributes?.reserve_in_usd))[0];
+    if (!pool) return res.status(404).json({error:"No indexed GeckoTerminal liquidity pool was found for this token yet"});
+    const poolAddress=pool.attributes.address;
+    const url=`https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/${selected.timeframe}?aggregate=${selected.aggregate}&limit=200&currency=usd&token=base`;
+    const history=await fetchDex(url,"GeckoTerminal OHLCV");
+    const rows=history.data?.attributes?.ohlcv_list;
+    if (!Array.isArray(rows)) throw new Error("GeckoTerminal returned an unexpected OHLCV response");
+    const candles=rows.map(row=>({
+      time:Number(row[0]), open:Number(row[1]), high:Number(row[2]),
+      low:Number(row[3]), close:Number(row[4]), volume:Number(row[5])
+    })).filter(row=>Number.isFinite(row.time)&&row.time>0&&[row.open,row.high,row.low,row.close,row.volume].every(Number.isFinite))
+      .sort((a,b)=>a.time-b.time);
+    const data={
+      mint, poolAddress, poolName:pool.attributes.name || null,
+      timeframe:String(req.query.timeframe || "5m"),
+      source:"GeckoTerminal",
+      updatedAt:now(),
+      candles
+    };
+    chartCache.set(cacheKey,{at:Date.now(),data});
+    res.json(data);
+  } catch(error) {
+    next(error);
+  }
+});
 app.get("/agents", (_req,res) => res.json(db.agents));
 app.get("/tokens", (_req,res) => res.json(
   freshTokens().sort((a,b) => num(b.liquidity)-num(a.liquidity))
