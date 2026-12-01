@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { useTokens, useWebSocket, usePortfolio } from '@/hooks/useApi';
+import { useTokens, useWebSocket, usePortfolio, useAnalysisCycle } from '@/hooks/useApi';
 import { clsx } from 'clsx';
 import type { Token } from '@/types';
 import { 
@@ -17,11 +17,13 @@ export default function TokenScannerClient() {
   const { tokens, refetch, error: tokensError, lastUpdate } = useTokens();
   const { wsConnected, connectionMode, lastHeartbeat } = useWebSocket();
   const { paperTrade } = usePortfolio();
+  const { runAnalysis } = useAnalysisCycle();
   const [search, setSearch] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof Token; direction: 'asc' | 'desc' } | null>(null);
   const [selectedToken, setSelectedToken] = useState<Token | null>(null);
   const [showUnknown, setShowUnknown] = useState(false);
   const [paperTradeState, setPaperTradeState] = useState<{ loading: boolean; error?: string; success?: boolean }>({ loading: false });
+  const [screeningState, setScreeningState] = useState<{ loading: boolean; error?: string; success?: boolean }>({ loading: false });
 
   const filteredTokens = useMemo(() => {
     let result = tokens;
@@ -104,6 +106,18 @@ export default function TokenScannerClient() {
       }
     } catch (error) {
       setPaperTradeState({ loading: false, error: error instanceof Error ? error.message : 'Trade failed' });
+    }
+  };
+
+  const handleRunScreening = async () => {
+    if (!selectedToken || screeningState.loading) return;
+    setScreeningState({ loading: true });
+    try {
+      await runAnalysis(selectedToken.mint);
+      setScreeningState({ loading: false, success: true });
+      window.setTimeout(() => setScreeningState({ loading: false }), 3000);
+    } catch (error) {
+      setScreeningState({ loading: false, error: error instanceof Error ? error.message : 'Screening failed' });
     }
   };
 
@@ -460,11 +474,11 @@ export default function TokenScannerClient() {
               </GlassCard>
 
               <div className="flex gap-3 pt-2">
-                <button className="flex-1 glass px-4 py-3 rounded-xl border border-hive-border/50 hover:border-cyan/30 hover:border-glow-cyan transition-all flex items-center justify-center gap-2 text-sm font-medium">
+                <button onClick={handleRunScreening} disabled={screeningState.loading} className="flex-1 glass px-4 py-3 rounded-xl border border-hive-border/50 hover:border-cyan/30 hover:border-glow-cyan transition-all flex items-center justify-center gap-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed">
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
-                  Run Analysis
+                  {screeningState.loading ? 'Screening…' : screeningState.success ? 'Screening queued' : screeningState.error ? 'Retry screening' : 'Run screening'}
                 </button>
                 <button 
                   onClick={handlePaperTrade}
@@ -495,6 +509,7 @@ export default function TokenScannerClient() {
                   {paperTradeState.loading && 'Processing...'}
                 </button>
               </div>
+              <p className="px-1 pt-2 text-[10px] text-hive-textDim">Runs the current backend screening rules. The OpenBot agent team is not connected yet.</p>
             </div>
           </div>
         </div>

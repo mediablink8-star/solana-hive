@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, type RiskStatus, type SystemEvent, type SystemReadiness } from '@/lib/api';
 import type { AgentDecision, Portfolio, PortfolioReconciliation } from '@/types';
 
-function sol(value: number | undefined) {
+function sol(value: number | null | undefined) {
   return typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(4)} SOL` : '—';
 }
 
@@ -168,7 +168,7 @@ export default function RiskManagementClient() {
             return <div key={position.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
               <div><p className="font-medium text-hive-text">{position.symbol || position.mint.slice(0, 10)}</p><p className="text-xs text-hive-textDim font-mono">{position.mint}</p></div>
               <div><p className="text-xs text-hive-textDim">Cost basis</p><p className="font-mono text-sm">{sol(position.currentExposure)}</p></div>
-              <div><p className="text-xs text-hive-textDim">Unrealized P&L</p><p className={`font-mono text-sm ${(position.unrealized_pnl || 0) >= 0 ? 'text-green' : 'text-red'}`}>{sol(position.unrealized_pnl)}</p></div>
+              <div><p className="text-xs text-hive-textDim">Unrealized P&L</p><p className={`font-mono text-sm ${position.mark_status === 'unavailable' || position.unrealized_pnl == null ? 'text-hive-textDim' : position.unrealized_pnl >= 0 ? 'text-green' : 'text-red'}`}>{position.mark_status === 'unavailable' || position.unrealized_pnl == null ? 'Waiting for fresh price' : sol(position.unrealized_pnl)}</p></div>
               <span className={`px-2 py-1 rounded-full text-xs font-mono border ${withinCap ? 'border-green/30 text-green' : 'border-red/30 text-red'}`}>{withinCap ? 'WITHIN CAP' : 'CHECK EXPOSURE'}</span>
             </div>;
           })}

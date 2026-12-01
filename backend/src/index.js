@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import path from "node:path";
 import crypto from "node:crypto";
 import { evaluateRiskState, sizePaperTrade } from "./risk.js";
+import { estimatePaperFill } from "./execution.js";
+import { normalizeRugCheckReport } from "./security.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -381,24 +383,93 @@ function freshTokens() {
 function findToken(mint) {
   return freshTokens().find(token => token.mint === mint);
 }
+const RUGCHECK_CACHE_MS = 10 * 60 * 1000;
+const RUGCHECK_FAILURE_CACHE_MS = 60 * 1000;
+const rugcheckInflight = new Map();
+let rugcheckQueue = Promise.resolve();
+let lastRugcheckRequestAt = 0;
+
+function requestRugCheckReport(mint) {
+  const task = rugcheckQueue.then(async () => {
+    const wait = Math.max(0, 1050 - (Date.now() - lastRugcheckRequestAt));
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    lastRugcheckRequestAt = Date.now();
+    const headers = { accept:"application/json", "user-agent":"SolanaHive/1.0" };
+    if (process.env.RUGCHECK_API_KEY) headers["X-API-KEY"] = process.env.RUGCHECK_API_KEY;
+    const url = "https://api.rugcheck.xyz/v1/tokens/" + encodeURIComponent(mint) + "/report";
+    const response = await fetch(url, { headers, signal:AbortSignal.timeout(12000) });
+    if (!response.ok) throw new Error("RugCheck returned HTTP " + response.status);
+    const report = await response.json();
+    if (!report || typeof report !== "object" || (report.mint && report.mint !== mint)) {
+      throw new Error("RugCheck returned an invalid or mismatched token report");
+    }
+    return report;
+  });
+  rugcheckQueue = task.catch(() => {});
+  return task;
+}
+
+async function enrichTokenSecurity(token) {
+  const existing = token.rugcheck;
+  const checkedAt = Date.parse(existing?.lastAttemptAt || existing?.checkedAt || "");
+  const age = Date.now() - checkedAt;
+  const ttl = existing?.status === "ok" ? RUGCHECK_CACHE_MS : RUGCHECK_FAILURE_CACHE_MS;
+  if (Number.isFinite(checkedAt) && age >= 0 && age < ttl) return existing;
+  if (rugcheckInflight.has(token.mint)) return rugcheckInflight.get(token.mint);
+  const task = (async () => {
+    try {
+      const report = await requestRugCheckReport(token.mint);
+      token.rugcheck = normalizeRugCheckReport(report, now());
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "RugCheck request failed";
+      const lastGoodReport = existing && (existing.status === "ok" || existing.status === "stale");
+      token.rugcheck = lastGoodReport
+        ? { ...existing, status:"stale", lastError:message, lastAttemptAt:now() }
+        : { status:"unavailable", source:"RugCheck", checkedAt:now(), lastAttemptAt:now(), error:message };
+    }
+    saveDb();
+    return token.rugcheck;
+  })();
+  rugcheckInflight.set(token.mint, task);
+  try { return await task; }
+  finally { rugcheckInflight.delete(token.mint); }
+}
+
 function openPositions() { return db.positions.filter(p => p.status === "open" && p.qty > 0); }
 function publicPosition(p) {
   const token = findToken(p.mint);
-  const price = num(token?.priceSol, p.entry_price);
-  const value = p.qty * price;
+  const updatedAt = Date.parse(token?.updated_at || "");
+  const hasFreshMark = Boolean(token && num(token.priceSol) > 0 && Number.isFinite(updatedAt) && updatedAt >= Date.now() - 3 * 60 * 1000 && updatedAt <= Date.now() + 30000);
+  const price = hasFreshMark ? Number(token.priceSol) : null;
+  const value = hasFreshMark ? p.qty * price : null;
   const cost = num(p.sol_invested) * (p.qty / (p.original_qty || p.qty || 1));
-  const pnl = value - cost;
-  return { ...p, symbol:token?.symbol || p.symbol || "UNKNOWN", current_price:price, market_value:round(value), unrealized_pnl:round(pnl), unrealized_pnl_pct:cost ? round(pnl/cost*100,4) : 0 };
+  const pnl = value === null ? null : value - cost;
+  return {
+    ...p, symbol:token?.symbol || p.symbol || "UNKNOWN",
+    current_price:price, market_value:value === null ? null : round(value),
+    unrealized_pnl:pnl === null ? null : round(pnl),
+    unrealized_pnl_pct:pnl === null ? null : cost ? round(pnl/cost*100,4) : 0,
+    mark_status:hasFreshMark ? "fresh" : "unavailable",
+  };
 }
 function createSnapshot() {
   const cfg = db.portfolio_config;
   const open = openPositions();
-  const marketValue = open.reduce((sum,p) => sum + num(p.qty) * num(findToken(p.mint)?.priceSol, p.entry_price), 0);
+  const marked = open.map(position => ({ position, token:findToken(position.mint) }));
+  const unpricedPositions = marked.filter(({token}) => !token || !(num(token.priceSol) > 0)).length;
+  const marketValue = marked.reduce((sum,{position,token}) => sum + (token && num(token.priceSol) > 0 ? num(position.qty) * num(token.priceSol) : 0), 0);
   const cost = open.reduce((sum,p) => sum + num(p.sol_invested) * (num(p.qty)/(num(p.original_qty)||num(p.qty)||1)), 0);
-  const equity = round(num(cfg.balance) + marketValue);
-  const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
-  const peak = Math.max(previousPeak,equity);
-  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens(), storageConfirmed:hasDurableStorage(), storageConfirmed:hasDurableStorage().length, positions:open.length };
+  const equity = unpricedPositions ? null : round(num(cfg.balance) + marketValue);
+  const previousPeak = db.snapshots.reduce((peak,s) => Number.isFinite(Number(s.equity)) ? Math.max(peak,Number(s.equity)) : peak, num(cfg.initial_balance,1));
+  const peak = equity === null ? previousPeak : Math.max(previousPeak,equity);
+  const snapshot = {
+    id:Date.now(), ts:now(), balance:round(cfg.balance), equity,
+    unrealizedPnl:unpricedPositions ? null : round(marketValue-cost),
+    pnl:equity === null ? null : round(equity-num(cfg.initial_balance,1)),
+    drawdown:equity === null ? null : peak>0 ? round((peak-equity)/peak,6) : 0,
+    tokens:freshTokens().length, storageConfirmed:hasDurableStorage(),
+    positions:open.length, unpricedPositions,
+  };
   db.snapshots.push(snapshot);
   db.snapshots = db.snapshots.slice(-1000);
   saveDb();
@@ -600,9 +671,11 @@ async function scanGeckoTerminal() {
 }
 function executePaperExit(pos, qty, marketPrice, reason = "manual_exit") {
   if (!pos || pos.status !== "open" || !(qty > 0) || qty > pos.qty + 1e-12 || !(marketPrice > 0)) return null;
-  const slippageRate = 0.005, feeRate = 0.0025;
-  const exitPrice = marketPrice * (1 - slippageRate);
-  const gross = qty * exitPrice, fee = gross * feeRate, proceeds = gross - fee;
+  const token = findToken(pos.mint);
+  const fill = estimatePaperFill({ side:"sell", quantity:qty, marketPriceSol:marketPrice, liquidityUsd:token?.liquidity, solUsd:token?.solUsd });
+  if (!fill.accepted) return null;
+  const exitPrice = fill.executionPriceSol;
+  const gross = qty * exitPrice, fee = fill.feeSol, proceeds = gross - fee;
   const allocatedEntry = pos.sol_invested * (qty / (pos.original_qty || pos.qty));
   const realized = proceeds - allocatedEntry;
   const slippageCost = qty * (marketPrice - exitPrice);
@@ -614,11 +687,11 @@ function executePaperExit(pos, qty, marketPrice, reason = "manual_exit") {
   pos.updated_at = now();
   if (pos.qty <= 1e-12) { pos.qty = 0; pos.status = "closed"; pos.closed_at = now(); }
   db.portfolio_config.balance = round(db.portfolio_config.balance + proceeds);
-  addLedger("paper_sell", proceeds, { positionId:pos.id, mint:pos.mint, qty, price:exitPrice, fee, realizedPnl:realized, slippageCost:round(slippageCost), reason });
+  addLedger("paper_sell", proceeds, { positionId:pos.id, mint:pos.mint, qty, price:exitPrice, fee, realizedPnl:realized, slippageCost:round(slippageCost), priceImpactRate:fill.priceImpactRate, reason });
   saveDb();
   recordEvent(reason === "stop_loss" || reason === "take_profit" ? "paper_auto_exit" : "paper_position_reduced", { positionId:pos.id, mint:pos.mint, qty, proceeds, realizedPnl:realized, reason });
   createSnapshot();
-  return { ok:true, positionId:pos.id, qty, exitPrice, proceeds, fee, realizedPnl:round(realized), remainingQty:pos.qty, status:pos.status, balance:db.portfolio_config.balance, reason };
+  return { ok:true, positionId:pos.id, qty, exitPrice, proceeds, fee, realizedPnl:round(realized), remainingQty:pos.qty, status:pos.status, balance:db.portfolio_config.balance, reason, execution:fill };
 }
 function manageOpenPositions() {
   const stopLoss = Math.max(0, num(db.portfolio_config.stop_loss, 0.15));
@@ -746,7 +819,12 @@ function analyseToken(token) {
   if (txns < 20) flags.push("Low 24h transaction activity");
   if (sells > 0 && buys/sells > 5) flags.push("Buy/sell imbalance");
   if (!vol) flags.push("No reported 24h volume");
-  const audit = token.audit || {};
+  const rugcheck = token.rugcheck?.status === "ok" ? token.rugcheck : null;
+  const audit = { ...(token.audit || {}),
+    mintAuthorityDisabled:(token.audit || {}).mintAuthorityDisabled ?? rugcheck?.mintAuthorityDisabled,
+    freezeAuthorityDisabled:(token.audit || {}).freezeAuthorityDisabled ?? rugcheck?.freezeAuthorityDisabled,
+    topHoldersPercentage:(token.audit || {}).topHoldersPercentage ?? rugcheck?.topHoldersPercentage,
+  };
   const auditCoverage = {
     mintAuthorityKnown:typeof audit.mintAuthorityDisabled === "boolean",
     freezeAuthorityKnown:typeof audit.freezeAuthorityDisabled === "boolean",
@@ -759,6 +837,23 @@ function analyseToken(token) {
   if (audit.mintAuthorityDisabled === false) flags.push("Mint authority is still enabled");
   if (audit.freezeAuthorityDisabled === false) flags.push("Freeze authority is still enabled");
   if (num(audit.topHoldersPercentage) >= 50) flags.push("Top holders control at least 50% of supply");
+  const rugcheckRisks = Array.isArray(rugcheck?.risks) ? rugcheck.risks : [];
+  const rugcheckDangerCount = rugcheckRisks.filter(risk => String(risk.level).toLowerCase() === "danger").length;
+  for (const risk of rugcheckRisks) {
+    const level = String(risk.level || "").toLowerCase();
+    if (level === "danger") flags.push("RugCheck danger: " + risk.name);
+    else if (level === "warn") flags.push("RugCheck warning: " + risk.name);
+  }
+  const extensionNames = Array.isArray(rugcheck?.tokenExtensions) ? rugcheck.tokenExtensions : [];
+  const normalizedExtensions = extensionNames.map(name => String(name).toLowerCase().replace(/[^a-z]/g, ""));
+  const tokenProgram = String(rugcheck?.tokenProgram || "");
+  const token2022 = tokenProgram === "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" || tokenProgram.toLowerCase().includes("token-2022");
+  const extensionReviewRequired = token2022 && normalizedExtensions.length > 0;
+  const dangerousExtension = normalizedExtensions.some(name => ["permanentdelegate", "nontransferable", "transferhook"].includes(name));
+  if (extensionReviewRequired) flags.push("Token-2022 extensions require manual review: " + extensionNames.join(", "));
+  if (rugcheck?.tokenMetaMutable === true) flags.push("Token metadata is mutable");
+  if (num(rugcheck?.insiderNetworksDetected) > 0) flags.push("RugCheck detected " + num(rugcheck.insiderNetworksDetected) + " active insider accounts");
+  if (rugcheck?.normalizedScore !== null && rugcheck?.normalizedScore !== undefined && rugcheck.normalizedScore >= 40) flags.push("RugCheck risk score elevated (" + rugcheck.normalizedScore + "/100)");
   if (num(token.organicScore) > 0 && num(token.organicScore) < 20) flags.push("Very low organic trading score");
   if (token.isVerified === false) flags.push("Not verified by Jupiter");
 
@@ -777,12 +872,16 @@ function analyseToken(token) {
   if (num(audit.topHoldersPercentage) >= 70) score -= 20;
   if (num(token.organicScore) > 0 && num(token.organicScore) < 20) score -= 10;
   if (token.isVerified === false) score -= 3;
+  if (rugcheck?.normalizedScore !== null && rugcheck?.normalizedScore !== undefined) score -= Math.round(rugcheck.normalizedScore * 0.3);
+  if (rugcheckDangerCount) score -= Math.min(20, rugcheckDangerCount * 10);
+  if (extensionReviewRequired) score -= 10;
+  if (rugcheck?.tokenMetaMutable === true) score -= 5;
   score = Math.round(Math.max(0,Math.min(100,score)));
-  const critical = liq < 5000 || change <= -70 || (fdv > 0 && liq > 0 && fdv/liq > 250) || audit.isSus === true || audit.mintAuthorityDisabled === false || audit.freezeAuthorityDisabled === false || num(audit.topHoldersPercentage) >= 70;
+  const critical = liq < 5000 || change <= -70 || (fdv > 0 && liq > 0 && fdv/liq > 250) || audit.isSus === true || audit.mintAuthorityDisabled === false || audit.freezeAuthorityDisabled === false || num(audit.topHoldersPercentage) >= 70 || num(rugcheck?.normalizedScore) >= 70 || rugcheckDangerCount > 0 || dangerousExtension;
   const auditComplete = auditCoverage.mintAuthorityKnown && auditCoverage.freezeAuthorityKnown && auditCoverage.holderConcentrationKnown;
-  const recommendation = critical || score < 45 ? "REJECT" : score >= 70 && flags.length <= 1 && auditComplete ? "BUY" : "HOLD";
+  const recommendation = critical || score < 45 ? "REJECT" : score >= 70 && flags.length <= 1 && auditComplete && Boolean(rugcheck) && !extensionReviewRequired ? "BUY" : "HOLD";
   const confidence = Math.round(Math.max(5, Math.min(95, 50 + Math.abs(score-50)*0.8 + (txns > 100 ? 5 : 0) - Object.values(auditCoverage).filter(known => !known).length * 12)));
-  return { score, recommendation, confidence, flags, metrics:{ liquidity:liq, volume24h:vol, priceChange24h:change, transactions24h:txns, buys24h:buys, sells24h:sells, fdv, fdvToLiquidity:fdv && liq ? round(fdv/liq,2) : null, organicScore:num(token.organicScore), holderCount:num(token.holderCount), isVerified:token.isVerified ?? null, auditCoverage, audit } };
+  return { score, recommendation, confidence, flags, metrics:{ liquidity:liq, volume24h:vol, priceChange24h:change, transactions24h:txns, buys24h:buys, sells24h:sells, fdv, fdvToLiquidity:fdv && liq ? round(fdv/liq,2) : null, organicScore:num(token.organicScore), holderCount:num(rugcheck?.holderCount, num(token.holderCount)), isVerified:token.isVerified ?? null, auditCoverage, audit, rugcheck:token.rugcheck || {status:"not_checked"} } };
 }
 function addDecision(mint, agent, findings, confidence, recommendation, analysis) {
   const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint, agent, findings, confidence, recommendation, score:analysis.score, risk_flags:analysis.flags, created_at:now() };
@@ -790,9 +889,10 @@ function addDecision(mint, agent, findings, confidence, recommendation, analysis
   if (db.decisions.length > 5000) db.decisions = db.decisions.slice(-5000);
   return decision;
 }
-function runAnalysis(mint) {
+async function runAnalysis(mint) {
   const token = findToken(mint);
   if (!token) throw Object.assign(new Error("Token not found. Run a scan first."), { status:404 });
+  await enrichTokenSecurity(token);
   const a = analyseToken(token);
   const txns = a.metrics.transactions24h;
   const entries = [
@@ -1024,36 +1124,50 @@ app.post("/scan", async (_req,res,next) => {
   }
 });
 app.get("/decisions", (req,res) => { const limit=Math.min(500,Math.max(1,num(req.query.limit,200))); res.json(db.decisions.slice().reverse().slice(0,limit)); });
-app.post("/analysis-cycle", (req,res,next) => { try { if(!req.body?.mint) return res.status(400).json({error:"mint is required"}); res.json(runAnalysis(req.body.mint)); } catch(e) { next(e); } });
+app.post("/analysis-cycle", async (req,res,next) => { try { if(!req.body?.mint) return res.status(400).json({error:"mint is required"}); res.json(await runAnalysis(req.body.mint)); } catch(e) { next(e); } });
 app.get("/score/:mint", (req,res) => { const token=findToken(req.params.mint); if(!token) return res.status(404).json({error:"Token not found"}); res.json({mint:token.mint,...analyseToken(token),timestamp:now()}); });
-
-app.post("/paper-trade", (req,res) => {
-  const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
-  const requested=num(req.body?.solAmount, cfg.balance*cfg.max_alloc);
-  if(!token) return res.status(404).json({error:"Token not found"});
-  if(!(token.priceSol>0)) return res.status(400).json({error:"Token is missing a valid SOL-denominated reference price. Run a fresh market scan."});
-  if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
-  const risk=analyseToken(token);
-  if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by market risk screen",risk});
-  const sizing=sizePaperTrade({ requested, portfolio:cfg, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage() });
-  if (!sizing.canOpenTrade) return res.status(423).json({error:"Paper trade blocked by portfolio risk controls",risk:sizing});
-  const amount=sizing.amount;
-  if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"No available paper allocation under current risk limits",risk:sizing});
-  const feeRate=0.0025, slippageRate=0.005, execPrice=token.priceSol*(1+slippageRate);
-  const fee=amount*feeRate, qty=(amount-fee)/execPrice;
-  const slippageCost=qty*(execPrice-token.priceSol);
-  if(!Number.isFinite(qty) || qty<=0) return res.status(400).json({error:"Invalid calculated order quantity"});
-  const id=Date.now()+Math.floor(Math.random()*10000);
-  const pos={id,mint,symbol:token.symbol,qty,original_qty:qty,entry_price:execPrice,sol_invested:amount,entry_fee:fee,exit_qty:0,realized_pnl:0,status:"open",created_at:now()};
-  cfg.balance=round(cfg.balance-amount);
-  db.positions.push(pos);
-  addLedger("paper_buy",-amount,{positionId:id,mint,qty,price:execPrice,fee,slippageRate,slippageCost:round(slippageCost)});
-  saveDb();
-  recordEvent("paper_trade_opened",{positionId:id,mint,amount,qty});
-  createSnapshot();
-  broadcast({type:"trade_executed",payload:{position:publicPosition(pos)},timestamp:now()});
-  res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance,risk:sizing});
+app.get("/token-security/:mint", async (req,res,next) => {
+  try {
+    const token = findToken(req.params.mint);
+    if (!token) return res.status(404).json({ error:"Token not found" });
+    const security = await enrichTokenSecurity(token);
+    res.json({ mint:token.mint, security, analysis:analyseToken(token) });
+  } catch (error) { next(error); }
 });
+
+app.post("/paper-trade", async (req,res,next) => {
+  try {
+    const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
+    const requested=num(req.body?.solAmount, cfg.balance*cfg.max_alloc);
+    if(!token) return res.status(404).json({error:"Token not found"});
+    if(!(token.priceSol>0)) return res.status(400).json({error:"Token is missing a valid SOL-denominated reference price. Run a fresh market scan."});
+    if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
+    const security = await enrichTokenSecurity(token);
+    if (security?.status !== "ok") return res.status(503).json({error:"Current RugCheck report is unavailable; new paper entries are blocked",security});
+    const risk=analyseToken(token);
+    if (risk.recommendation !== "BUY") return res.status(400).json({error:"Paper trade requires an explicit BUY recommendation after security review",risk});
+    const sizing=sizePaperTrade({ requested, portfolio:cfg, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage() });
+    if (!sizing.canOpenTrade) return res.status(423).json({error:"Paper trade blocked by portfolio risk controls",risk:sizing});
+    const amount=sizing.amount;
+    if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"No available paper allocation under current risk limits",risk:sizing});
+    const fill=estimatePaperFill({side:"buy",amountSol:amount,marketPriceSol:token.priceSol,liquidityUsd:token.liquidity,solUsd:token.solUsd});
+    if(!fill.accepted) return res.status(400).json({error:"Paper execution rejected by liquidity model",execution:fill});
+    const fee=fill.feeSol, qty=fill.quantity, execPrice=fill.executionPriceSol;
+    const slippageCost=qty*(execPrice-token.priceSol);
+    if(!Number.isFinite(qty) || qty<=0) return res.status(400).json({error:"Invalid calculated order quantity"});
+    const id=Date.now()+Math.floor(Math.random()*10000);
+    const pos={id,mint,symbol:token.symbol,qty,original_qty:qty,entry_price:execPrice,sol_invested:amount,entry_fee:fee,exit_qty:0,realized_pnl:0,status:"open",created_at:now()};
+    cfg.balance=round(cfg.balance-amount);
+    db.positions.push(pos);
+    addLedger("paper_buy",-amount,{positionId:id,mint,qty,price:execPrice,fee,slippageRate:fill.totalSlippageRate,priceImpactRate:fill.priceImpactRate,slippageCost:round(slippageCost),executionModel:fill.model});
+    saveDb();
+    recordEvent("paper_trade_opened",{positionId:id,mint,amount,qty,execution:fill});
+    createSnapshot();
+    broadcast({type:"trade_executed",payload:{position:publicPosition(pos)},timestamp:now()});
+    res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:fill.totalSlippageRate,position:publicPosition(pos),balance:cfg.balance,risk:sizing,execution:fill});
+  } catch (error) { next(error); }
+});
+
 app.post("/partial-exit", (req,res) => {
   const positionId=num(req.body?.positionId,-1), qty=num(req.body?.qty,-1);
   const pos=db.positions.find(p=>p.id===positionId && p.status==="open");
@@ -1061,7 +1175,9 @@ app.post("/partial-exit", (req,res) => {
   if(!Number.isFinite(qty) || qty<=0 || qty>pos.qty+1e-12) return res.status(400).json({error:"Exit quantity must be greater than zero and no larger than remaining position quantity"});
   const marketPrice=num(findToken(pos.mint)?.priceSol);
   if(!(marketPrice>0)) return res.status(409).json({error:"No valid SOL-denominated market price available for this token"});
-  res.json(executePaperExit(pos,qty,marketPrice,"manual_partial_exit"));
+  const result=executePaperExit(pos,qty,marketPrice,"manual_partial_exit");
+  if (!result) return res.status(409).json({error:"Paper exit rejected because fresh liquidity or SOL/USD execution data is unavailable"});
+  res.json(result);
 });
 app.post("/risk-veto", (req,res) => { const mint=String(req.body?.mint||""); const decision={id:Date.now(),mint,agent:"Risk Manager",findings:String(req.body?.reason||"Manual risk veto"),confidence:100,recommendation:"REJECT",created_at:now()}; db.decisions.push(decision); saveDb(); res.json({vetoed:true,mint}); });
 
@@ -1085,22 +1201,43 @@ app.get("/portfolio", (_req,res) => res.json({config:db.portfolio_config,openPos
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
 app.get("/trade-history", (_req,res) => res.json(db.positions.slice().reverse()));
 app.get("/portfolio/reconciliation", (_req,res) => {
-  const openCost=openPositions().reduce((s,p)=>s+num(p.sol_invested)*(num(p.qty)/(num(p.original_qty)||num(p.qty)||1)),0);
-  const openValue=openPositions().reduce((s,p)=>s+num(p.qty)*num(findToken(p.mint)?.price,p.entry_price),0);
-  const ledgerNet=db.ledger.reduce((s,e)=>s+num(e.amount),0);
-  res.json({balance:db.portfolio_config.balance,ledger:db.ledger,openCost:round(openCost),openMarketValue:round(openValue),ledgerNet:round(ledgerNet),reconciled:Math.abs(db.portfolio_config.balance-(db.portfolio_config.initial_balance+ledgerNet))<1e-7});
+  const open = openPositions().map(publicPosition);
+  const openCost = open.reduce((sum,p) => sum + num(p.sol_invested) * (num(p.qty)/(num(p.original_qty)||num(p.qty)||1)), 0);
+  const unpricedPositions = open.filter(position => position.mark_status === "unavailable").length;
+  const openValue = unpricedPositions ? null : open.reduce((sum,p) => sum + num(p.market_value), 0);
+  const ledgerNet = db.ledger.reduce((sum,e) => sum + num(e.amount), 0);
+  res.json({
+    balance:db.portfolio_config.balance, ledger:db.ledger,
+    openCost:round(openCost), openMarketValue:openValue === null ? null : round(openValue),
+    unpricedPositions, marketValueComplete:unpricedPositions === 0,
+    ledgerNet:round(ledgerNet),
+    reconciled:Math.abs(db.portfolio_config.balance-(db.portfolio_config.initial_balance+ledgerNet))<1e-7
+  });
 });
 app.get("/performance", (_req,res) => {
   const closed=db.positions.filter(p=>p.status==="closed");
   const wins=closed.filter(p=>num(p.realized_pnl)>0), losses=closed.filter(p=>num(p.realized_pnl)<0);
-  const realized=db.positions.reduce((s,p)=>s+num(p.realized_pnl),0);
-  const unrealized=openPositions().reduce((s,p)=>s+publicPosition(p).unrealized_pnl,0);
-  const grossWins=wins.reduce((s,p)=>s+num(p.realized_pnl),0), grossLoss=Math.abs(losses.reduce((s,p)=>s+num(p.realized_pnl),0));
-  const fees=db.positions.reduce((s,p)=>s+num(p.entry_fee)+num(p.exit_fee),0);
-  const slippageCost=db.ledger.reduce((s,e)=>s+num(e.reference?.slippageCost),0);
-  const maxDrawdown=db.snapshots.reduce((m,s)=>Math.max(m,num(s.drawdown)),0)*100;
+  const realized=db.positions.reduce((sum,p)=>sum+num(p.realized_pnl),0);
+  const marked=openPositions().map(publicPosition);
+  const unpricedPositions=marked.filter(position=>position.mark_status==="unavailable").length;
+  const unrealizedComplete=unpricedPositions===0;
+  const unrealized=unrealizedComplete?marked.reduce((sum,p)=>sum+num(p.unrealized_pnl),0):null;
+  const grossWins=wins.reduce((sum,p)=>sum+num(p.realized_pnl),0), grossLoss=Math.abs(losses.reduce((sum,p)=>sum+num(p.realized_pnl),0));
+  const fees=db.positions.reduce((sum,p)=>sum+num(p.entry_fee)+num(p.exit_fee),0);
+  const slippageCost=db.ledger.reduce((sum,e)=>sum+num(e.reference?.slippageCost),0);
+  const maxDrawdown=db.snapshots.reduce((max,s)=>Math.max(max,num(s.drawdown)),0)*100;
   const totalTrades=db.positions.length;
-  res.json({totalRealizedPnl:round(realized),totalUnrealizedPnl:round(unrealized),netROI:db.portfolio_config.initial_balance?round((realized+unrealized)/db.portfolio_config.initial_balance*100,3):0,winRate:closed.length?round(wins.length/closed.length*100,2):0,avgProfit:wins.length?round(grossWins/wins.length):0,avgLoss:losses.length?round(-grossLoss/losses.length):0,maxDrawdown:round(maxDrawdown,3),profitFactor:grossLoss?round(grossWins/grossLoss,3):grossWins?null:0,totalTrades,winningTrades:wins.length,losingTrades:losses.length,feesPaid:round(fees),slippageCost:round(slippageCost)});
+  res.json({
+    totalRealizedPnl:round(realized), totalUnrealizedPnl:unrealized===null?null:round(unrealized),
+    netROI:unrealized===null?null:db.portfolio_config.initial_balance?round((realized+unrealized)/db.portfolio_config.initial_balance*100,3):0,
+    unrealizedComplete, unpricedPositions,
+    winRate:closed.length?round(wins.length/closed.length*100,2):0,
+    avgProfit:wins.length?round(grossWins/wins.length):0,
+    avgLoss:losses.length?round(-grossLoss/losses.length):0,
+    maxDrawdown:round(maxDrawdown,3), profitFactor:grossLoss?round(grossWins/grossLoss,3):grossWins?null:0,
+    totalTrades, winningTrades:wins.length, losingTrades:losses.length,
+    feesPaid:round(fees), slippageCost:round(slippageCost)
+  });
 });
 app.get("/performance/agents", (_req,res) => {
   const names=[...new Set(db.decisions.map(d=>d.agent))];

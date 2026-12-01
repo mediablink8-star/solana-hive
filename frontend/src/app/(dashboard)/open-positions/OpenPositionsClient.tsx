@@ -33,9 +33,10 @@ function PositionRow({
   onClose: (positionId: number) => void;
   partialExitState: { loading: boolean; positionId?: number; error?: string; success?: boolean };
 }) {
-  const pnl = position.unrealized_pnl ?? 0;
-  const pnlPct = position.unrealized_pnl_pct ?? 0;
-  const isProfit = pnl >= 0;
+  const pnl = position.unrealized_pnl;
+  const pnlPct = position.unrealized_pnl_pct;
+  const hasFreshMark = position.mark_status !== 'unavailable' && token !== undefined && pnl !== null && pnl !== undefined;
+  const isProfit = pnl !== null && pnl !== undefined && pnl >= 0;
   
   const isThisPositionLoading = partialExitState.loading && partialExitState.positionId === position.id;
 
@@ -68,18 +69,22 @@ function PositionRow({
         @ {position.entry_price.toFixed(6)}
       </td>
       <td className="px-5 py-4 text-right font-mono text-hive-text tabular-nums">
-        ${token?.price?.toFixed(6) || '0'}
+        {hasFreshMark && token?.price !== undefined ? '$' + token.price.toFixed(6) : 'Unavailable'}
       </td>
       <td className="px-5 py-4 text-right font-mono text-hive-textDim tabular-nums">
         {position.sol_invested.toFixed(4)} SOL
       </td>
       <td className="px-5 py-4 text-right">
-        <span className={clsx('font-mono font-semibold', isProfit ? 'text-green' : 'text-red')}>
-          {isProfit ? '+' : ''}{pnl.toFixed(4)} SOL
-        </span>
-        <span className="ml-2 text-hive-textDim text-xs font-mono">
-          ({isProfit ? '+' : ''}{pnlPct.toFixed(2)}%)
-        </span>
+        {hasFreshMark ? (
+          <>
+            <span className={clsx('font-mono font-semibold', isProfit ? 'text-green' : 'text-red')}>
+              {isProfit ? '+' : ''}{pnl!.toFixed(4)} SOL
+            </span>
+            <span className="ml-2 text-hive-textDim text-xs font-mono">
+              ({isProfit ? '+' : ''}{pnlPct!.toFixed(2)}%)
+            </span>
+          </>
+        ) : <span className="text-hive-textDim text-xs">Waiting for fresh price</span>}
       </td>
       <td className="px-5 py-4 text-right font-mono text-hive-textDim text-xs">
         {new Date(position.created_at).toLocaleDateString()}
@@ -122,9 +127,11 @@ export default function OpenPositionsClient() {
   const [partialExitState, setPartialExitState] = useState<{ loading: boolean; positionId?: number; error?: string; success?: boolean }>({ loading: false });
 
   const totalInvested = positions.reduce((sum, p) => sum + (p.sol_invested || 0), 0);
-  const totalUnrealizedPnl = positions.reduce((sum, p) => sum + (p.unrealized_pnl || 0), 0);
-  const winningPositions = positions.filter(p => (p.unrealized_pnl || 0) > 0).length;
-  const losingPositions = positions.filter(p => (p.unrealized_pnl || 0) < 0).length;
+  const markedPositions = positions.filter(p => p.mark_status !== 'unavailable' && p.unrealized_pnl !== null && p.unrealized_pnl !== undefined);
+  const unpricedPositions = positions.length - markedPositions.length;
+  const totalUnrealizedPnl = markedPositions.reduce((sum, p) => sum + (p.unrealized_pnl || 0), 0);
+  const winningPositions = markedPositions.filter(p => (p.unrealized_pnl || 0) > 0).length;
+  const losingPositions = markedPositions.filter(p => (p.unrealized_pnl || 0) < 0).length;
 
   const handlePartialExit = async (positionId: number, qty: number) => {
     setPartialExitState({ loading: true, positionId });
@@ -192,8 +199,9 @@ export default function OpenPositionsClient() {
         <GlassCard variant="strong" hoverGlow={totalUnrealizedPnl >= 0 ? 'green' : 'red'} className="p-4">
           <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">Unrealized P&L</p>
           <p className={`text-2xl font-bold font-mono ${totalUnrealizedPnl >= 0 ? 'text-green' : 'text-red'}`}>
-            {totalUnrealizedPnl >= 0 ? '+' : ''}{totalUnrealizedPnl.toFixed(4)} SOL
+            {unpricedPositions > 0 ? 'Partial · ' : ''}{totalUnrealizedPnl >= 0 ? '+' : ''}{totalUnrealizedPnl.toFixed(4)} SOL
           </p>
+          {unpricedPositions > 0 && <p className="text-xs text-yellow mt-1">{unpricedPositions} position(s) have no fresh price</p>}
         </GlassCard>
         <GlassCard variant="strong" hoverGlow="green" className="p-4">
           <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">Winning</p>

@@ -2,7 +2,47 @@
 
 import React, { useState } from 'react';
 import { usePortfolio, useWebSocket } from '@/hooks/useApi';
+import { api } from '@/lib/api';
 import { clsx } from 'clsx';
+
+
+function downloadFile(filename: string, contents: string, mimeType: string) {
+  const blob = new Blob([contents], { type: mimeType });
+  const url = window.URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.URL.revokeObjectURL(url);
+}
+
+async function exportWorkspaceJson(): Promise<string[]> {
+  const labels = ['tokens', 'agents', 'decisions', 'portfolio', 'trades', 'events', 'performance', 'validationStatus', 'validationReport', 'reconciliation', 'systemReadiness', 'snapshots'];
+  const results = await Promise.allSettled([
+    api.getTokens(), api.getAgents(), api.getDecisions(), api.getPortfolio(), api.getTradeHistory(), api.getEvents(),
+    api.getPerformanceMetrics(), api.getValidationStatus(), api.getValidationReport(), api.getPortfolioReconciliation(),
+    api.getSystemReadiness(), api.getSnapshots(),
+  ]);
+  const data: Record<string, unknown> = {};
+  const unavailable: string[] = [];
+  results.forEach((result, index) => {
+    if (result.status === 'fulfilled') data[labels[index]] = result.value;
+    else unavailable.push(labels[index]);
+  });
+  downloadFile(`solana-hive-export-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), data, unavailable }, null, 2), 'application/json');
+  return unavailable;
+}
+
+async function exportTradesCsv(): Promise<number> {
+  const rows = await api.getTradeHistory();
+  const columns = Array.from(new Set(rows.flatMap(row => Object.keys(row))));
+  const quote = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const csv = [columns.map(quote).join(','), ...rows.map(row => columns.map(column => quote((row as unknown as Record<string, unknown>)[column])).join(','))].join('\\r\\n');
+  downloadFile(`solana-hive-trades-${new Date().toISOString().slice(0, 10)}.csv`, csv, 'text/csv;charset=utf-8');
+  return rows.length;
+}
 
 export default function SettingsClient() {
   const { portfolioConfig } = usePortfolio();
@@ -132,19 +172,9 @@ function GeneralSettings() {
         <div className="pt-6 border-t border-hive-border/50">
           <h3 className="font-semibold text-hive-text mb-4">Data Management</h3>
           <div className="flex flex-wrap gap-3">
-            <button className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl border border-hive-border/50 hover:border-cyan/30 transition-colors text-sm font-medium flex items-center gap-2">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" strokeWidth="1.5" /><polyline points="17 8 12 3 7 8" strokeWidth="1.5" /><line x1="12" y1="3" x2="12" y2="15" strokeWidth="1.5" /></svg>
-              Export Data
-            </button>
-            <button className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl border border-hive-border/50 hover:border-cyan/30 transition-colors text-sm font-medium flex items-center gap-2">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" strokeWidth="1.5" /><polyline points="7 8 12 3 17 8" strokeWidth="1.5" /><line x1="12" y1="3" x2="12" y2="15" strokeWidth="1.5" /></svg>
-              Import Data
-            </button>
-            <button className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl border border-red/30 hover:border-red/50 transition-colors text-sm font-medium flex items-center gap-2 text-red">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6" strokeWidth="1.5" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" strokeWidth="1.5" /></svg>
-              Clear Local Data
-            </button>
+            <button onClick={async () => { const missing = await exportWorkspaceJson(); window.alert(missing.length ? `Exported available data. Unavailable sections: ${missing.join(', ')}` : 'Workspace data exported successfully.'); }} className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl border border-hive-border/50 hover:border-cyan/30 transition-colors text-sm font-medium">Export Available Data (JSON)</button>
           </div>
+          <p className="mt-3 text-xs text-hive-textDim">Import and local-data deletion are not available yet. No destructive controls are shown until they are implemented safely.</p>
         </div>
       </div>
     </div>
@@ -299,7 +329,6 @@ function RiskSettings() {
 
 function AppearanceSettings() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [animations, setAnimations] = useState(true);
   
   return (
     <div className="space-y-6 max-w-2xl">
@@ -338,9 +367,9 @@ function AppearanceSettings() {
         <div className="pt-6 border-t border-hive-border/50">
           <h3 className="font-semibold text-hive-text mb-4">Animations</h3>
           <div className="space-y-3">
-            <SettingToggle label="Enable animations" description="UI transitions and micro-interactions" checked={animations} onChange={setAnimations} />
+            <SettingToggle label="Enable animations" description="Not connected to global animation settings yet" defaultChecked disabled />
             <SettingToggle label="Reduced motion" description="Disable non-essential animations for accessibility" />
-            <SettingToggle label="Particle effects" description="Show particle animations in Spider Hive" checked={animations} onChange={setAnimations} />
+            <SettingToggle label="Particle effects" description="Not connected to the Spider Hive animation system yet" defaultChecked disabled />
           </div>
         </div>
       </div>
@@ -349,9 +378,6 @@ function AppearanceSettings() {
 }
 
 function NotificationSettings() {
-  const [notifications, setNotifications] = useState(true);
-  const [autoRefresh, setAutoRefresh] = useState(true);
-  const [refreshInterval, setRefreshInterval] = useState(30);
   
   return (
     <div className="space-y-6 max-w-2xl">
@@ -377,12 +403,12 @@ function NotificationSettings() {
           <div className="space-y-3">
             <SettingToggle label="Browser notifications" description="Show native browser notifications" defaultChecked />
             <SettingToggle label="Sound alerts" description="Play sound for important events" />
-            <SettingToggle label="Auto-refresh" description="Automatically refresh data" checked={autoRefresh} onChange={setAutoRefresh} />
+            <SettingToggle label="Auto-refresh" description="Not connected to the app-wide data refresh scheduler yet" defaultChecked disabled />
             <div className="flex items-center gap-4">
               <label className="text-hive-textDim text-sm w-32">Refresh interval</label>
               <select 
-                value={refreshInterval} 
-                onChange={(e) => setRefreshInterval(Number(e.target.value))}
+                value={30}
+                disabled
                 className="flex-1 bg-hive-bgCardHover/50 rounded-xl px-4 py-2 text-hive-text border border-hive-border/50 focus:outline-none focus:border-cyan/50"
               >
                 <option value={10}>10 seconds</option>
@@ -428,19 +454,10 @@ function AdvancedSettings() {
         <div className="pt-6 border-t border-hive-border/50">
           <h3 className="font-semibold text-hive-text mb-4">Data Export</h3>
           <div className="flex flex-wrap gap-3">
-            <button className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl border border-hive-border/50 hover:border-cyan/30 transition-colors text-sm font-medium flex items-center gap-2">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" strokeWidth="1.5" /><polyline points="17 8 12 3 7 8" strokeWidth="1.5" /><line x1="12" y1="3" x2="12" y2="15" strokeWidth="1.5" /></svg>
-              Export All Data (JSON)
-            </button>
-            <button className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl border border-hive-border/50 hover:border-cyan/30 transition-colors text-sm font-medium flex items-center gap-2">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" strokeWidth="1.5" /><polyline points="17 8 12 3 7 8" strokeWidth="1.5" /><line x1="12" y1="3" x2="12" y2="15" strokeWidth="1.5" /></svg>
-              Export Trades (CSV)
-            </button>
-            <button className="bg-red/10 px-4 py-2 rounded-xl border border-red/30 hover:border-red/50 transition-colors text-sm font-medium flex items-center gap-2 text-red">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6" strokeWidth="1.5" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" strokeWidth="1.5" /></svg>
-              Factory Reset
-            </button>
+            <button onClick={async () => { const missing = await exportWorkspaceJson(); window.alert(missing.length ? `Exported available data. Unavailable sections: ${missing.join(', ')}` : 'Workspace data exported successfully.'); }} className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl border border-hive-border/50 hover:border-cyan/30 transition-colors text-sm font-medium">Export All Data (JSON)</button>
+            <button onClick={async () => { const count = await exportTradesCsv(); window.alert(`Exported ${count} trade records to CSV.`); }} className="bg-hive-bgCardHover/50 px-4 py-2 rounded-xl border border-hive-border/50 hover:border-cyan/30 transition-colors text-sm font-medium">Export Trades (CSV)</button>
           </div>
+          <p className="mt-3 text-xs text-hive-textDim">Factory reset is intentionally unavailable: this app does not yet provide a verified, recoverable reset workflow.</p>
         </div>
       </div>
     </div>
@@ -465,18 +482,18 @@ function SettingToggle({ label, description, defaultChecked, checked, onChange, 
   disabled?: boolean;
 }) {
   const [isOn, setIsOn] = useState(defaultChecked || false);
-  const handleChange = (v: boolean) => { setIsOn(v); onChange?.(v); };
   const value = checked !== undefined ? checked : isOn;
+  const unavailable = disabled || !onChange;
   
   return (
-    <label className={`flex items-center justify-between cursor-pointer ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}>
+    <label className={`flex items-center justify-between ${unavailable ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
       <div>
         <p className="font-medium text-hive-text">{label}</p>
-        <p className="text-hive-textDim text-sm">{description}</p>
+        <p className="text-hive-textDim text-sm">{description}{!onChange && !disabled ? ' · Not connected' : ''}</p>
       </div>
       <button
-        onClick={() => !disabled && handleChange(!value)}
-        disabled={disabled}
+        onClick={() => !unavailable && onChange?.(!value)}
+        disabled={unavailable}
         className={`relative w-12 h-7 rounded-full transition-colors ${value ? 'bg-gradient-to-r from-cyan to-purple' : 'bg-hive-border/50'}`}
         aria-pressed={value}
       >

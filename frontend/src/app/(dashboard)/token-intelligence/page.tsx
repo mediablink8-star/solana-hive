@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useTokens } from '@/hooks/useApi';
+import { api, type RugCheckSecurityReport } from '@/lib/api';
 import { clsx } from 'clsx';
 import type { Token } from '@/types';
 
@@ -72,27 +73,101 @@ function OverviewTab({ token }: { token: Token }) {
   </div>;
 }
 
-function RugCheckTab({ token }: { token: Token }) {
-  const audit = token.audit;
-  if (!audit) return <div className="p-10 text-center text-hive-textDim">The market provider did not return audit fields for this token. No safety pass is inferred.</div>;
-  const authority = (value: boolean | undefined) => value === undefined
+function RugCheckTab({ token, onRefresh }: { token: Token; onRefresh: () => Promise<void> }) {
+  const [report, setReport] = useState<RugCheckSecurityReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setReport(null);
+    setError(null);
+  }, [token.mint]);
+
+  const loadReport = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await api.getTokenSecurity(token.mint);
+      setReport(result.security);
+      await onRefresh();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'RugCheck report request failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const authority = (value: boolean | null | undefined) => value === null || value === undefined
     ? <span className="text-hive-textDim">Not supplied</span>
     : value
       ? <span className="text-green">Disabled</span>
       : <span className="text-red">Enabled</span>;
+  const scoreColor = report?.normalizedScore == null ? 'text-hive-textDim'
+    : report.normalizedScore >= 70 ? 'text-red'
+      : report.normalizedScore >= 40 ? 'text-yellow' : 'text-green';
+  const reportAvailable = report?.status === 'ok' || report?.status === 'stale';
+
   return <div className="space-y-4">
-    <div className="rounded-xl border border-yellow/30 bg-yellow/5 p-4 text-sm text-hive-textDim">Provider audit signals only. This is not a complete smart-contract audit or a guarantee against rugs.</div>
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <Field label="Mint authority" value={authority(audit.mintAuthorityDisabled)} />
-      <Field label="Freeze authority" value={authority(audit.freezeAuthorityDisabled)} />
-      <Field label="Top holders concentration" value={typeof audit.topHoldersPercentage === 'number' ? `${audit.topHoldersPercentage.toFixed(2)}%` : 'Not supplied'} />
-      <Field label="Developer balance" value={typeof audit.devBalancePercentage === 'number' ? `${audit.devBalancePercentage.toFixed(4)}%` : 'Not supplied'} />
-      <Field label="Developer mints" value={audit.devMints ?? 'Not supplied'} />
-      <Field label="Developer migrations" value={audit.devMigrations ?? 'Not supplied'} />
+    <div className="rounded-xl border border-yellow/30 bg-yellow/5 p-4 text-sm text-hive-textDim">
+      Automated on-chain risk signals are evidence, not a guarantee of safety. Reports may be cached or incomplete.
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hive-border/40 p-4">
+      <div>
+        <p className="text-sm font-semibold text-hive-text">Independent RugCheck report</p>
+        <p className="text-xs text-hive-textDim mt-1">Fetches the mint report once, then caches it for 10 minutes.</p>
+      </div>
+      <button onClick={() => void loadReport()} disabled={loading} className="px-4 py-2 rounded-lg border border-cyan/30 bg-cyan/10 text-cyan text-sm disabled:opacity-50">
+        {loading ? 'Checking on-chain data…' : reportAvailable ? 'Refresh RugCheck report' : 'Fetch RugCheck report'}
+      </button>
+    </div>
+    {error && <div className="rounded-xl border border-red/30 p-3 text-sm text-red">{error}</div>}
+    {report?.status === 'unavailable' && <div className="rounded-xl border border-yellow/30 p-4 text-sm text-yellow">RugCheck is currently unavailable: {report.error || 'No report returned'}. Missing data is not treated as a safety pass.</div>}
+    {reportAvailable && <>
+      {report?.status === 'stale' && <div className="rounded-xl border border-yellow/30 p-3 text-sm text-yellow">Showing the last successful report. Refresh failed: {report.lastError || 'provider unavailable'}.</div>}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+        <Field label="Normalized risk score · higher is worse" value={<span className={scoreColor}>{report?.normalizedScore != null ? report.normalizedScore + ' / 100' : 'Not supplied'}</span>} />
+        <Field label="Raw risk score" value={report?.rawScore ?? 'Not supplied'} />
+        <Field label="Token program" value={report?.tokenProgram || 'Not supplied'} />
+        <Field label="Mint authority" value={authority(report?.mintAuthorityDisabled)} />
+        <Field label="Freeze authority" value={authority(report?.freezeAuthorityDisabled)} />
+        <Field label="Top 10 reported accounts" value={report?.topHoldersPercentage != null ? report.topHoldersPercentage.toFixed(2) + '%' : 'Not supplied'} />
+        <Field label="Holder count" value={report?.holderCount ?? 'Not supplied'} />
+        <Field label="Total market liquidity" value={report?.liquidityUsd != null ? usd(report.liquidityUsd) : 'Not supplied'} />
+        <Field label="Active insider accounts" value={report?.insiderNetworksDetected ?? 'Not supplied'} />
+        <Field label="Mutable metadata" value={report?.tokenMetaMutable === null || report?.tokenMetaMutable === undefined ? 'Not supplied' : report.tokenMetaMutable ? <span className="text-yellow">Mutable</span> : <span className="text-green">Immutable</span>} />
+        <Field label="Creator token history" value={report?.creatorTokenCount ?? 'Not supplied'} />
+        <Field label="Report checked" value={report?.checkedAt ? new Date(report.checkedAt).toLocaleString() : 'Not supplied'} />
+      </div>
+      {!!report?.tokenExtensions?.length && <div className="rounded-xl border border-yellow/30 p-4">
+        <p className="text-xs uppercase tracking-wider text-yellow font-mono">Token extensions · manual review required</p>
+        <p className="mt-2 text-sm text-hive-text">{report.tokenExtensions.join(', ')}</p>
+      </div>}
+      {!!report?.markets?.length && <div className="rounded-xl border border-hive-border/40 p-4">
+        <p className="text-sm font-semibold text-hive-text mb-3">Reported markets and LP locks</p>
+        <div className="space-y-2">{report.markets.map((market, index) => <div key={index} className="flex justify-between gap-3 text-sm">
+          <span className="text-hive-textDim">{market.marketType || 'Market'}</span>
+          <span className="font-mono text-hive-text">{market.lpLockedPct != null ? market.lpLockedPct.toFixed(2) + '% locked' : 'Lock data unavailable'}</span>
+        </div>)}</div>
+      </div>}
+      <div className="rounded-xl border border-hive-border/40 p-4">
+        <p className="text-sm font-semibold text-hive-text mb-3">Detected risks</p>
+        {report?.risks?.length ? <div className="space-y-3">{report.risks.map((risk, index) => <div key={index} className="border-b border-hive-border/30 pb-3 last:border-0 last:pb-0">
+          <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-sm text-hive-text">{risk.name}</b><span className={risk.level === 'danger' ? 'text-xs text-red uppercase' : risk.level === 'warn' ? 'text-xs text-yellow uppercase' : 'text-xs text-hive-textDim uppercase'}>{risk.level}</span></div>
+          {risk.description && <p className="text-xs text-hive-textDim mt-1">{risk.description}</p>}
+        </div>)}</div> : <p className="text-sm text-hive-textDim">No risk items were supplied in this report.</p>}
+      </div>
+    </>}
+    <div className="rounded-xl border border-hive-border/40 p-4">
+      <p className="text-sm font-semibold text-hive-text mb-3">Market-provider audit fields</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field label="Mint authority" value={authority(token.audit?.mintAuthorityDisabled)} />
+        <Field label="Freeze authority" value={authority(token.audit?.freezeAuthorityDisabled)} />
+        <Field label="Top holders concentration" value={typeof token.audit?.topHoldersPercentage === 'number' ? token.audit.topHoldersPercentage.toFixed(2) + '%' : 'Not supplied'} />
+        <Field label="Developer balance" value={typeof token.audit?.devBalancePercentage === 'number' ? token.audit.devBalancePercentage.toFixed(4) + '%' : 'Not supplied'} />
+      </div>
     </div>
   </div>;
 }
-
 function HoldersTab({ token }: { token: Token }) {
   return <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
     <Field label="Reported holder count" value={token.holderCount ?? token.holders ?? 'Not supplied'} />
@@ -170,7 +245,7 @@ export default function TokenIntelligencePage() {
               {activeTab === 'overview' && <OverviewTab token={selectedToken} />}
               {activeTab === 'technical' && <PlaceholderTab title="Technical history unavailable" description="The current market feed provides point-in-time prices, not OHLC candles or indicator history." />}
               {activeTab === 'social' && <PlaceholderTab title="Social provider not connected" description="No social sentiment, mention volume, or influencer metrics are being invented." />}
-              {activeTab === 'rug-check' && <RugCheckTab token={selectedToken} />}
+              {activeTab === 'rug-check' && <RugCheckTab token={selectedToken} onRefresh={refetch} />}
               {activeTab === 'holders' && <HoldersTab token={selectedToken} />}
               {activeTab === 'transactions' && <TransactionsTab token={selectedToken} />}
             </div>
