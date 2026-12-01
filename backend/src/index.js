@@ -82,7 +82,20 @@ function addLedger(type, amount, reference = {}) {
   db.ledger.push(entry);
   return entry;
 }
-function findToken(mint) { return db.tokens.find(t => t.mint === mint); }
+const MARKET_DATA_MAX_AGE_MS = 3 * 60 * 1000;
+
+function freshTokens() {
+  const nowMs = Date.now();
+  const cutoff = nowMs - MARKET_DATA_MAX_AGE_MS;
+  return db.tokens.filter(token => {
+    const updatedAt = Date.parse(token.updated_at || "");
+    return Number.isFinite(updatedAt) && updatedAt >= cutoff && updatedAt <= nowMs + 30000;
+  });
+}
+
+function findToken(mint) {
+  return freshTokens().find(token => token.mint === mint);
+}
 function openPositions() { return db.positions.filter(p => p.status === "open" && p.qty > 0); }
 function publicPosition(p) {
   const token = findToken(p.mint);
@@ -100,7 +113,7 @@ function createSnapshot() {
   const equity = round(num(cfg.balance) + marketValue);
   const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
   const peak = Math.max(previousPeak,equity);
-  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:db.tokens.length, positions:open.length };
+  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens().length, positions:open.length };
   db.snapshots.push(snapshot);
   db.snapshots = db.snapshots.slice(-1000);
   saveDb();
@@ -369,7 +382,9 @@ app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(
 app.use(requireApiKey);
 
 app.get("/agents", (_req,res) => res.json(db.agents));
-app.get("/tokens", (_req,res) => res.json(db.tokens));
+app.get("/tokens", (_req,res) => res.json(
+  freshTokens().sort((a,b) => num(b.liquidity)-num(a.liquidity))
+));
 app.get("/scanner/status", (_req,res) => res.json({
   ...scannerStatus,
   inProgress: scanInProgress
@@ -475,8 +490,17 @@ app.get("/performance/agents", (_req,res) => {
   res.json(names.map(agent=>{const rows=db.decisions.filter(d=>d.agent===agent);return {agent,totalRecommendations:rows.length,buyRecommendations:rows.filter(d=>d.recommendation==="BUY").length,holdRecommendations:rows.filter(d=>d.recommendation==="HOLD").length,rejectRecommendations:rows.filter(d=>d.recommendation==="REJECT").length,successfulPredictions:0,failedPredictions:0,avgReturn:0,avgReturnAfterFees:0,accuracyByCondition:{},strategyPerformance:{}};}));
 });
 app.get("/performance/strategies", (_req,res) => res.json([]));
-app.get("/validation/status", (_req,res) => res.json({start:db.experiment.start_time,tokens:db.tokens.length,now:now()}));
-app.get("/validation/report", (_req,res) => res.json({tokens:db.tokens.length,decisions:db.decisions.length,positions:db.positions.length,generatedAt:now()}));
+app.get("/validation/status", (_req,res) => res.json({
+  start:db.experiment.start_time,
+  tokens:freshTokens().length,
+  now:now()
+}));
+app.get("/validation/report", (_req,res) => res.json({
+  tokens:freshTokens().length,
+  decisions:db.decisions.length,
+  positions:db.positions.length,
+  generatedAt:now()
+}));
 app.post("/heartbeat", (_req,res) => { db.heartbeat.push({ts:now()}); db.heartbeat=db.heartbeat.slice(-1000); saveDb(); res.json({ok:true}); });
 app.get("/heartbeat", (_req,res) => { const last=db.heartbeat.at(-1); res.json({lastHeartbeat:last?.ts || null}); });
 app.get("/uptime", (_req,res) => { const start=new Date(db.experiment.start_time); res.json({uptimeMs:Date.now()-start.getTime(),start:db.experiment.start_time,now:now()}); });
