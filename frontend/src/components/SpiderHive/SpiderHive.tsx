@@ -24,12 +24,12 @@ const nodeColors: Record<string, THREE.Color> = {
 
 const stateColors: Record<string, THREE.Color> = {
   idle: new THREE.Color(0x4a5d73),
-  active: new THREE.Color(0x00e5ff),
-  thinking: new THREE.Color(0xb87dff),
-  communicating: new THREE.Color(0x00ff88),
-  approving: new THREE.Color(0x00ff88),
-  rejecting: new THREE.Color(0xff3366),
-  executing: new THREE.Color(0xff8800),
+  active: new THREE.Color(0xc084fc),
+  thinking: new THREE.Color(0xa78bfa),
+  communicating: new THREE.Color(0x9b7bff),
+  approving: new THREE.Color(0x65e8ba),
+  rejecting: new THREE.Color(0xff718d),
+  executing: new THREE.Color(0xc084fc),
 };
 
 function NodeMesh({ node, isJarvis, onClick, onHover, onHoverEnd }: {
@@ -779,7 +779,7 @@ export function SpiderHiveCanvas({ onNodeClick }: { onNodeClick: (node: SpiderNo
           opacity={0.15} 
           scale={200} 
           blur={2} 
-          color="#00e5ff" 
+          color="#b77af2" 
         />
         
         {/* Subtle grid floor */}
@@ -789,7 +789,7 @@ export function SpiderHiveCanvas({ onNodeClick }: { onNodeClick: (node: SpiderNo
         <mesh position={[0, -45, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[200, 200]} />
           <meshBasicMaterial 
-            color="#03050a" 
+            color="#080510" 
             transparent 
             opacity={0.25}
             side={THREE.DoubleSide}
