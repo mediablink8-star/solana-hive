@@ -87,6 +87,7 @@ export default function TokenChartModal({ token, onClose }: { token: Token | nul
         if (!active) return;
         setData(result);
         setError(result.candles.length ? null : 'The provider has not indexed any candle history for this pair yet.');
+        const shouldFitInitialData = !candleSeriesRef.current?.data().length;
         candleSeriesRef.current?.setData(result.candles.map((candle) => ({
           time: candle.time as UTCTimestamp,
           open: candle.open,
@@ -99,7 +100,7 @@ export default function TokenChartModal({ token, onClose }: { token: Token | nul
           value: candle.volume,
           color: candle.close >= candle.open ? 'rgba(53,214,160,0.35)' : 'rgba(255,94,131,0.35)',
         } satisfies HistogramData<UTCTimestamp>)));
-        if (result.candles.length) chartRef.current?.timeScale().fitContent();
+        if (result.candles.length && shouldFitInitialData) chartRef.current?.timeScale().fitContent();
       } catch (err) {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'Unable to load real market history');
