@@ -69,7 +69,7 @@ function PositionRow({
         @ {position.entry_price.toFixed(6)}
       </td>
       <td className="px-5 py-4 text-right font-mono text-hive-text tabular-nums">
-        {hasFreshMark && token?.price !== undefined ? '
+        {hasFreshMark && token?.price !== undefined ? '$' + token.price.toFixed(6) : 'Unavailable'}
       </td>
       <td className="px-5 py-4 text-right font-mono text-hive-textDim tabular-nums">
         {position.sol_invested.toFixed(4)} SOL
