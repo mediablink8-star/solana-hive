@@ -1201,10 +1201,18 @@ app.get("/portfolio", (_req,res) => res.json({config:db.portfolio_config,openPos
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
 app.get("/trade-history", (_req,res) => res.json(db.positions.slice().reverse()));
 app.get("/portfolio/reconciliation", (_req,res) => {
-  const openCost=openPositions().reduce((s,p)=>s+num(p.sol_invested)*(num(p.qty)/(num(p.original_qty)||num(p.qty)||1)),0);
-  const openValue=openPositions().reduce((s,p)=>s+num(p.qty)*num(findToken(p.mint)?.price,p.entry_price),0);
-  const ledgerNet=db.ledger.reduce((s,e)=>s+num(e.amount),0);
-  res.json({balance:db.portfolio_config.balance,ledger:db.ledger,openCost:round(openCost),openMarketValue:round(openValue),ledgerNet:round(ledgerNet),reconciled:Math.abs(db.portfolio_config.balance-(db.portfolio_config.initial_balance+ledgerNet))<1e-7});
+  const open = openPositions().map(publicPosition);
+  const openCost = open.reduce((sum,p) => sum + num(p.sol_invested) * (num(p.qty)/(num(p.original_qty)||num(p.qty)||1)), 0);
+  const unpricedPositions = open.filter(position => position.mark_status === "unavailable").length;
+  const openValue = unpricedPositions ? null : open.reduce((sum,p) => sum + num(p.market_value), 0);
+  const ledgerNet = db.ledger.reduce((sum,e) => sum + num(e.amount), 0);
+  res.json({
+    balance:db.portfolio_config.balance, ledger:db.ledger,
+    openCost:round(openCost), openMarketValue:openValue === null ? null : round(openValue),
+    unpricedPositions, marketValueComplete:unpricedPositions === 0,
+    ledgerNet:round(ledgerNet),
+    reconciled:Math.abs(db.portfolio_config.balance-(db.portfolio_config.initial_balance+ledgerNet))<1e-7
+  });
 });
 app.get("/performance", (_req,res) => {
   const closed=db.positions.filter(p=>p.status==="closed");
