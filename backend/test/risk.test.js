@@ -31,7 +31,7 @@ test("starts a one-hour cooldown after three consecutive losing positions", () =
 test("allows trading again after consecutive-loss cooldown expires", () => {
   const closedAt=now-61*60*1000;
   const positions=[0,1,2].map((offset)=>({status:"closed",realized_pnl:-0.01,closed_at:new Date(closedAt-offset*1000).toISOString()}));
-  const result=evaluateRiskState({portfolio,positions,ledger:[],now});
+  const result=evaluateRiskState({portfolio,positions,ledger:[],storageConfirmed:true,now});
   assert.equal(result.cooldownActive,false); assert.equal(result.canOpenTrade,true);
 });
 test("includes open mark-to-market losses in daily and weekly risk limits", () => {
