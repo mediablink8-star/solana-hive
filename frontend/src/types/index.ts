@@ -8,7 +8,25 @@ export interface Token {
   volume24h?: number;
   priceChange24h?: number;
   holders?: number;
+  holderCount?: number;
   marketCap?: number;
+  fdv?: number;
+  priceSol?: number;
+  solUsd?: number;
+  organicScore?: number;
+  isVerified?: boolean;
+  source?: string;
+  dexId?: string;
+  pairAddress?: string | null;
+  txns24h?: { buys?: number; sells?: number };
+  audit?: {
+    mintAuthorityDisabled?: boolean;
+    freezeAuthorityDisabled?: boolean;
+    topHoldersPercentage?: number;
+    devBalancePercentage?: number;
+    devMints?: number;
+    devMigrations?: number;
+  };
 }
 
 export interface Agent {
