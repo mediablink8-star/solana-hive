@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { evaluateRiskState, sizePaperTrade } from "../src/risk.js";
 const now = Date.parse("2026-12-01T12:00:00.000Z");
 const portfolio = { balance:1, initial_balance:1, max_positions:5, max_alloc:0.1, stop_loss:0.15 };
-test("sizes a trade so configured stop loss and execution costs risk at most 0.5%", () => {
+test("sizes a trade with conservative round-trip execution costs inside the 0.5% risk budget", () => {
   const result=sizePaperTrade({requested:1,portfolio,positions:[],ledger:[],storageConfirmed:true,now});
-  assert.ok(Math.abs(result.amount-(0.005/0.165))<1e-10);
+  assert.ok(Math.abs(result.amount-(0.005/0.265))<1e-10);
   assert.ok(result.amount*result.effectiveLossPct<=0.005+1e-10);
 });
 test("caps aggregate open exposure at 25% of initial equity", () => {
