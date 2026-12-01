@@ -53,7 +53,7 @@ export default function LiveChatClient() {
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-hive-bgCardHover/50 border border-hive-border/50">
               <span className="w-2 h-2 rounded-full bg-violet-400" />
-              <span className="text-xs font-mono text-green">LOCAL ONLY</span>
+              <span className="text-xs font-mono text-violet-400">LOCAL ONLY</span>
             </div>
           </div>
         </div>
