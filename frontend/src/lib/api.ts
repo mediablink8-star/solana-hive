@@ -41,12 +41,6 @@ export interface SystemEvent {
 
 class ApiClient {
   private baseUrl: string;
-  private ws: WebSocket | null = null;
-  private wsListeners: Map<string, Set<(data: any) => void>> = new Map();
-  private reconnectAttempts = 0;
-  private maxReconnectAttempts = 10;
-  private reconnectDelay = 1000;
-
   constructor(baseUrl: string = API_BASE) {
     this.baseUrl = baseUrl;
   }
@@ -94,6 +88,10 @@ class ApiClient {
     return this.request<SystemEvent[]>(`/events?limit=${limit}`);
   }
 
+  async getTradeHistory(): Promise<Position[]> {
+    return this.request<Position[]>('/trade-history');
+  }
+
   async scanTokens(): Promise<{ scanned: number }> {
     return this.request<{ scanned: number }>('/scan', { method: 'POST' });
   }
@@ -105,22 +103,6 @@ class ApiClient {
   // Agents
   async getAgents(): Promise<Agent[]> {
     return this.request<Agent[]>('/agents');
-  }
-
-  async startAllAgents() {
-    return this.request<{ ok: boolean; message: string }>('/agents/start', { method: 'POST' });
-  }
-
-  async stopAllAgents() {
-    return this.request<{ ok: boolean; message: string }>('/agents/stop', { method: 'POST' });
-  }
-
-  async startAgent(agentId: string) {
-    return this.request<{ ok: boolean; agent: Agent }>(`/agents/${agentId}/start`, { method: 'POST' });
-  }
-
-  async stopAgent(agentId: string) {
-    return this.request<{ ok: boolean; agent: Agent }>(`/agents/${agentId}/stop`, { method: 'POST' });
   }
 
   // Decisions
@@ -218,86 +200,6 @@ class ApiClient {
     return this.request<Snapshot[]>('/snapshots');
   }
 
-  // WebSocket
-  connectWebSocket(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      try {
-        this.ws = new WebSocket(WS_BASE);
-        
-        this.ws.onopen = () => {
-          console.log('WebSocket connected');
-          this.reconnectAttempts = 0;
-          resolve();
-        };
-
-        this.ws.onclose = () => {
-          console.log('WebSocket disconnected');
-          this.attemptReconnect();
-        };
-
-        this.ws.onerror = (error) => {
-          console.error('WebSocket error:', error);
-          if (this.reconnectAttempts === 0) {
-            reject(error);
-          }
-        };
-
-        this.ws.onmessage = (event) => {
-          try {
-            const message = JSON.parse(event.data);
-            this.notifyListeners(message.type, message);
-          } catch (e) {
-            console.error('Failed to parse WS message:', e);
-          }
-        };
-      } catch (error) {
-        reject(error);
-      }
-    });
-  }
-
-  private attemptReconnect() {
-    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-      console.log('Max reconnect attempts reached');
-      return;
-    }
-
-    this.reconnectAttempts++;
-    const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1);
-    
-    setTimeout(() => {
-      console.log(`Reconnecting... (attempt ${this.reconnectAttempts})`);
-      this.connectWebSocket().catch(console.error);
-    }, delay);
-  }
-
-  disconnectWebSocket() {
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
-    }
-  }
-
-  on(event: string, callback: (data: any) => void) {
-    if (!this.wsListeners.has(event)) {
-      this.wsListeners.set(event, new Set());
-    }
-    this.wsListeners.get(event)!.add(callback);
-    
-    return () => {
-      this.wsListeners.get(event)?.delete(callback);
-    };
-  }
-
-  private notifyListeners(event: string, data: any) {
-    this.wsListeners.get(event)?.forEach(callback => callback(data));
-  }
-
-  sendWebSocketMessage(message: any) {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(message));
-    }
-  }
 }
 
 export const api = new ApiClient();
