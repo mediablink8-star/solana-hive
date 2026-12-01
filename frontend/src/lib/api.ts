@@ -20,6 +20,25 @@ import type {
 // All browser requests use the same-origin Next.js proxy. Credentials stay server-side.
 const API_BASE = '/api/backend';
 
+export interface TokenChartCandle {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface TokenChartResponse {
+  mint: string;
+  poolAddress: string;
+  poolName: string | null;
+  timeframe: string;
+  source: string;
+  updatedAt: string;
+  candles: TokenChartCandle[];
+}
+
 export interface ScannerStatus {
   status: 'waiting' | 'scanning' | 'healthy' | 'error';
   lastStartedAt: string | null;
@@ -79,6 +98,10 @@ class ApiClient {
   async getTokens(): Promise<Token[]> {
     return this.request<Token[]>('/tokens');
   }
+  async getTokenChart(mint: string, timeframe: string): Promise<TokenChartResponse> {
+    return this.request<TokenChartResponse>(`/chart/${encodeURIComponent(mint)}?timeframe=${encodeURIComponent(timeframe)}`);
+  }
+
 
   async getScannerStatus(): Promise<ScannerStatus> {
     return this.request<ScannerStatus>('/scanner/status');
