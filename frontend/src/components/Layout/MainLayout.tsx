@@ -27,9 +27,9 @@ const NAV = [
   { id: 'settings', label: 'Settings', group: 'SYSTEM', icon: '⚙' },
 ];
 
-function CrawlingSpider({ agent, variant = 'one' }: { agent: Agent; variant?: 'one' | 'two' | 'three' }) {
+function CrawlingSpider({ agent, variant = 'one', style }: { agent: Agent; variant?: 'one' | 'two' | 'three'; style?: React.CSSProperties }) {
   return (
-    <div className={`hive-crawler crawler-${variant} crawler-state-${agent.status}`} title={`${agent.name} · ${agent.status}`} aria-label={`${agent.name}, ${agent.status}`}>
+    <div className={`hive-crawler crawler-${variant} crawler-state-${agent.status}`} title={`${agent.name} · ${agent.status}`} aria-label={`${agent.name}, ${agent.status}`} style={style}>
       <span className="crawler-leg leg-1" /><span className="crawler-leg leg-2" />
       <span className="crawler-leg leg-3" /><span className="crawler-leg leg-4" />
       <span className="crawler-leg leg-5" /><span className="crawler-leg leg-6" />
@@ -143,8 +143,8 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
     <div className="hive-app-shell">
       <div className="hive-ambient-grid" aria-hidden="true" />
       <div className="hive-crawler-layer" aria-label="Registered agents moving through the interface">
-        {agents.slice(0, 3).map((agent, index) => (
-          <CrawlingSpider key={agent.id} agent={agent} variant={(["one", "two", "three"] as const)[index]} />
+        {agents.slice(0, 8).map((agent, index) => (
+          <CrawlingSpider key={agent.id} agent={agent} variant={(["one", "two", "three"] as const)[index % 3]} style={{ animationDelay: `${index * -5}s` }} />
         ))}
       </div>
       <aside className={`hive-sidebar ${sidebarOpen ? '' : 'sidebar-collapsed'} ${mobileNav ? 'mobile-open' : ''}`}>
