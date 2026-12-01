@@ -1,7 +1,6 @@
-import { useEffect, useCallback, useRef, useState } from 'react';
-import { api, queryKeys } from '@/lib/api';
+import { useEffect, useCallback, useState } from 'react';
+import { api } from '@/lib/api';
 import { useDataStore, useUIStore } from '@/store';
-import type { WebSocketMessage } from '@/types';
 
 export function useTokens() {
   const { tokens, setTokens, lastUpdate } = useDataStore();
@@ -46,53 +45,6 @@ export function useAgents() {
     }
   }, [setAgents, addNotification]);
 
-  const startAllAgents = useCallback(async () => {
-    try {
-      await api.startAllAgents();
-      addNotification({ type: 'success', message: 'All agents started' });
-      await fetchAgents();
-    } catch (error) {
-      console.error('Failed to start agents:', error);
-      addNotification({ type: 'error', message: 'Failed to start agents' });
-      throw error;
-    }
-  }, [addNotification, fetchAgents]);
-
-  const stopAllAgents = useCallback(async () => {
-    try {
-      await api.stopAllAgents();
-      addNotification({ type: 'success', message: 'All agents stopped' });
-      await fetchAgents();
-    } catch (error) {
-      console.error('Failed to stop agents:', error);
-      addNotification({ type: 'error', message: 'Failed to stop agents' });
-      throw error;
-    }
-  }, [addNotification, fetchAgents]);
-
-  const startAgent = useCallback(async (agentId: string) => {
-    try {
-      await api.startAgent(agentId);
-      addNotification({ type: 'success', message: 'Agent started' });
-      await fetchAgents();
-    } catch (error) {
-      console.error('Failed to start agent:', error);
-      addNotification({ type: 'error', message: 'Failed to start agent' });
-      throw error;
-    }
-  }, [addNotification, fetchAgents]);
-
-  const stopAgent = useCallback(async (agentId: string) => {
-    try {
-      await api.stopAgent(agentId);
-      addNotification({ type: 'success', message: 'Agent stopped' });
-      await fetchAgents();
-    } catch (error) {
-      console.error('Failed to stop agent:', error);
-      addNotification({ type: 'error', message: 'Failed to stop agent' });
-      throw error;
-    }
-  }, [addNotification, fetchAgents]);
 
   useEffect(() => {
     fetchAgents();
@@ -100,7 +52,7 @@ export function useAgents() {
     return () => clearInterval(interval);
   }, [fetchAgents]);
 
-  return { agents, refetch: fetchAgents, updateAgentState, startAllAgents, stopAllAgents, startAgent, stopAgent, error };
+  return { agents, refetch: fetchAgents, updateAgentState, error };
 }
 
 export function useDecisions() {
@@ -222,29 +174,15 @@ export function useValidation() {
   return { fetchStatus, fetchReport, fetchReconciliation, fetchHeartbeat, fetchUptime };
 }
 
-interface WSConnection {
-  unsubscribe: () => void;
-}
-
 export function useWebSocket() {
-  const { wsConnected, setWsConnected, addWsMessage } = useDataStore();
-  const { agents, updateAgentState } = useDataStore();
-  const { addNotification } = useUIStore();
-  const wsRef = useRef<WSConnection | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const { wsConnected, setWsConnected } = useDataStore();
   const [connectionMode, setConnectionMode] = useState<'polling' | 'websocket' | 'disconnected'>('polling');
-  const [lastHeartbeat, setLastHeartbeat] = useState<string | null>(null);
 
-  // REST polling is active, but it is not a WebSocket connection.
   const connect = useCallback(async () => {
+    // This backend currently uses REST polling only.
     setWsConnected(false);
     setConnectionMode('polling');
-    setLastHeartbeat(null);
   }, [setWsConnected]);
-
-  const scheduleReconnect = useCallback(() => {
-    // No reconnect needed in polling mode
-  }, []);
 
   const disconnect = useCallback(() => {
     setWsConnected(false);
@@ -252,21 +190,19 @@ export function useWebSocket() {
   }, [setWsConnected]);
 
   useEffect(() => {
-    connect();
+    void connect();
     return () => disconnect();
   }, [connect, disconnect]);
 
-  const sendMessage = useCallback((message: any) => {
-    // No-op in polling mode
-  }, []);
+  const sendMessage = useCallback((_message: unknown) => undefined, []);
 
-  return { 
-    wsConnected, 
-    connect, 
-    disconnect, 
+  return {
+    wsConnected,
+    connect,
+    disconnect,
     sendMessage,
     connectionMode,
-    lastHeartbeat
+    lastHeartbeat: null as string | null,
   };
 }
 
