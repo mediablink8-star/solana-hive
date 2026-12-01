@@ -9,14 +9,23 @@ import '@solana/wallet-adapter-react-ui/styles.css';
 
 const network = clusterApiUrl('mainnet-beta');
 
+// The current Solana wallet-adapter dependency tree can expose React 19
+// component return types through its optional React Native peer dependencies,
+// while this Next.js app is intentionally on React 18. Keep the provider's
+// runtime behavior unchanged and bridge that incompatible declaration here.
+const CompatibleConnectionProvider =
+  ConnectionProvider as unknown as React.ComponentType<
+    React.PropsWithChildren<{ endpoint: string }>
+  >;
+
 export default function SolanaWalletProvider({ children }: { children: React.ReactNode }) {
   const wallets = useMemo(() => [new PhantomWalletAdapter()], []);
-  
+
   return (
-    <ConnectionProvider endpoint={network}>
+    <CompatibleConnectionProvider endpoint={network}>
       <WalletProvider wallets={wallets} autoConnect>
         <WalletModalProvider>{children}</WalletModalProvider>
       </WalletProvider>
-    </ConnectionProvider>
+    </CompatibleConnectionProvider>
   );
 }
