@@ -86,7 +86,7 @@ export default function TokenChartModal({ token, onClose }: { token: Token | nul
         const result = await api.getTokenChart(token.mint, timeframe);
         if (!active) return;
         setData(result);
-        setError(result.candles.length ? null : 'The provider has not indexed any candle history for this pair yet.');
+        setError(result.stale ? 'Showing the last cached candles. Live provider updates are temporarily rate-limited.' : result.candles.length ? null : 'The provider has not indexed any candle history for this pair yet.');
         const shouldFitInitialData = !candleSeriesRef.current?.data().length;
         candleSeriesRef.current?.setData(result.candles.map((candle) => ({
           time: candle.time as UTCTimestamp,
@@ -112,7 +112,8 @@ export default function TokenChartModal({ token, onClose }: { token: Token | nul
       }
     };
     void load();
-    const interval = setInterval(() => void load(), 20000);
+    // Chart history changes more slowly than spot prices; keep upstream request volume low.
+    const interval = setInterval(() => void load(), 60000);
     return () => {
       active = false;
       clearInterval(interval);
