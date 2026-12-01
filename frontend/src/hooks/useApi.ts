@@ -229,28 +229,71 @@ export function useWebSocket() {
   const [lastHeartbeat, setLastHeartbeat] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const connectingRef = useRef(false);
+  const connectionGenerationRef = useRef(0);
+  const manuallyDisconnectedRef = useRef(false);
   const reconnectAttempts = useRef(0);
   const maxReconnectAttempts = 10;
 
-  // Get the WebSocket URL - use the same host as the API
-  const getWsUrl = useCallback(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = window.location.host;
-    // Use the API secret from the backend for auth
-    return `${protocol}//${host}/api/backend/ws`;
+  // Request a short-lived ticket through the authenticated same-origin API
+  // proxy, then connect directly to Render's persistent WebSocket endpoint.
+  // The long-lived BACKEND_API_SECRET is never exposed to browser JavaScript.
+  const getWsUrl = useCallback(async () => {
+    const response = await fetch('/api/backend/ws-ticket', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      throw new Error(`WebSocket ticket request failed: HTTP ${response.status}`);
+    }
+    const data = await response.json();
+    if (typeof data.ticket !== 'string' || !data.ticket) {
+      throw new Error('Backend returned an invalid WebSocket ticket');
+    }
+    const wsBase = process.env.NEXT_PUBLIC_BACKEND_WS_URL || 'wss://solana-hive-api.onrender.com/ws';
+    const url = new URL(wsBase);
+    url.searchParams.set('ticket', data.ticket);
+    return url.toString();
   }, []);
 
-  const connect = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
-    
-    const wsUrl = getWsUrl();
-    console.log('Connecting to WebSocket:', wsUrl);
-    
+  const connect = useCallback(async () => {
+    if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) return;
+    if (connectingRef.current) return;
+
+    manuallyDisconnectedRef.current = false;
+    const generation = ++connectionGenerationRef.current;
+    connectingRef.current = true;
+
+    let wsUrl: string;
+    try {
+      wsUrl = await getWsUrl();
+    } catch (error) {
+      if (generation !== connectionGenerationRef.current) return;
+      connectingRef.current = false;
+      console.error('Failed to obtain WebSocket ticket:', error);
+      setConnectionMode('polling');
+      if (reconnectAttempts.current < maxReconnectAttempts) {
+        reconnectAttempts.current++;
+        const delay = Math.min(1000 * Math.pow(2, reconnectAttempts.current), 30000);
+        reconnectTimeoutRef.current = setTimeout(() => { void connect(); }, delay);
+      }
+      return;
+    }
+
+    if (generation !== connectionGenerationRef.current) return;
+    connectingRef.current = false;
+    console.log('Connecting to Render WebSocket:', wsUrl.replace(/([?&]ticket=)[^&]+/, '$1[redacted]'));
+
     try {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (generation !== connectionGenerationRef.current) {
+          ws.close();
+          return;
+        }
         console.log('WebSocket connected');
         setWsConnected(true);
         setConnectionMode('websocket');
@@ -259,18 +302,18 @@ export function useWebSocket() {
       };
 
       ws.onclose = (event) => {
+        if (generation !== connectionGenerationRef.current || manuallyDisconnectedRef.current) return;
         console.log('WebSocket disconnected:', event.code, event.reason);
         setWsConnected(false);
-        setConnectionMode('disconnected');
-        
-        // Attempt reconnect with exponential backoff
+        setConnectionMode('polling');
+        if (wsRef.current === ws) wsRef.current = null;
+
+        // Keep HTTP polling active while attempting to restore realtime updates.
         if (reconnectAttempts.current < maxReconnectAttempts) {
           reconnectAttempts.current++;
           const delay = Math.min(1000 * Math.pow(2, reconnectAttempts.current), 30000);
           console.log(`Reconnecting in ${delay}ms (attempt ${reconnectAttempts.current})`);
-          reconnectTimeoutRef.current = setTimeout(connect, delay);
-        } else {
-          setConnectionMode('polling');
+          reconnectTimeoutRef.current = setTimeout(() => { void connect(); }, delay);
         }
       };
 
@@ -370,10 +413,18 @@ export function useWebSocket() {
     } catch (error) {
       console.error('Failed to create WebSocket:', error);
       setConnectionMode('polling');
+      if (reconnectAttempts.current < maxReconnectAttempts) {
+        reconnectAttempts.current++;
+        const delay = Math.min(1000 * Math.pow(2, reconnectAttempts.current), 30000);
+        reconnectTimeoutRef.current = setTimeout(() => { void connect(); }, delay);
+      }
     }
   }, [getWsUrl, setWsConnected, addWsMessage, addNotification]);
 
   const disconnect = useCallback(() => {
+    manuallyDisconnectedRef.current = true;
+    connectionGenerationRef.current++;
+    connectingRef.current = false;
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
