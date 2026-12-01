@@ -18,7 +18,7 @@ function realizedSince(ledger, since) {
   return ledger.filter((entry) => entry.type === "paper_sell" && Date.parse(entry.created_at || "") >= since)
     .reduce((sum, entry) => sum + number(entry.reference?.realizedPnl), 0);
 }
-export function evaluateRiskState({ portfolio = {}, positions = [], ledger = [], tokens = [], now = Date.now() }) {
+export function evaluateRiskState({ portfolio = {}, positions = [], ledger = [], tokens = [], storageConfirmed = false, now = Date.now() }) {
   const initialBalance = Math.max(0, number(portfolio.initial_balance, 1));
   const open = positions.filter((position) => position.status === "open" && number(position.qty) > 0);
   const openExposure = open.reduce((sum, position) => {
@@ -49,6 +49,7 @@ export function evaluateRiskState({ portfolio = {}, positions = [], ledger = [],
   const positionLimitHit = open.length >= maxPositions;
   const exposureLimitHit = openExposure >= initialBalance * RISK_LIMITS.maxExposurePct - 1e-10;
   const blockedReasons = [];
+  if (!storageConfirmed) blockedReasons.push("Persistent storage is not confirmed");
   if (portfolio.trading_paused === true) blockedReasons.push("Trading paused by kill switch");
   if (dailyLimitHit) blockedReasons.push("Daily loss limit reached");
   if (weeklyLimitHit) blockedReasons.push("Weekly loss limit reached");
@@ -59,6 +60,7 @@ export function evaluateRiskState({ portfolio = {}, positions = [], ledger = [],
   return {
     canOpenTrade: blockedReasons.length === 0, blockedReasons,
     tradingPaused:portfolio.trading_paused === true,
+    storageConfirmed,
     dailyRealizedPnl, weeklyRealizedPnl, openUnrealizedPnl, dailyNetPnl, weeklyNetPnl,
     dailyLossLimitSol:initialBalance * RISK_LIMITS.maxDailyLossPct,
     weeklyLossLimitSol:initialBalance * RISK_LIMITS.maxWeeklyLossPct,
@@ -70,8 +72,8 @@ export function evaluateRiskState({ portfolio = {}, positions = [], ledger = [],
     limits:RISK_LIMITS,
   };
 }
-export function sizePaperTrade({ requested, portfolio = {}, positions = [], ledger = [], tokens = [], now = Date.now() }) {
-  const state = evaluateRiskState({ portfolio, positions, ledger, tokens, now });
+export function sizePaperTrade({ requested, portfolio = {}, positions = [], ledger = [], tokens = [], storageConfirmed = false, now = Date.now() }) {
+  const state = evaluateRiskState({ portfolio, positions, ledger, tokens, storageConfirmed, now });
   const initialBalance = Math.max(0, number(portfolio.initial_balance, 1));
   const balance = Math.max(0, number(portfolio.balance));
   const stopLossPct = Math.max(0.01, Math.min(0.95, number(portfolio.stop_loss, 0.15)));
