@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { useDataStore, useUIStore } from '@/store';
+import type { Token } from '@/types';
+import TokenChartModal from '@/components/Market/TokenChartModal';
 
 const NAV = [
   { id: 'command-center', label: 'Command Center', group: 'OPERATIONS', icon: '⌘' },
@@ -38,7 +40,7 @@ function CrawlingSpider({ variant = 'one' }: { variant?: 'one' | 'two' | 'three'
   );
 }
 
-function MarketTicker() {
+function MarketTicker({ onSelect }: { onSelect: (token: Token) => void }) {
   const tokens = useDataStore((state) => state.tokens);
   const items = [...tokens]
     .filter((token) => token.mint)
@@ -51,7 +53,7 @@ function MarketTicker() {
     const detectedAt = token.detected_at ? Date.parse(token.detected_at) : NaN;
     const isNew = Number.isFinite(detectedAt) && Date.now() - detectedAt < 10 * 60 * 1000;
     return (
-      <div className="hive-ticker-item" key={`${token.mint}-${copy}`} title={`${token.name || token.symbol} · ${token.mint}`}>
+      <button type="button" className="hive-ticker-item" key={`${token.mint}-${copy}`} title={`${token.name || token.symbol} · Open live chart`} aria-label={`Open live chart for ${token.symbol || token.mint}`} onClick={() => onSelect(token)}>
         {isNew && <em className="ticker-new">NEW</em>}
         <strong>{token.symbol || token.mint.slice(0, 6)}</strong>
         <span className="ticker-price">{formatUsd(token.price)}</span>
@@ -59,7 +61,7 @@ function MarketTicker() {
         <span className="ticker-meta">VOL {formatUsd(token.volume24h)}</span>
         <span className="ticker-pair">{token.dexId || token.source || 'SOLANA'}</span>
         {token.detected_at && <time className="ticker-time">{new Date(token.detected_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>}
-      </div>
+      </button>
     );
   };
   return (
@@ -121,6 +123,8 @@ function TerminalDock() {
 export function MainLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileNav, setMobileNav] = useState(false);
+  const [selectedMarketToken, setSelectedMarketToken] = useState<Token | null>(null);
+  const closeMarketChart = useCallback(() => setSelectedMarketToken(null), []);
   const { connected, publicKey } = useWallet();
   const { setVisible } = useWalletModal();
   const portfolioConfig = useDataStore((state) => state.portfolioConfig);
@@ -187,11 +191,12 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
             <button className={`hive-connect-button ${connected ? 'is-connected' : ''}`} onClick={() => connected ? undefined : setVisible(true)}>{connected ? '● WALLET CONNECTED' : '＋ CONNECT WALLET'}</button>
           </div>
         </header>
-        <MarketTicker />
+        <MarketTicker onSelect={setSelectedMarketToken} />
         <div className="hive-page-content">{children}</div>
         <footer className="hive-footer"><span>◈ SOLANA HIVE</span><span>INDEPENDENT AGENTS · SHARED INTELLIGENCE · PAPER MODE</span><span>MAINNET DATA / NO LIVE EXECUTION</span></footer>
       </main>
       <TerminalDock />
+      <TokenChartModal token={selectedMarketToken} onClose={closeMarketChart} />
     </div>
   );
 }
