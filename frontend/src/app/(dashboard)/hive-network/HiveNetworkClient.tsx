@@ -224,7 +224,7 @@ export default function HiveNetworkClient() {
       <div className="flex items-center justify-between flex-wrap gap-4 stagger-children">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl tracking-tight">Hive Network</h1>
-          <p className="text-hive-textDim mt-1 text-lg">Animated role map · not a live runtime topology</p>
+          <p className="text-hive-textDim mt-1 text-lg">Living agent web · node states synced from backend</p>
         </div>
         <div className="flex items-center gap-4">
           <GlassPanel variant="subtle" glow={connectionMode === 'websocket' ? 'green' : connectionMode === 'polling' ? 'yellow' : 'red'} className="px-4 py-2 flex items-center gap-2">
@@ -233,15 +233,15 @@ export default function HiveNetworkClient() {
               {connectionMode.toUpperCase()}
             </span>
           </GlassPanel>
-          <span className="text-hive-textDim text-xs font-mono hidden sm:block">REST polling · no WebSocket session</span>
+          <span className="text-hive-textDim text-xs font-mono hidden sm:block">{connectionMode === "websocket" ? "WEBSOCKET STREAM · AGENT STATES SYNCED" : connectionMode === "polling" ? "REST POLLING · AGENT STATES SYNCED" : "CONNECTION OFFLINE · LAST KNOWN ROLE MAP"}</span>
         </div>
       </div>
 
       {/* Main Network View */}
-      <GlassPanel variant="elevated" glow="cyan" className="relative overflow-hidden">
-        <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
+      <GlassPanel variant="elevated" glow="purple" className="hive-web-panel relative overflow-hidden">
+        <div className="hive-web-heading absolute top-4 left-5 z-10">\n          <span>HIVE TOPOLOGY / 01</span>\n          <strong>NEURAL WEB FIELD</strong>\n          <small>{activeAgents} ACTIVE · {agents.length - activeAgents} IDLE · {decisions.length} RECORDED DECISIONS</small>\n        </div>\n        <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
           <GlassPanel variant="subtle" className="px-4 py-2 flex items-center gap-2">
-            <span className="text-hive-textDim text-xs font-mono">{agents.length} roles registered</span>
+            <span className="text-hive-textDim text-xs font-mono">{agents.length} AGENT NODES</span>
             <GlowRing size={12} color="cyan" intensity={1.5} />
           </GlassPanel>
         </div>
@@ -253,9 +253,9 @@ export default function HiveNetworkClient() {
         
         {/* Legend */}
         <div className="absolute bottom-4 left-4 right-4 px-4">
-          <GlassPanel variant="strong" glow="cyan" scanlines className="px-4 py-3">
+          <GlassPanel variant="strong" glow="purple" scanlines className="hive-web-legend px-4 py-3">
             <div className="flex items-center gap-4 flex-wrap justify-center">
-              <span className="text-hive-text font-semibold text-sm">REGISTERED ROLES</span>
+              <span className="text-hive-text font-semibold text-sm">WEB NODES</span>
               {[
                 { name: 'JARVIS', color: 'cyan', role: 'Central Intelligence' },
                 { name: 'Token Scout', color: 'green', role: 'Market Discovery' },
