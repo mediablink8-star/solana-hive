@@ -120,7 +120,12 @@ function createSnapshot() {
   return snapshot;
 }
 function parseDexResponse(response, label) {
-  if (!response.ok) throw new Error(`${label} returned HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(`${label} returned HTTP ${response.status}`);
+    error.status = response.status;
+    error.retryAfter = response.headers.get("retry-after");
+    throw error;
+  }
   const type = response.headers.get("content-type") || "";
   if (!type.includes("application/json")) throw new Error(`${label} returned non-JSON content (${type || "unknown content type"})`);
   return response.json();
@@ -422,6 +427,9 @@ app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(
 app.use(requireApiKey);
 
 const chartCache = new Map();
+const chartPoolCache = new Map();
+const chartInflight = new Map();
+let geckoChartCooldownUntil = 0;
 const chartTimeframes = {
   "1m": { timeframe:"minute", aggregate:1 },
   "5m": { timeframe:"minute", aggregate:5 },
@@ -430,53 +438,116 @@ const chartTimeframes = {
   "4h": { timeframe:"hour", aggregate:4 },
   "1d": { timeframe:"day", aggregate:1 }
 };
+function geckoRetryDelay(error) {
+  const header = error?.retryAfter;
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.min(10 * 60 * 1000, Math.max(30_000, seconds * 1000));
+    const date = Date.parse(header);
+    if (Number.isFinite(date)) return Math.min(10 * 60 * 1000, Math.max(30_000, date - Date.now()));
+  }
+  return 60_000;
+}
+function chartResponse(data, stale = false) {
+  return { ...data, stale, updatedAt:data.updatedAt };
+}
 app.get("/chart/:mint", async (req,res,next) => {
-  try {
-    const mint=String(req.params.mint || "");
-    const selected=chartTimeframes[String(req.query.timeframe || "5m")];
-    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return res.status(400).json({error:"A valid Solana mint address is required"});
-    if (!selected) return res.status(400).json({error:"Unsupported chart timeframe"});
-    const cacheKey=mint+":"+String(req.query.timeframe || "5m");
-    const cached=chartCache.get(cacheKey);
-    if (cached && Date.now()-cached.at<15000) return res.json(cached.data);
+  const mint=String(req.params.mint || "");
+  const timeframe=String(req.query.timeframe || "5m");
+  const selected=chartTimeframes[timeframe];
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return res.status(400).json({error:"A valid Solana mint address is required"});
+  if (!selected) return res.status(400).json({error:"Unsupported chart timeframe"});
 
-    // Resolve the actual liquidity pool for this mint. Never fabricate candles
-    // or substitute another token's chart when market history is unavailable.
-    const poolResponse=await fetchDex(
-      `https://api.geckoterminal.com/api/v2/networks/solana/tokens/${encodeURIComponent(mint)}/pools?page=1`,
-      "GeckoTerminal token pools"
-    );
-    const pools=Array.isArray(poolResponse.data) ? poolResponse.data : [];
-    const tokenPools=pools.map(item => {
-      const baseId=String(item.relationships?.base_token?.data?.id || "").replace(/^solana_/, "");
-      const quoteId=String(item.relationships?.quote_token?.data?.id || "").replace(/^solana_/, "");
-      const tokenSide=baseId===mint ? "base" : quoteId===mint ? "quote" : null;
-      return { item, tokenSide };
-    }).filter(entry => entry.tokenSide && entry.item?.attributes?.address);
-    const selectedPool=tokenPools.sort((a,b)=>num(b.item.attributes?.reserve_in_usd)-num(a.item.attributes?.reserve_in_usd))[0];
-    if (!selectedPool) return res.status(404).json({error:"No indexed liquidity pool with a resolvable token side was found for this mint yet"});
-    const pool=selectedPool.item;
-    const poolAddress=pool.attributes.address;
-    const url=`https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/${selected.timeframe}?aggregate=${selected.aggregate}&limit=200&currency=usd&token=${selectedPool.tokenSide}`;
-    const history=await fetchDex(url,"GeckoTerminal OHLCV");
-    const rows=history.data?.attributes?.ohlcv_list;
-    if (!Array.isArray(rows)) throw new Error("GeckoTerminal returned an unexpected OHLCV response");
-    const candles=rows.map(row=>({
-      time:Number(row[0]), open:Number(row[1]), high:Number(row[2]),
-      low:Number(row[3]), close:Number(row[4]), volume:Number(row[5])
-    })).filter(row=>Number.isFinite(row.time)&&row.time>0&&[row.open,row.high,row.low,row.close,row.volume].every(Number.isFinite))
-      .sort((a,b)=>a.time-b.time);
-    const data={
-      mint, poolAddress, poolName:pool.attributes.name || null,
-      timeframe:String(req.query.timeframe || "5m"),
-      source:"GeckoTerminal",
-      updatedAt:now(),
-      candles
-    };
-    chartCache.set(cacheKey,{at:Date.now(),data});
-    res.json(data);
+  const cacheKey=mint+":"+timeframe;
+  const cached=chartCache.get(cacheKey);
+  const age=cached ? Date.now()-cached.at : Infinity;
+  // A chart remains useful for a short period. Avoid asking GeckoTerminal for
+  // the same candles on every modal refresh or timeframe re-render.
+  if (cached && age < 60_000) return res.json(chartResponse(cached.data, age > 15_000));
+
+  // GeckoTerminal applies a shared IP rate limit. Respect Retry-After and serve
+  // the last valid snapshot instead of turning a transient 429 into a broken UI.
+  if (Date.now() < geckoChartCooldownUntil) {
+    if (cached && age < 30 * 60_000) return res.json(chartResponse(cached.data, true));
+    return res.status(503).set("Retry-After", String(Math.ceil((geckoChartCooldownUntil-Date.now())/1000))).json({
+      error:"Chart provider is rate-limiting requests. Please retry shortly.",
+      retryAfterSeconds:Math.ceil((geckoChartCooldownUntil-Date.now())/1000)
+    });
+  }
+
+  if (chartInflight.has(cacheKey)) {
+    try { return res.json(await chartInflight.get(cacheKey)); } catch(error) { return next(error); }
+  }
+
+  const task=(async () => {
+    try {
+      // Pool metadata changes much less often than candles. Resolve it once per
+      // mint and reuse it across timeframes.
+      let selectedPool=chartPoolCache.get(mint);
+      if (!selectedPool || Date.now()-selectedPool.at > 10 * 60_000) {
+        const poolResponse=await fetchDex(
+          `https://api.geckoterminal.com/api/v2/networks/solana/tokens/${encodeURIComponent(mint)}/pools?page=1`,
+          "GeckoTerminal token pools"
+        );
+        const pools=Array.isArray(poolResponse.data) ? poolResponse.data : [];
+        const tokenPools=pools.map(item => {
+          const baseId=String(item.relationships?.base_token?.data?.id || "").replace(/^solana_/, "");
+          const quoteId=String(item.relationships?.quote_token?.data?.id || "").replace(/^solana_/, "");
+          const tokenSide=baseId===mint ? "base" : quoteId===mint ? "quote" : null;
+          return { item, tokenSide };
+        }).filter(entry => entry.tokenSide && entry.item?.attributes?.address);
+        const best=tokenPools.sort((a,b)=>num(b.item.attributes?.reserve_in_usd)-num(a.item.attributes?.reserve_in_usd))[0];
+        if (!best) {
+          const error=new Error("No indexed liquidity pool with a resolvable token side was found for this mint yet");
+          error.status=404;
+          throw error;
+        }
+        selectedPool={ item:best.item, tokenSide:best.tokenSide, at:Date.now() };
+        chartPoolCache.set(mint,selectedPool);
+      }
+      const pool=selectedPool.item;
+      const poolAddress=pool.attributes.address;
+      const url=`https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/${selected.timeframe}?aggregate=${selected.aggregate}&limit=200&currency=usd&token=${selectedPool.tokenSide}`;
+      const history=await fetchDex(url,"GeckoTerminal OHLCV");
+      const rows=history.data?.attributes?.ohlcv_list;
+      if (!Array.isArray(rows)) throw new Error("GeckoTerminal returned an unexpected OHLCV response");
+      const candles=rows.map(row=>({
+        time:Number(row[0]), open:Number(row[1]), high:Number(row[2]),
+        low:Number(row[3]), close:Number(row[4]), volume:Number(row[5])
+      })).filter(row=>Number.isFinite(row.time)&&row.time>0&&[row.open,row.high,row.low,row.close,row.volume].every(Number.isFinite))
+        .sort((a,b)=>a.time-b.time);
+      const data={
+        mint, poolAddress, poolName:pool.attributes.name || null,
+        timeframe, source:"GeckoTerminal", updatedAt:now(), candles
+      };
+      chartCache.set(cacheKey,{at:Date.now(),data});
+      return chartResponse(data,false);
+    } catch(error) {
+      if (error.status === 429) {
+        geckoChartCooldownUntil=Date.now()+geckoRetryDelay(error);
+        console.warn("GeckoTerminal chart rate limit; cooling down for",Math.ceil((geckoChartCooldownUntil-Date.now())/1000),"seconds");
+        if (cached && age < 30 * 60_000) return chartResponse(cached.data,true);
+        const limited=new Error("GeckoTerminal is rate-limiting chart requests. Please wait before retrying.");
+        limited.status=503;
+        limited.retryAfter=String(Math.ceil((geckoChartCooldownUntil-Date.now())/1000));
+        throw limited;
+      }
+      if (cached && age < 30 * 60_000 && error.status !== 404) {
+        console.warn("Serving cached chart snapshot after provider error:",error.message);
+        return chartResponse(cached.data,true);
+      }
+      throw error;
+    } finally {
+      chartInflight.delete(cacheKey);
+    }
+  })();
+  chartInflight.set(cacheKey,task);
+  try {
+    const data=await task;
+    return res.json(data);
   } catch(error) {
-    next(error);
+    if (error.status === 503 && error.retryAfter) res.set("Retry-After",error.retryAfter);
+    return res.status(error.status || 502).json({error:error.message || "Unable to load token chart"});
   }
 });
 app.get("/agents", (_req,res) => res.json(db.agents));
