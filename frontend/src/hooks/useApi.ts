@@ -235,14 +235,11 @@ export function useWebSocket() {
   const [connectionMode, setConnectionMode] = useState<'polling' | 'websocket' | 'disconnected'>('polling');
   const [lastHeartbeat, setLastHeartbeat] = useState<string | null>(null);
 
-  // Polling-only mode: WebSocket disabled for Render free tier
-  // Polling in useTokens/useAgents/usePortfolio handles real-time updates
+  // REST polling is active, but it is not a WebSocket connection.
   const connect = useCallback(async () => {
-    // Simulate connected state - polling handles data freshness
-    setWsConnected(true);
+    setWsConnected(false);
     setConnectionMode('polling');
-    setLastHeartbeat(new Date().toISOString());
-    console.log('Polling mode active (WebSocket disabled for free tier)');
+    setLastHeartbeat(null);
   }, [setWsConnected]);
 
   const scheduleReconnect = useCallback(() => {
