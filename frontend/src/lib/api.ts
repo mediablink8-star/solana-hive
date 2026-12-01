@@ -59,6 +59,37 @@ export interface SystemEvent {
   created_at: string;
 }
 
+export interface RiskStatus {
+  canOpenTrade: boolean;
+  blockedReasons: string[];
+  tradingPaused: boolean;
+  dailyNetPnl: number;
+  weeklyNetPnl: number;
+  dailyLossLimitSol: number;
+  weeklyLossLimitSol: number;
+  dailyLimitHit: boolean;
+  weeklyLimitHit: boolean;
+  consecutiveLosses: number;
+  cooldownActive: boolean;
+  cooldownUntil: string | null;
+  openPositions: number;
+  maxPositions: number;
+  openExposure: number;
+  maxExposure: number;
+  unpricedOpenPositions: number;
+  maxRiskPerTrade: number;
+}
+export interface SystemReadiness {
+  paperTradingOnly: boolean;
+  liveExecutionEnabled: boolean;
+  agentRuntime: string;
+  externalAgentBridgeConfigured: boolean;
+  durableStorageConfirmed: boolean;
+  storageMode: string;
+  providerScanIntervalMs: number;
+  generatedAt: string;
+}
+
 class ApiClient {
   private baseUrl: string;
   constructor(baseUrl: string = API_BASE) {
@@ -149,6 +180,19 @@ class ApiClient {
   async getPortfolioConfig(): Promise<PortfolioConfig> {
     const portfolio = await this.getPortfolio();
     return portfolio.config;
+  }
+
+  async getRiskStatus(): Promise<RiskStatus> {
+    return this.request<RiskStatus>('/risk/status');
+  }
+  async getSystemReadiness(): Promise<SystemReadiness> {
+    return this.request<SystemReadiness>('/system/readiness');
+  }
+  async killSwitch(reason = 'Manual pause from Risk Management'): Promise<{ ok: boolean; tradingPaused: boolean }> {
+    return this.request('/kill-switch', { method:'POST', body:JSON.stringify({ reason }) });
+  }
+  async resumePaperTrading(): Promise<{ ok: boolean; tradingPaused: boolean }> {
+    return this.request('/resume-trading', { method:'POST', body:JSON.stringify({ confirmation:'RESUME PAPER TRADING' }) });
   }
 
   // Paper Trading
