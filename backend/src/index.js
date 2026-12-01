@@ -427,14 +427,15 @@ function addDecision(mint, agent, findings, confidence, recommendation, analysis
   if (db.decisions.length > 5000) db.decisions = db.decisions.slice(-5000);
   return decision;
 }
-function runAnalysis(mint) {
+async function runAnalysis(mint) {
   const token = findToken(mint);
   if (!token) throw Object.assign(new Error("Token not found. Run a scan first."), { status:404 });
+  await enrichTokenSecurity(token);
   const a = analyseToken(token);
   const txns = a.metrics.transactions24h;
   const entries = [
     ["Token Scout", `Market discovery: liquidity $${Math.round(a.metrics.liquidity).toLocaleString()}, 24h volume $${Math.round(a.metrics.volume24h).toLocaleString()}, ${txns} transactions.`, a.score >= 50 ? "BUY" : "REJECT"],
-    ["Rug Detector", `Market-data risk screen only; it does not verify LP locks, mint/freeze authorities, or holder concentration. ${a.flags.length ? `Flags: ${a.flags.join("; ")}.` : "No configured liquidity, valuation, or volatility flags detected."}`, a.flags.some(f => /below \$10k|Severe|over 100x|Extreme/.test(f)) ? "REJECT" : "HOLD"],
+    ["Rug Detector", "RugCheck report status: " + (token.rugcheck?.status || "unavailable") + ". " + (a.flags.length ? "Flags: " + a.flags.join("; ") : "No configured risk flags detected."), a.recommendation],
     ["Technical Analyst", `24h market snapshot only (no OHLCV indicator feed): price change ${a.metrics.priceChange24h.toFixed(2)}%; buy/sell count ${a.metrics.buys24h}/${a.metrics.sells24h}.`, a.metrics.priceChange24h > 0 && a.score >= 60 ? "BUY" : "HOLD"],
     ["Social Intelligence", "Social sentiment and holder concentration are not available from the connected market-data feed; no sentiment claim is made.", "HOLD"],
     ["Strategy Analyst", `Deterministic liquidity-volume-momentum score ${a.score}/100.`, a.recommendation],
@@ -651,8 +652,16 @@ app.post("/scan", async (_req,res,next) => {
   }
 });
 app.get("/decisions", (req,res) => { const limit=Math.min(500,Math.max(1,num(req.query.limit,200))); res.json(db.decisions.slice().reverse().slice(0,limit)); });
-app.post("/analysis-cycle", (req,res,next) => { try { if(!req.body?.mint) return res.status(400).json({error:"mint is required"}); res.json(runAnalysis(req.body.mint)); } catch(e) { next(e); } });
+app.post("/analysis-cycle", async (req,res,next) => { try { if(!req.body?.mint) return res.status(400).json({error:"mint is required"}); res.json(await runAnalysis(req.body.mint)); } catch(e) { next(e); } });
 app.get("/score/:mint", (req,res) => { const token=findToken(req.params.mint); if(!token) return res.status(404).json({error:"Token not found"}); res.json({mint:token.mint,...analyseToken(token),timestamp:now()}); });
+app.get("/token-security/:mint", async (req,res,next) => {
+  try {
+    const token=findToken(req.params.mint);
+    if(!token) return res.status(404).json({error:"Token not found. Run a fresh market scan first."});
+    const security=await enrichTokenSecurity(token);
+    res.json({mint:token.mint,security,analysis:analyseToken(token)});
+  } catch(error) { next(error); }
+});
 
 app.post("/paper-trade", (req,res) => {
   const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
@@ -661,7 +670,7 @@ app.post("/paper-trade", (req,res) => {
   if(!(token.priceSol>0)) return res.status(400).json({error:"Token is missing a valid SOL-denominated reference price. Run a fresh market scan."});
   if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
   const risk=analyseToken(token);
-  if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by market risk screen",risk});
+  if (risk.recommendation !== "BUY") return res.status(400).json({error:"Paper trade requires an explicit BUY approval from the token risk screen",risk});
   const sizing=sizePaperTrade({ requested, portfolio:cfg, positions:db.positions, ledger:db.ledger, tokens:freshTokens(), storageConfirmed:hasDurableStorage() });
   if (!sizing.canOpenTrade) return res.status(423).json({error:"Paper trade blocked by portfolio risk controls",risk:sizing});
   const amount=sizing.amount;
