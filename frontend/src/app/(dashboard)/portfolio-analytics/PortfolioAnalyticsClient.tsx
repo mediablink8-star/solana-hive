@@ -74,7 +74,7 @@ export default function PortfolioAnalyticsClient() {
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <MetricCard label="Portfolio Equity" value={totalEquity === null ? '—' : `${totalEquity.toFixed(4)} SOL`} change={cashBalance === undefined ? 'Portfolio unavailable' : `${cashBalance.toFixed(4)} SOL cash + marked positions`} trend="neutral" glow="cyan" />
         <MetricCard label="Realized + Unrealized P&L" value={totalPnl === null ? '—' : `${totalPnl >= 0 ? '+' : ''}${totalPnl.toFixed(4)} SOL`} change={metrics ? `${metrics.totalTrades} recorded positions` : 'Awaiting performance endpoint'} trend={totalPnl === null ? 'neutral' : totalPnl > 0 ? 'up' : totalPnl < 0 ? 'down' : 'neutral'} glow="green" />
-        <MetricCard label="Net ROI" value={metrics ? `${metrics.netROI >= 0 ? '+' : ''}${metrics.netROI.toFixed(2)}%` : '—'} change={metrics ? `Win rate ${metrics.winRate.toFixed(1)}% on closed positions` : 'Awaiting performance endpoint'} trend={metrics && metrics.netROI > 0 ? 'up' : metrics && metrics.netROI < 0 ? 'down' : 'neutral'} glow="purple" />
+        <MetricCard label="Net ROI" value={metrics ? `${metrics.netROI >= 0 ? '+' : ''}${metrics.netROI.toFixed(2)}%` : '—'} change={metrics ? (metrics.winningTrades + metrics.losingTrades > 0 ? `Win rate ${metrics.winRate.toFixed(1)}% on closed positions` : 'No closed positions yet') : 'Awaiting performance endpoint'} trend={metrics && metrics.netROI > 0 ? 'up' : metrics && metrics.netROI < 0 ? 'down' : 'neutral'} glow="purple" />
         <MetricCard label="Fees + Slippage" value={metrics ? `${(metrics.feesPaid + metrics.slippageCost).toFixed(5)} SOL` : '—'} change={metrics ? `${metrics.totalTrades} positions recorded` : 'Awaiting performance endpoint'} trend="neutral" glow="gold" />
       </div>
 
@@ -108,8 +108,8 @@ export default function PortfolioAnalyticsClient() {
             <div><p className="text-xs text-hive-textDim">Closed wins</p><b className="text-xl font-mono text-green">{metrics.winningTrades}</b></div>
             <div><p className="text-xs text-hive-textDim">Closed losses</p><b className="text-xl font-mono text-red">{metrics.losingTrades}</b></div>
             <div><p className="text-xs text-hive-textDim">Maximum drawdown</p><b className="text-xl font-mono">{metrics.maxDrawdown.toFixed(2)}%</b></div>
-            <div><p className="text-xs text-hive-textDim">Average winning position</p><b className="text-xl font-mono">{metrics.avgProfit.toFixed(5)} SOL</b></div>
-            <div><p className="text-xs text-hive-textDim">Average losing position</p><b className="text-xl font-mono">{metrics.avgLoss.toFixed(5)} SOL</b></div>
+            <div><p className="text-xs text-hive-textDim">Average winning position</p><b className="text-xl font-mono">{metrics.winningTrades > 0 ? `${metrics.avgProfit.toFixed(5)} SOL` : '—'}</b></div>
+            <div><p className="text-xs text-hive-textDim">Average losing position</p><b className="text-xl font-mono">{metrics.losingTrades > 0 ? `${metrics.avgLoss.toFixed(5)} SOL` : '—'}</b></div>
           </div> : <div className="py-12 text-center text-hive-textDim">Trading metrics have not been returned by the backend.</div>}
           <p className="mt-4 text-xs text-hive-textDim">No time-series win-rate or Sharpe history is fabricated. Only backend-calculated totals are shown.</p>
         </GlassPanel>
