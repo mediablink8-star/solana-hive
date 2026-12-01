@@ -145,7 +145,7 @@ const OpenPositionsList = ({ positions }: { positions: Position[] }) => {
               </div>
               <div className={clsx('text-right flex-shrink-0', (position.unrealized_pnl || 0) >= 0 ? 'text-green' : 'text-red')}>
                 <p className="font-mono text-sm">{(position.unrealized_pnl || 0) >= 0 ? '+' : ''}{(position.unrealized_pnl || 0).toFixed(4)} SOL</p>
-                <p className="text-hive-textDim text-[10px]">{position.unrealized_pnl_pct !== undefined ? `${position.unrealized_pnl_pct.toFixed(2)}%` : 'P&L pending'}</p>
+                <p className="text-hive-textDim text-[10px]">{position.unrealized_pnl_pct !== undefined && position.unrealized_pnl_pct !== null ? `${position.unrealized_pnl_pct.toFixed(2)}%` : 'P&L pending'}</p>
               </div>
             </div>
           </div>
