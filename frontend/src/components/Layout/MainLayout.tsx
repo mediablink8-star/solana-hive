@@ -40,18 +40,42 @@ function CrawlingSpider({ variant = 'one' }: { variant?: 'one' | 'two' | 'three'
 
 function MarketTicker() {
   const tokens = useDataStore((state) => state.tokens);
-  const items = tokens.slice(0, 7);
+  const items = [...tokens]
+    .filter((token) => token.mint)
+    .sort((a, b) => Date.parse(b.first_seen_at || b.detected_at || b.updated_at || '') - Date.parse(a.first_seen_at || a.detected_at || a.updated_at || ''))
+    .slice(0, 40);
+  const formatUsd = (value?: number) => typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value < 0.000001 ? `${value.toExponential(2)}` : `${value.toLocaleString(undefined, { maximumFractionDigits: value < 0.01 ? 8 : 2 })}`
+    : '—';
+  const renderToken = (token: typeof items[number], copy: number) => {
+    const detectedAt = token.detected_at ? Date.parse(token.detected_at) : NaN;
+    const isNew = Number.isFinite(detectedAt) && Date.now() - detectedAt < 10 * 60 * 1000;
+    return (
+      <div className="hive-ticker-item" key={`${token.mint}-${copy}`} title={`${token.name || token.symbol} · ${token.mint}`}>
+        {isNew && <em className="ticker-new">NEW</em>}
+        <strong>{token.symbol || token.mint.slice(0, 6)}</strong>
+        <span className="ticker-price">{formatUsd(token.price)}</span>
+        <span className="ticker-meta">LIQ {formatUsd(token.liquidity)}</span>
+        <span className="ticker-meta">VOL {formatUsd(token.volume24h)}</span>
+        <span className="ticker-pair">{token.dexId || token.source || 'SOLANA'}</span>
+        {token.detected_at && <time className="ticker-time">{new Date(token.detected_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>}
+      </div>
+    );
+  };
   return (
-    <div className="hive-ticker">
-      <div className="hive-ticker-label"><span className={`hive-live-dot ${items.length ? "" : "is-waiting"}`} /> MARKET FEED <span className="hive-ticker-mode">API POLLING</span></div>
-      <div className="hive-ticker-track">
-        {items.length ? items.map((token) => (
-          <div className="hive-ticker-item" key={token.mint}>
-            <strong>{token.symbol || token.mint.slice(0, 5)}</strong>
-            <span>{Number.isFinite(Number(token.price)) && Number(token.price) > 0 ? `${Number(token.price).toPrecision(5)}` : "—"}</span>
-            {typeof token.priceChange24h === 'number' && <em className={token.priceChange24h >= 0 ? 'positive' : 'negative'}>{token.priceChange24h >= 0 ? '+' : ''}{token.priceChange24h.toFixed(2)}%</em>}
+    <div className="hive-ticker" aria-label="Live newly detected Solana pairs">
+      <div className="hive-ticker-label">
+        <span className={`hive-live-dot ${items.length ? "" : "is-waiting"}`} />
+        NEW PAIRS
+        <span className="hive-ticker-mode">{items.length} TRACKED</span>
+      </div>
+      <div className="hive-ticker-viewport">
+        {items.length ? (
+          <div className="hive-ticker-marquee">
+            <div className="hive-ticker-group">{items.map((token) => renderToken(token, 0))}</div>
+            <div className="hive-ticker-group" aria-hidden="true">{items.map((token) => renderToken(token, 1))}</div>
           </div>
-        )) : <span className="hive-ticker-empty">Waiting for scanner market data…</span>}
+        ) : <span className="hive-ticker-empty">Waiting for real scanner pair discoveries…</span>}
       </div>
       <span className="hive-network-tag">SOLANA · MAINNET-BETA</span>
     </div>
