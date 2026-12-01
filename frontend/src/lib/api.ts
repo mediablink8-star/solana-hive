@@ -41,6 +41,30 @@ export interface TokenChartResponse {
   candles: TokenChartCandle[];
 }
 
+export interface RugCheckSecurityReport {
+  status: 'ok' | 'stale' | 'unavailable';
+  source?: string;
+  checkedAt?: string;
+  lastError?: string;
+  error?: string;
+  mint?: string;
+  tokenProgram?: string | null;
+  mintAuthorityDisabled?: boolean | null;
+  freezeAuthorityDisabled?: boolean | null;
+  topHoldersPercentage?: number | null;
+  holderCount?: number | null;
+  liquidityUsd?: number | null;
+  normalizedScore?: number | null;
+  rawScore?: number | null;
+  risks?: Array<{ name: string; level: string; description: string; score: number | null }>;
+  tokenMetaMutable?: boolean | null;
+  tokenExtensions?: string[];
+  insiderNetworksDetected?: number | null;
+  insiderNetworkCount?: number | null;
+  creatorTokenCount?: number | null;
+  markets?: Array<{ marketType: string | null; lpLockedPct: number | null }>;
+}
+
 export interface ScannerStatus {
   status: 'waiting' | 'scanning' | 'healthy' | 'error';
   lastStartedAt: string | null;
@@ -131,6 +155,10 @@ class ApiClient {
   async getTokens(): Promise<Token[]> {
     return this.request<Token[]>('/tokens');
   }
+  async getTokenSecurity(mint: string): Promise<{ mint: string; security: RugCheckSecurityReport; analysis: unknown }> {
+    return this.request<{ mint: string; security: RugCheckSecurityReport; analysis: unknown }>(`/token-security/${encodeURIComponent(mint)}`);
+  }
+
   async getTokenChart(mint: string, timeframe: string): Promise<TokenChartResponse> {
     return this.request<TokenChartResponse>(`/chart/${encodeURIComponent(mint)}?timeframe=${encodeURIComponent(timeframe)}`);
   }
