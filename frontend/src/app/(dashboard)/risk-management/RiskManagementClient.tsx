@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, type SystemEvent } from '@/lib/api';
+import { api, type RiskStatus, type SystemEvent, type SystemReadiness } from '@/lib/api';
 import type { AgentDecision, Portfolio, PortfolioReconciliation } from '@/types';
 
 function sol(value: number | undefined) {
@@ -21,21 +21,29 @@ export default function RiskManagementClient() {
   const [reconciliation, setReconciliation] = useState<PortfolioReconciliation | null>(null);
   const [decisions, setDecisions] = useState<AgentDecision[]>([]);
   const [events, setEvents] = useState<SystemEvent[]>([]);
+  const [riskStatus, setRiskStatus] = useState<RiskStatus | null>(null);
+  const [readiness, setReadiness] = useState<SystemReadiness | null>(null);
+  const [controlBusy, setControlBusy] = useState(false);
+  const [controlError, setControlError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     try {
-      const [p, r, d, e] = await Promise.all([
+      const [p, r, d, e, risk, system] = await Promise.all([
         api.getPortfolio(),
         api.getPortfolioReconciliation(),
         api.getDecisions(200),
         api.getEvents(200),
+        api.getRiskStatus(),
+        api.getSystemReadiness(),
       ]);
       setPortfolio(p);
       setReconciliation(r);
       setDecisions(d);
       setEvents(e);
+      setRiskStatus(risk);
+      setReadiness(system);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load risk data');
@@ -71,6 +79,20 @@ export default function RiskManagementClient() {
     currentExposure: position.sol_invested * (position.qty / (position.original_qty || position.qty || 1)),
   })), [positions]);
 
+  const toggleTrading = async () => {
+    setControlBusy(true);
+    setControlError(null);
+    try {
+      if (riskStatus?.tradingPaused) await api.resumePaperTrading();
+      else await api.killSwitch();
+      await refresh();
+    } catch (err) {
+      setControlError(err instanceof Error ? err.message : 'Unable to update trading control');
+    } finally {
+      setControlBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6 p-4 sm:p-8">
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
@@ -85,6 +107,33 @@ export default function RiskManagementClient() {
       </header>
 
       {error && <div className="rounded-xl border border-red/30 p-4 text-sm text-red">{error}</div>}
+
+      <section className="rounded-2xl border border-hive-border/50 bg-hive-bgCardHover/40 p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+          <div>
+            <p className="text-xs font-mono uppercase tracking-wider text-hive-textDim">Enforced portfolio risk gate</p>
+            <h2 className="mt-1 text-lg font-bold text-hive-text">{riskStatus?.canOpenTrade ? 'PAPER ENTRIES PERMITTED' : 'NEW ENTRIES BLOCKED'}</h2>
+            <p className="mt-1 text-xs text-hive-textDim">Risk controls are enforced by the backend, not agent instructions.</p>
+          </div>
+          <button onClick={() => void toggleTrading()} disabled={!riskStatus || controlBusy} className={`rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50 ${riskStatus?.tradingPaused ? 'border border-emerald-400/40 text-emerald-300' : 'border border-red/40 text-red'}`}>
+            {controlBusy ? 'Updating…' : riskStatus?.tradingPaused ? 'Resume paper entries' : 'Emergency pause'}
+          </button>
+        </div>
+        {controlError && <p className="text-sm text-red">{controlError}</p>}
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+          <Rule label="Risk per trade" value={riskStatus ? sol(riskStatus.maxRiskPerTrade) : '—'} detail="0.5% of initial paper equity" />
+          <Rule label="Daily loss limit" value={riskStatus ? sol(riskStatus.dailyLossLimitSol) : '—'} detail={riskStatus ? 'Net P&L ' + sol(riskStatus.dailyNetPnl) : 'Waiting for risk state'} />
+          <Rule label="Weekly loss limit" value={riskStatus ? sol(riskStatus.weeklyLossLimitSol) : '—'} detail={riskStatus ? 'Net P&L ' + sol(riskStatus.weeklyNetPnl) : 'Waiting for risk state'} />
+          <Rule label="Total exposure" value={riskStatus ? (riskStatus.openExposure / Math.max(riskStatus.maxExposure, 1e-12) * 100).toFixed(1) + '%' : '—'} detail={riskStatus ? sol(riskStatus.openExposure) + ' / ' + sol(riskStatus.maxExposure) : 'Waiting for risk state'} />
+        </div>
+        {riskStatus?.blockedReasons?.length ? <ul className="space-y-1 text-xs text-amber-300">{riskStatus.blockedReasons.map((reason) => <li key={reason}>• {reason}</li>)}</ul> : <p className="text-xs text-emerald-300">No active portfolio risk blocks.</p>}
+        {readiness && <div className="border-t border-hive-border/40 pt-3 grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
+          <p className="text-hive-textDim">Runtime: <span className="text-hive-text">{readiness.agentRuntime === 'deterministic_rule_based_screen' ? 'Rule-based screening (no connected LLM agents)' : readiness.agentRuntime}</span></p>
+          <p className="text-hive-textDim">OpenBot bridge: <span className={readiness.externalAgentBridgeConfigured ? 'text-emerald-300' : 'text-amber-300'}>{readiness.externalAgentBridgeConfigured ? 'Connected' : 'Not connected'}</span></p>
+          <p className="text-hive-textDim">Durable storage: <span className={readiness.durableStorageConfirmed ? 'text-emerald-300' : 'text-red'}>{readiness.durableStorageConfirmed ? 'Confirmed' : 'Not confirmed'}</span></p>
+        </div>}
+        <p className="text-[11px] text-hive-textDim">Paper trading only. This pause blocks new paper entries; it does not liquidate existing positions.</p>
+      </section>
 
       <section className={`rounded-2xl border p-5 ${breached ? 'bg-red/10 border-red/30' : 'bg-hive-bgCardHover/40 border-hive-border/50'}`}>
         <p className="text-xs font-mono uppercase tracking-wider text-hive-textDim">Risk check derived from current backend state</p>
