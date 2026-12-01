@@ -188,11 +188,11 @@ export function PositionAllocationLegend({
               <span className="font-mono text-hive-textDim">{allocation.toFixed(1)}%</span>
             </div>
             <div className="mt-1 flex items-center justify-between text-xs">
-              <span className={(pos.unrealized_pnl ?? 0) >= 0 ? 'text-green' : 'text-red'} font-mono>
-                {pos.unrealized_pnl !== undefined ? ((pos.unrealized_pnl >= 0 ? '+' : '') + pos.unrealized_pnl.toFixed(4) + ' SOL') : '—'}
+              <span className={pos.unrealized_pnl == null ? 'text-hive-textDim' : pos.unrealized_pnl >= 0 ? 'text-green' : 'text-red'} font-mono>
+                {pos.unrealized_pnl != null ? ((pos.unrealized_pnl >= 0 ? '+' : '') + pos.unrealized_pnl.toFixed(4) + ' SOL') : 'Waiting for price'}
               </span>
-              <span className={pos.unrealized_pnl_pct !== undefined && pos.unrealized_pnl_pct >= 0 ? 'text-green' : 'text-red'} font-mono>
-                ({pos.unrealized_pnl_pct !== undefined ? pos.unrealized_pnl_pct.toFixed(2) + '%' : '—'})
+              <span className={pos.unrealized_pnl_pct == null ? 'text-hive-textDim' : pos.unrealized_pnl_pct >= 0 ? 'text-green' : 'text-red'} font-mono>
+                ({pos.unrealized_pnl_pct != null ? pos.unrealized_pnl_pct.toFixed(2) + '%' : '—'})
               </span>
             </div>
           </button>
