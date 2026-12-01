@@ -177,8 +177,8 @@ function NodeMesh({ node, isJarvis, onClick, onHover, onHoverEnd }: {
             <div className="text-gradient-cyan font-display font-bold text-lg tracking-wider">J.A.R.V.I.S.</div>
             <div className="text-hive-textDim text-xs font-mono uppercase tracking-widest mt-1">CENTRAL INTELLIGENCE</div>
             <div className="flex items-center justify-center gap-1 mt-2">
-              <div className="w-1.5 h-1.5 rounded-full bg-cyan animate-pulse" />
-              <span className="text-cyan text-[10px] font-mono">ACTIVE</span>
+              <div className={clsx("w-1.5 h-1.5 rounded-full", node.state === "idle" ? "bg-hive-textDim" : "bg-purple animate-pulse")} />
+              <span className="text-purple text-[10px] font-mono">{node.state.toUpperCase()}</span>
             </div>
           </div>
         </Html>
