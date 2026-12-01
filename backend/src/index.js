@@ -26,6 +26,10 @@ const DATA_DIR = process.env.DATA_DIR || process.cwd();
 mkdirSync(DATA_DIR, { recursive: true });
 const DB_FILE = process.env.DB_FILE || path.join(DATA_DIR, "solana_hive.json");
 const now = () => new Date().toISOString();
+function hasDurableStorage() {
+  const dataDir = String(process.env.DATA_DIR || "").replaceAll(String.fromCharCode(92), "/");
+  return process.env.PERSISTENT_STORAGE_CONFIRMED === "true" && dataDir.startsWith("/var/data");
+}
 const num = (v, fallback = 0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
 const round = (v, places = 9) => Number(Number(v).toFixed(places));
 const defaultAgents = [
@@ -114,7 +118,7 @@ function createSnapshot() {
   const equity = round(num(cfg.balance) + marketValue);
   const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
   const peak = Math.max(previousPeak,equity);
-  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens().length, positions:open.length };
+  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens(), storageConfirmed:hasDurableStorage().length, positions:open.length };
   db.snapshots.push(snapshot);
   db.snapshots = db.snapshots.slice(-1000);
   saveDb();
@@ -540,8 +544,8 @@ app.get("/system/readiness", (_req,res) => res.json({
   liveExecutionEnabled:false,
   agentRuntime:"deterministic_rule_based_screen",
   externalAgentBridgeConfigured:false,
-  durableStorageConfirmed:process.env.PERSISTENT_STORAGE_CONFIRMED === "true",
-  storageMode:process.env.PERSISTENT_STORAGE_CONFIRMED === "true" ? "persistent_storage_confirmed_by_operator" : "filesystem_persistence_not_confirmed",
+  durableStorageConfirmed:hasDurableStorage(),
+  storageMode:hasDurableStorage() ? "render_persistent_disk" : "ephemeral_or_unconfirmed",
   providerScanIntervalMs:scannerStatus.intervalMs,
   generatedAt:now()
 }));
