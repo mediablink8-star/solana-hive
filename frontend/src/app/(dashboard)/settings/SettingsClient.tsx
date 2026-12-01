@@ -25,8 +25,12 @@ async function exportWorkspaceJson(): Promise<string[]> {
     api.getPerformanceMetrics(), api.getValidationStatus(), api.getValidationReport(), api.getPortfolioReconciliation(),
     api.getSystemReadiness(), api.getSnapshots(),
   ]);
-  const data = Object.fromEntries(results.flatMap((result, index) => result.status === 'fulfilled' ? [[labels[index], result.value]] : []));
-  const unavailable = results.flatMap((result, index) => result.status === 'rejected' ? [labels[index]] : []);
+  const data: Record<string, unknown> = {};
+  const unavailable: string[] = [];
+  results.forEach((result, index) => {
+    if (result.status === 'fulfilled') data[labels[index]] = result.value;
+    else unavailable.push(labels[index]);
+  });
   downloadFile(`solana-hive-export-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), data, unavailable }, null, 2), 'application/json');
   return unavailable;
 }
