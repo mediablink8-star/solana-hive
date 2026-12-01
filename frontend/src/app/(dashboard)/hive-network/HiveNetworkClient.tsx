@@ -2,7 +2,7 @@
 
 import React, { useState, Suspense } from 'react';
 import dynamic from 'next/dynamic';
-import { useAgents, useDecisions, useWebSocket } from '@/hooks/useApi';
+import { useAgents, useDecisions, usePortfolio, useWebSocket } from '@/hooks/useApi';
 import { clsx } from 'clsx';
 import type { SpiderNode } from '@/types';
 import { 
@@ -171,23 +171,16 @@ function AgentDetailPanel({ node, agents, decisions, onClose }: {
             </div>
           </GlassCard>
 
-          {/* Performance */}
+          {/* Recorded recommendation summary */}
           <GlassCard variant="strong" hoverGlow="gold">
-            <span className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-3 block">Performance</span>
-            <div className="grid grid-cols-3 gap-3 text-center">
-              <GlassCard variant="subtle" className="p-3">
-                <p className="text-2xl font-bold font-mono text-green">0</p>
-                <p className="text-hive-textDim text-xs">Successful</p>
-              </GlassCard>
-              <GlassCard variant="subtle" className="p-3">
-                <p className="text-2xl font-bold font-mono text-red">0</p>
-                <p className="text-hive-textDim text-xs">Failed</p>
-              </GlassCard>
-              <GlassCard variant="subtle" className="p-3">
-                <p className="text-2xl font-bold font-mono text-gradient-cyan">0%</p>
-                <p className="text-hive-textDim text-xs">Accuracy</p>
-              </GlassCard>
-            </div>
+            <span className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-3 block">Recorded recommendation summary</span>
+            <p className="text-hive-text text-sm">{agentDecisions.length} recommendations recorded for this role.</p>
+            <p className="mt-2 text-hive-textDim text-xs">
+              {agentDecisions.length
+                ? `Average confidence: ${(agentDecisions.reduce((sum, decision) => sum + decision.confidence, 0) / agentDecisions.length * 100).toFixed(1)}%`
+                : 'No recommendations recorded yet.'}
+            </p>
+            <p className="mt-2 text-hive-textDim text-xs">Trade-performance attribution is unavailable until positions are closed.</p>
           </GlassCard>
         </div>
       </div>
@@ -220,7 +213,9 @@ function NetworkStatCard({ label, value, icon, color, gradient }: {
 export default function HiveNetworkClient() {
   const { agents } = useAgents();
   const { decisions } = useDecisions();
-  const { wsConnected, connectionMode, lastHeartbeat } = useWebSocket();
+  const { positions } = usePortfolio();
+  const { connectionMode } = useWebSocket();
+  const activeAgents = agents.filter((agent) => agent.status !== 'idle').length;
   const [selectedNode, setSelectedNode] = useState<SpiderNode | null>(null);
 
   return (
@@ -229,7 +224,7 @@ export default function HiveNetworkClient() {
       <div className="flex items-center justify-between flex-wrap gap-4 stagger-children">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl tracking-tight">Hive Network</h1>
-          <p className="text-hive-textDim mt-1 text-lg">Real-time agent collaboration visualization</p>
+          <p className="text-hive-textDim mt-1 text-lg">Animated role map · not a live runtime topology</p>
         </div>
         <div className="flex items-center gap-4">
           <GlassPanel variant="subtle" glow={connectionMode === 'websocket' ? 'green' : connectionMode === 'polling' ? 'yellow' : 'red'} className="px-4 py-2 flex items-center gap-2">
@@ -240,7 +235,7 @@ export default function HiveNetworkClient() {
           </GlassPanel>
           {lastHeartbeat && (
             <span className="text-hive-textDim text-xs font-mono hidden sm:block">
-              Last update: {new Date(lastHeartbeat).toLocaleTimeString()}
+              REST polling active
             </span>
           )}
         </div>
@@ -250,7 +245,7 @@ export default function HiveNetworkClient() {
       <GlassPanel variant="elevated" glow="cyan" className="relative overflow-hidden">
         <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
           <GlassPanel variant="subtle" className="px-4 py-2 flex items-center gap-2">
-            <span className="text-hive-textDim text-xs font-mono">8 Agents Active</span>
+            <span className="text-hive-textDim text-xs font-mono">{agents.length} roles registered</span>
             <GlowRing size={12} color="cyan" intensity={1.5} />
           </GlassPanel>
         </div>
@@ -264,7 +259,7 @@ export default function HiveNetworkClient() {
         <div className="absolute bottom-4 left-4 right-4 px-4">
           <GlassPanel variant="strong" glow="cyan" scanlines className="px-4 py-3">
             <div className="flex items-center gap-4 flex-wrap justify-center">
-              <span className="text-hive-text font-semibold text-sm">AGENTS</span>
+              <span className="text-hive-text font-semibold text-sm">REGISTERED ROLES</span>
               {[
                 { name: 'JARVIS', color: 'cyan', role: 'Central Intelligence' },
                 { name: 'Token Scout', color: 'green', role: 'Market Discovery' },
@@ -300,29 +295,29 @@ export default function HiveNetworkClient() {
       {/* Network Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 stagger-children">
         <NetworkStatCard
-          label="Total Agents"
-          value={8}
+          label="Registered Roles"
+          value={agents.length}
           icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" strokeWidth="1.5" /><circle cx="9" cy="7" r="4" strokeWidth="1.5" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" strokeWidth="1.5" /></svg>}
           color="hive-cyan"
           gradient="linear-gradient(135deg, #00e5ff, #00a8c8)"
         />
         <NetworkStatCard
-          label="Active Connections"
-          value={15}
+          label="Non-idle Roles"
+          value={activeAgents}
           icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" strokeWidth="1.5" /><path d="M12 1v4M12 19v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" strokeWidth="1.5" strokeLinecap="round" /></svg>}
           color="hive-green"
           gradient="linear-gradient(135deg, #00ff88, #00cc6a)"
         />
         <NetworkStatCard
-          label="Messages Today"
+          label="Recorded Decisions"
           value={decisions.length}
           icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeWidth="1.5" /></svg>}
           color="hive-purple"
           gradient="linear-gradient(135deg, #b87dff, #8a5ad4)"
         />
         <NetworkStatCard
-          label="Analysis Cycles"
-          value={0}
+          label="Open Positions"
+          value={positions.length}
           icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" strokeWidth="1.5" /><path d="M12 6v6l4 2" strokeWidth="1.5" strokeLinecap="round" /></svg>}
           color="hive-orange"
           gradient="linear-gradient(135deg, #ff8800, #ffaa33)"
