@@ -29,6 +29,7 @@ export default function CommandCenterClient() {
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
 
   const activeAgents = agents.filter((agent) => agent.status !== 'idle').length;
+  const hasSignal = tokens.length > 0 || agents.length > 0 || decisions.length > 0;
   const pnl = positions.reduce((sum, position) => sum + (position.unrealized_pnl || 0), 0);
   const invested = positions.reduce((sum, position) => sum + (position.sol_invested || 0), 0);
   const balance = portfolioConfig?.balance ?? 0;
@@ -40,8 +41,8 @@ export default function CommandCenterClient() {
     <div className="hive-command-center">
       <section className="hive-command-hero">
         <div className="hive-hero-copy">
-          <div className="hive-kicker"><span className="hive-live-dot" /> CENTRAL INTELLIGENCE ONLINE</div>
-          <h2>THE HIVE IS <em>ALIVE.</em></h2>
+          <div className={`hive-kicker ${hasSignal ? "has-signal" : "is-waiting"}`}><span className={`hive-live-dot ${hasSignal ? "" : "is-waiting"}`} /> {hasSignal ? "HIVE SIGNAL RECEIVED" : "AWAITING FIRST SIGNAL"}</div>
+          <h2>THE HIVE IS <em>{activeAgents > 0 ? "ACTIVE." : "STANDING BY."}</em></h2>
           <p>One command surface. Independent agents. Shared intelligence. Every decision is visible.</p>
         </div>
         <div className="hive-hero-status">
