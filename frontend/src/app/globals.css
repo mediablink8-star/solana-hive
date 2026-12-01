@@ -638,3 +638,9 @@ body::after{background-image:linear-gradient(rgba(168,85,247,.035) 1px,transpare
 .border-glow-cyan{box-shadow:0 0 1px rgba(192,132,252,.6),0 0 20px rgba(168,85,247,.12),inset 0 0 1px rgba(192,132,252,.14)}
 .pulse-glow-cyan{animation:pulse-glow-violet 3s ease-in-out infinite}
 @keyframes pulse-glow-violet{0%,100%{box-shadow:0 0 20px rgba(168,85,247,.24),0 0 40px rgba(168,85,247,.08)}50%{box-shadow:0 0 30px rgba(192,132,252,.4),0 0 60px rgba(168,85,247,.16)}}
+
+
+/* Crawlers travel over the interface and terminal; keep their eight legs articulated */
+.hive-crawler:after{content:"";position:absolute;left:17px;top:-38px;width:1px;height:38px;background:linear-gradient(180deg,transparent,rgba(192,132,252,.62))}
+.crawler-two{z-index:58}
+@keyframes leg-step{to{filter:brightness(1.7);}}
