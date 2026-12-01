@@ -385,7 +385,8 @@ async function scanJupiter() {
   }
   const extensionNames = Array.isArray(rugcheck?.tokenExtensions) ? rugcheck.tokenExtensions : [];
   const normalizedExtensions = extensionNames.map(name => String(name).toLowerCase().replace(/[^a-z]/g, ""));
-  const token2022 = String(rugcheck?.tokenProgram || "").toLowerCase().includes("2022");
+  const tokenProgram = String(rugcheck?.tokenProgram || "");
+  const token2022 = tokenProgram === "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" || tokenProgram.toLowerCase().includes("token-2022");
   const extensionReviewRequired = token2022 && normalizedExtensions.length > 0;
   const dangerousExtension = normalizedExtensions.some(name => ["permanentdelegate", "nontransferable", "transferhook"].includes(name));
   if (extensionReviewRequired) flags.push("Token-2022 extensions require manual review: " + extensionNames.join(", "));
