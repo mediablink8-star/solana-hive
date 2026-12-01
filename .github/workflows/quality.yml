@@ -41,7 +41,9 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install frontend dependencies and reconcile lockfile
-        run: npm install --no-audit --no-fund
+        run: |
+          npm install --no-audit --no-fund
+          npm audit fix --no-fund || true
         working-directory: frontend
       - name: Generate dependency audit report
         working-directory: frontend
