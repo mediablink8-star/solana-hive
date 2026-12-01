@@ -51,6 +51,15 @@ export interface AgentDecision {
   created_at: string;
 }
 
+export interface AgentChat {
+  id: number;
+  agent: string;
+  message: string;
+  type: 'info' | 'warning' | 'error' | 'decision' | 'trade' | 'analysis';
+  relatedMint: string | null;
+  timestamp: string;
+}
+
 export interface Position {
   id: number;
   mint: string;

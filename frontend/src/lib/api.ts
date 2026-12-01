@@ -17,6 +17,21 @@ import type {
   LedgerEntry,
 } from '@/types';
 
+export interface AgentChat {
+  id: number;
+  agent: string;
+  message: string;
+  type: 'info' | 'warning' | 'error' | 'decision' | 'trade' | 'analysis';
+  relatedMint: string | null;
+  timestamp: string;
+}
+
+export interface WSMessage {
+  type: string;
+  payload: any;
+  timestamp: string;
+}
+
 // All browser requests use the same-origin Next.js proxy. Credentials stay server-side.
 const API_BASE = '/api/backend';
 
@@ -187,6 +202,26 @@ class ApiClient {
   // Agents
   async getAgents(): Promise<Agent[]> {
     return this.request<Agent[]>('/agents');
+  }
+
+  async startAllAgents() {
+    return this.request<{ ok: boolean; message: string }>('/agents/start', { method: 'POST' });
+  }
+
+  async stopAllAgents() {
+    return this.request<{ ok: boolean; message: string }>('/agents/stop', { method: 'POST' });
+  }
+
+  async startAgent(agentId: string) {
+    return this.request<{ ok: boolean; agent: Agent }>(`/agents/${agentId}/start`, { method: 'POST' });
+  }
+
+  async stopAgent(agentId: string) {
+    return this.request<{ ok: boolean; agent: Agent }>(`/agents/${agentId}/stop`, { method: 'POST' });
+  }
+
+  async getAgentChats(limit = 200): Promise<AgentChat[]> {
+    return this.request<AgentChat[]>(`/agents/chat?limit=${limit}`);
   }
 
   // Decisions

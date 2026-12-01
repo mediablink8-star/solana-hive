@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { TabId, Agent, Token, AgentDecision, Position, Portfolio, PortfolioConfig, WebSocketMessage, SpiderNode, SpiderEdge } from '@/types';
+import type { TabId, Agent, Token, AgentDecision, Position, Portfolio, PortfolioConfig, WebSocketMessage, SpiderNode, SpiderEdge, AgentChat } from '@/types';
 import type { PersistStorage } from 'zustand/middleware';
 
 // Custom storage that handles SSR
@@ -57,6 +57,7 @@ interface DataState {
   positions: Position[];
   portfolio: Portfolio | null;
   portfolioConfig: PortfolioConfig | null;
+  agentChats: AgentChat[];
   wsConnected: boolean;
   wsMessages: WebSocketMessage[];
   lastUpdate: number | null;
@@ -66,6 +67,7 @@ interface DataState {
   setPositions: (positions: Position[]) => void;
   setPortfolio: (portfolio: Portfolio) => void;
   setPortfolioConfig: (config: PortfolioConfig) => void;
+  setAgentChats: (chats: AgentChat[]) => void;
   setWsConnected: (connected: boolean) => void;
   addWsMessage: (message: WebSocketMessage) => void;
   setLastUpdate: (timestamp: number) => void;
@@ -127,6 +129,7 @@ export const useDataStore = create<DataState>()(
       positions: [],
       portfolio: null,
       portfolioConfig: null,
+      agentChats: [],
       wsConnected: false,
       wsMessages: [],
       lastUpdate: null,
@@ -136,6 +139,7 @@ export const useDataStore = create<DataState>()(
       setPositions: (positions) => set({ positions, lastUpdate: Date.now() }),
       setPortfolio: (portfolio) => set({ portfolio, lastUpdate: Date.now() }),
       setPortfolioConfig: (config) => set({ portfolioConfig: config, lastUpdate: Date.now() }),
+      setAgentChats: (chats) => set({ agentChats: chats, lastUpdate: Date.now() }),
       setWsConnected: (connected) => set({ wsConnected: connected }),
       addWsMessage: (message) =>
         set((state) => ({

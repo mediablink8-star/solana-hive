@@ -80,6 +80,285 @@ function saveDb() {
   writeFileSync(temp, JSON.stringify(db, null, 2), { mode: 0o600 });
   renameSync(temp, DB_FILE);
 }
+// Agent auto-run state
+const agentIntervals = new Map();
+const AGENT_CYCLE_INTERVAL = 60000; // 60 seconds
+
+// Agent communication logging
+function logAgentChat(agentName, message, type = "info", relatedMint = null) {
+  const chatEntry = {
+    id: Date.now() + Math.floor(Math.random() * 10000),
+    agent: agentName,
+    message,
+    type,
+    relatedMint,
+    timestamp: now()
+  };
+  db.agent_chats = db.agent_chats || [];
+  db.agent_chats.push(chatEntry);
+  if (db.agent_chats.length > 1000) db.agent_chats = db.agent_chats.slice(-1000);
+  saveDb();
+  broadcast({ type: "agent_chat", payload: chatEntry, timestamp: now() });
+  return chatEntry;
+}
+
+// Broadcast agent status changes
+function broadcastAgentStatus(agentId, status, currentTask = null) {
+  const agent = db.agents.find(a => a.id === agentId);
+  if (agent) {
+    broadcast({ type: "agent_status", payload: { agentId, name: agent.name, status, currentTask }, timestamp: now() });
+  }
+}
+
+// Broadcast new decision
+function broadcastDecision(decision) {
+  broadcast({ type: "agent_decision", payload: decision, timestamp: now() });
+}
+
+// Broadcast trade execution
+function broadcastTrade(trade) {
+  broadcast({ type: "trade_executed", payload: trade, timestamp: now() });
+}
+
+// Broadcast P&L update
+function broadcastPnLUpdate() {
+  const positions = openPositions();
+  const unrealized = positions.reduce((s, p) => s + publicPosition(p).unrealized_pnl, 0);
+  const realized = db.positions.reduce((s, p) => s + num(p.realized_pnl), 0);
+  broadcast({ 
+    type: "pnl_update", 
+    payload: { 
+      unrealized: round(unrealized), 
+      realized: round(realized), 
+      total: round(unrealized + realized),
+      positions: positions.map(publicPosition),
+      balance: db.portfolio_config.balance
+    }, 
+    timestamp: now() 
+  });
+}
+
+// Broadcast position update
+function broadcastPositionUpdate(position) {
+  broadcast({ type: "position_update", payload: publicPosition(position), timestamp: now() });
+}
+
+// Run agent analysis cycle for a specific agent on a token
+async function runAgentCycle(agent, token) {
+  try {
+    // Update agent status
+    update("agents", a => a.id === agent.id, { status: "analyzing", currentTask: `Analyzing ${token.symbol}`, lastActivity: now() });
+    broadcastAgentStatus(agent.id, "analyzing", `Analyzing ${token.symbol}`);
+    
+    // Log agent starting analysis
+    logAgentChat(agent.name, `Starting analysis of ${token.symbol} (${token.mint.slice(0,8)}...)`, "analysis", token.mint);
+    
+    // Simulate analysis delay
+    await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 1500));
+    
+    // Generate decision based on agent role
+    const baseConfidence = 0.5 + Math.random() * 0.4;
+    let recommendation = "HOLD";
+    let findings = "";
+    
+    switch (agent.role) {
+      case "token_scout":
+        recommendation = token.liquidity > 50000 ? "BUY" : "HOLD";
+        findings = `Market discovery: ${token.symbol} has $${token.liquidity.toLocaleString()} liquidity, ${token.volume24h ? '$' + token.volume24h.toLocaleString() : 'N/A'} 24h volume. ${recommendation === 'BUY' ? 'Strong candidate for further analysis.' : 'Liquidity below threshold for new positions.'}`;
+        break;
+      case "rug_detector":
+        recommendation = token.liquidity < 10000 || (token.priceChange24h && token.priceChange24h < -50) ? "REJECT" : "HOLD";
+        findings = `Security screen: Liquidity $${token.liquidity.toLocaleString()}, 24h change ${token.priceChange24h ? token.priceChange24h.toFixed(2) + '%' : 'N/A'}. ${recommendation === 'REJECT' ? '⚠️ Risk flags detected - recommend rejection.' : 'No critical risk flags in basic market data.'}`;
+        break;
+      case "technical_analyst":
+        recommendation = token.priceChange24h && token.priceChange24h > 5 && token.liquidity > 20000 ? "BUY" : "HOLD";
+        findings = `Technical snapshot: 24h price change ${token.priceChange24h ? token.priceChange24h.toFixed(2) + '%' : 'N/A'}, volume/liquidity ratio ${token.volume24h && token.liquidity ? (token.volume24h/token.liquidity).toFixed(2) : 'N/A'}. ${recommendation === 'BUY' ? 'Positive momentum with sufficient liquidity.' : 'Insufficient technical signal for entry.'}`;
+        break;
+      case "social_intelligence":
+        recommendation = "HOLD";
+        findings = `Social sentiment: No on-chain social data available from current providers. Holder count: ${token.holderCount ? token.holderCount.toLocaleString() : 'unknown'}. Unable to assess narrative strength.`;
+        break;
+      case "strategy_analyst":
+        const score = Math.min(100, Math.round((token.liquidity / 100000) * 30 + (token.volume24h ? Math.min(token.volume24h / token.liquidity * 50, 50) : 0) + (token.priceChange24h && token.priceChange24h > 0 ? 20 : 0)));
+        recommendation = score >= 70 ? "BUY" : score >= 45 ? "HOLD" : "REJECT";
+        findings = `Strategy score: ${score}/100. Liquidity weight: ${Math.round((token.liquidity / 100000) * 30)}, Volume momentum: ${token.volume24h ? Math.round(Math.min(token.volume24h / token.liquidity * 50, 50)) : 0}, Price action: ${token.priceChange24h && token.priceChange24h > 0 ? 20 : 0}. ${recommendation === 'BUY' ? 'Meets entry criteria.' : recommendation === 'HOLD' ? 'Marginal - monitor for improvement.' : 'Below entry threshold.'}`;
+        break;
+      case "risk_manager":
+        const riskFlags = [];
+        if (token.liquidity < 10000) riskFlags.push("Critical: Liquidity below $10k");
+        if (token.priceChange24h && token.priceChange24h < -50) riskFlags.push("Critical: 24h drop > 50%");
+        if (token.fdv && token.liquidity && token.fdv / token.liquidity > 250) riskFlags.push("Warning: FDV/Liquidity ratio > 250x");
+        recommendation = riskFlags.length > 0 ? "REJECT" : "HOLD";
+        findings = `Risk assessment: ${riskFlags.length > 0 ? riskFlags.join('; ') : 'All basic risk checks passed.'}. Position sizing: max ${Math.round(db.portfolio_config.max_alloc * 100)}% per trade, max ${db.portfolio_config.max_positions} concurrent positions.`;
+        break;
+      case "execution_trader":
+        // Check if we should execute a trade
+        const openCount = openPositions().length;
+        const recentBuyDecisions = db.decisions.filter(d => d.recommendation === "BUY" && d.created_at > Date.now() - 300000).length;
+        if (openCount < db.portfolio_config.max_positions && recentBuyDecisions >= 3 && token.liquidity > 20000) {
+          recommendation = "BUY";
+          findings = `Execution signal: ${recentBuyDecisions} recent BUY recommendations, ${openCount}/${db.portfolio_config.max_positions} positions open. Attempting paper trade entry for ${token.symbol}.`;
+        } else {
+          recommendation = "HOLD";
+          findings = `Execution standby: ${openCount}/${db.portfolio_config.max_positions} positions open, ${recentBuyDecisions} recent BUY signals. ${openCount >= db.portfolio_config.max_positions ? 'Position limit reached.' : recentBuyDecisions < 3 ? 'Insufficient consensus.' : 'Liquidity check.'}`;
+        }
+        break;
+      case "portfolio_manager":
+        recommendation = "HOLD";
+        const totalUnrealized = openPositions().reduce((s, p) => s + publicPosition(p).unrealized_pnl, 0);
+        findings = `Portfolio oversight: ${openPositions().length} active positions, unrealized P&L: ${totalUnrealized >= 0 ? '+' : ''}${totalUnrealized.toFixed(4)} SOL. Balance: ${db.portfolio_config.balance.toFixed(4)} SOL. ${totalUnrealized < -db.portfolio_config.balance * 0.1 ? '⚠️ Drawdown approaching risk limit.' : 'Within risk parameters.'}`;
+        break;
+    }
+    
+    const confidence = baseConfidence + (recommendation !== "HOLD" ? 0.1 : 0);
+    
+    // Create decision
+    const decision = {
+      id: Date.now() + Math.floor(Math.random() * 10000),
+      mint: token.mint,
+      agent: agent.name,
+      findings,
+      confidence: Math.round(confidence * 100) / 100,
+      recommendation,
+      created_at: now()
+    };
+    
+    db.decisions.push(decision);
+    if (db.decisions.length > 5000) db.decisions = db.decisions.slice(-5000);
+    
+    // Update agent status
+    update("agents", a => a.id === agent.id, { 
+      status: "idle", 
+      currentTask: null, 
+      latestFindings: findings,
+      lastActivity: now() 
+    });
+    broadcastAgentStatus(agent.id, "idle", null);
+    
+    // Log decision
+    logAgentChat(agent.name, `${recommendation} - ${findings.slice(0,100)}...`, "decision", token.mint);
+    
+    // Broadcast decision
+    broadcastDecision(decision);
+    
+    // If Execution Trader recommends BUY, attempt paper trade
+    if (agent.role === "execution_trader" && recommendation === "BUY") {
+      const openCount = openPositions().length;
+      if (openCount < db.portfolio_config.max_positions) {
+        logAgentChat(agent.name, `Executing paper trade for ${token.symbol}...`, "trade", token.mint);
+        update("agents", a => a.id === agent.id, { status: "executing", currentTask: `Executing trade for ${token.symbol}`, lastActivity: now() });
+        broadcastAgentStatus(agent.id, "executing", `Executing trade for ${token.symbol}`);
+        
+        // Simulate trade execution
+        await new Promise(resolve => setTimeout(resolve, 500));
+        
+        const amount = Math.min(db.portfolio_config.balance * db.portfolio_config.max_alloc, db.portfolio_config.balance * 0.1);
+        const slippageRate = 0.005, feeRate = 0.0025;
+        const execPrice = token.priceSol * (1 + slippageRate);
+        const fee = amount * feeRate;
+        const qty = (amount - fee) / execPrice;
+        
+        if (qty > 0 && amount <= db.portfolio_config.balance) {
+          const positionId = Date.now() + Math.floor(Math.random() * 10000);
+          const pos = {
+            id: positionId,
+            mint: token.mint,
+            symbol: token.symbol,
+            qty,
+            original_qty: qty,
+            entry_price: execPrice,
+            sol_invested: amount,
+            entry_fee: fee,
+            exit_qty: 0,
+            realized_pnl: 0,
+            status: "open",
+            created_at: now()
+          };
+          
+          db.positions.push(pos);
+          db.portfolio_config.balance = round(db.portfolio_config.balance - amount);
+          addLedger("paper_buy", -amount, { positionId, mint: token.mint, qty, price: execPrice, fee, slippageRate, slippageCost: round(qty * (execPrice - token.priceSol)) });
+          saveDb();
+          recordEvent("paper_trade_opened", { positionId, mint: token.mint, amount, qty });
+          createSnapshot();
+          
+          logAgentChat(agent.name, `✅ Paper trade executed: ${qty.toFixed(4)} ${token.symbol} at ${execPrice.toFixed(6)} SOL (${amount.toFixed(4)} SOL invested)`, "trade", token.mint);
+          broadcastTrade({ position: publicPosition(pos), action: "open", agent: agent.name });
+          broadcastPnLUpdate();
+        }
+        
+        update("agents", a => a.id === agent.id, { status: "idle", currentTask: null, lastActivity: now() });
+        broadcastAgentStatus(agent.id, "idle", null);
+      }
+    }
+    
+    saveDb();
+    return decision;
+  } catch (e) {
+    console.error(`Agent cycle error for ${agent.name}:`, e.message);
+    logAgentChat(agent.name, `Error during analysis: ${e.message}`, "error", token?.mint);
+    update("agents", a => a.id === agent.id, { status: "idle", currentTask: null, lastActivity: now() });
+    broadcastAgentStatus(agent.id, "idle", null);
+    saveDb();
+  }
+}
+
+// Start agent auto-run
+function startAgentAutoRun(agentId) {
+  const agent = db.agents.find(a => a.id === agentId);
+  if (!agent) return false;
+  if (agentIntervals.has(agentId)) return true;
+  
+  update("agents", a => a.id === agentId, { status: "active", autoRun: true, lastActivity: now() });
+  broadcastAgentStatus(agentId, "active");
+  logAgentChat(agent.name, "🟢 Auto-analysis started (60s cycles)", "info");
+  
+  const intervalId = setInterval(async () => {
+    const tokens = freshTokens().filter(t => t.liquidity > 10000);
+    if (tokens.length === 0) return;
+    
+    // Pick a random token for this cycle
+    const token = tokens[Math.floor(Math.random() * tokens.length)];
+    await runAgentCycle(agent, token);
+  }, AGENT_CYCLE_INTERVAL);
+  
+  agentIntervals.set(agentId, intervalId);
+  return true;
+}
+
+// Stop agent auto-run
+function stopAgentAutoRun(agentId) {
+  const intervalId = agentIntervals.get(agentId);
+  if (intervalId) {
+    clearInterval(intervalId);
+    agentIntervals.delete(agentId);
+  }
+  const agent = db.agents.find(a => a.id === agentId);
+  if (agent) {
+    update("agents", a => a.id === agentId, { status: "idle", autoRun: false, currentTask: null, lastActivity: now() });
+    broadcastAgentStatus(agentId, "idle");
+    logAgentChat(agent.name, "🔴 Auto-analysis stopped", "info");
+  }
+  return true;
+}
+
+// Start all agents
+function startAllAgents() {
+  db.agents.forEach(agent => startAgentAutoRun(agent.id));
+  logAgentChat("SYSTEM", "🚀 All agents started - hive is active", "info");
+  broadcast({ type: "hive_status", payload: { status: "active" }, timestamp: now() });
+}
+
+// Stop all agents
+function stopAllAgents() {
+  db.agents.forEach(agent => stopAgentAutoRun(agent.id));
+  logAgentChat("SYSTEM", "🛑 All agents stopped - hive is idle", "info");
+  broadcast({ type: "hive_status", payload: { status: "idle" }, timestamp: now() });
+}
+
+// Initialize agent_chats array if not exists
+if (!db.agent_chats) db.agent_chats = [];
+
 function recordEvent(type, payload = {}) {
   db.events.push({ id:crypto.randomUUID(), type, payload, created_at:now() });
   if (db.events.length > 2000) db.events = db.events.slice(-2000);
@@ -627,6 +906,16 @@ app.get("/chart/:mint", async (req,res,next) => {
   }
 });
 app.get("/agents", (_req,res) => res.json(db.agents));
+
+// Agent control endpoints
+app.post("/agents/start", (_req,res) => { startAllAgents(); res.json({ ok: true, message: "All agents started" }); });
+app.post("/agents/stop", (_req,res) => { stopAllAgents(); res.json({ ok: true, message: "All agents stopped" }); });
+app.post("/agents/:id/start", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error: "Agent not found" }); startAgentAutoRun(req.params.id); res.json({ ok: true, agent: { ...agent, status: "active", autoRun: true } }); });
+app.post("/agents/:id/stop", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error: "Agent not found" }); stopAgentAutoRun(req.params.id); res.json({ ok: true, agent: { ...agent, status: "idle", autoRun: false } }); });
+
+// Agent chat history
+app.get("/agents/chat", (req,res) => { const limit = Math.min(500, Math.max(1, num(req.query.limit, 200))); res.json((db.agent_chats || []).slice().reverse().slice(0, limit)); });
+
 app.get("/tokens", (_req,res) => res.json(
   freshTokens().sort((a,b) => num(b.liquidity)-num(a.liquidity))
 ));
@@ -790,8 +1079,120 @@ const server=app.listen(PORT,()=>{
   console.log(`SOLANA HIVE API listening on ${PORT}`);
   console.log("API authentication configured:",Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32));
 });
-// The UI currently uses authenticated polling; no unauthenticated WebSocket endpoint is exposed.
-function broadcast(_message) {}
+// WebSocket server for real-time agent/frontend communication
+const WebSocket = require("ws");
+const wss = new WebSocket.Server({ server, path: "/ws" });
+
+const wsClients = new Set();
+
+wss.on("connection", (ws, req) => {
+  // Authenticate via query param or header
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  const token = url.searchParams.get("token") || req.headers["sec-websocket-protocol"];
+  const secret = process.env.API_SECRET;
+  
+  if (!secret || secret.length < 32 || token !== secret) {
+    ws.close(4001, "Unauthorized");
+    return;
+  }
+  
+  wsClients.add(ws);
+  console.log("WebSocket client connected, total:", wsClients.size);
+  
+  // Send welcome message with current state
+  ws.send(JSON.stringify({
+    type: "welcome",
+    payload: {
+      agents: db.agents,
+      tokens: freshTokens().length,
+      positions: openPositions().length,
+      balance: db.portfolio_config.balance,
+      time: now()
+    },
+    timestamp: now()
+  }));
+  
+  ws.on("close", () => {
+    wsClients.delete(ws);
+    console.log("WebSocket client disconnected, total:", wsClients.size);
+  });
+  
+  ws.on("error", (err) => {
+    console.error("WebSocket error:", err.message);
+    wsClients.delete(ws);
+  });
+});
+
+function broadcast(message) {
+  const data = JSON.stringify(message);
+  for (const ws of wsClients) {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(data);
+    }
+  }
+}
+
+// Agent communication logging
+function logAgentChat(agentName, message, type = "info", relatedMint = null) {
+  const chatEntry = {
+    id: Date.now() + Math.floor(Math.random() * 10000),
+    agent: agentName,
+    message,
+    type, // info, warning, error, decision, trade, analysis
+    relatedMint,
+    timestamp: now()
+  };
+  db.agent_chats = db.agent_chats || [];
+  db.agent_chats.push(chatEntry);
+  if (db.agent_chats.length > 1000) db.agent_chats = db.agent_chats.slice(-1000);
+  saveDb();
+  broadcast({ type: "agent_chat", payload: chatEntry, timestamp: now() });
+  return chatEntry;
+}
+
+// Broadcast agent status changes
+function broadcastAgentStatus(agentId, status, currentTask = null) {
+  const agent = db.agents.find(a => a.id === agentId);
+  if (agent) {
+    broadcast({ type: "agent_status", payload: { agentId, name: agent.name, status, currentTask }, timestamp: now() });
+  }
+}
+
+// Broadcast new decision
+function broadcastDecision(decision) {
+  broadcast({ type: "agent_decision", payload: decision, timestamp: now() });
+}
+
+// Broadcast trade execution
+function broadcastTrade(trade) {
+  broadcast({ type: "trade_executed", payload: trade, timestamp: now() });
+}
+
+// Broadcast P&L update
+function broadcastPnLUpdate() {
+  const positions = openPositions();
+  const unrealized = positions.reduce((s, p) => s + publicPosition(p).unrealized_pnl, 0);
+  const realized = db.positions.reduce((s, p) => s + num(p.realized_pnl), 0);
+  broadcast({ 
+    type: "pnl_update", 
+    payload: { 
+      unrealized: round(unrealized), 
+      realized: round(realized), 
+      total: round(unrealized + realized),
+      positions: positions.map(publicPosition),
+      balance: db.portfolio_config.balance
+    }, 
+    timestamp: now() 
+  });
+}
+
+// Broadcast position update
+function broadcastPositionUpdate(position) {
+  broadcast({ type: "position_update", payload: publicPosition(position), timestamp: now() });
+}
+
+// Initialize agent_chats array if not exists
+if (!db.agent_chats) db.agent_chats = [];
 let scanInProgress=false;
 async function scheduledScan() {
   if (scanInProgress) return;
