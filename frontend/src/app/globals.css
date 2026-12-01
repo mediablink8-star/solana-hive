@@ -627,3 +627,14 @@ body::after{background-image:linear-gradient(rgba(168,85,247,.035) 1px,transpare
 .hive-sidebar.sidebar-collapsed .hive-brand-copy,.hive-sidebar.sidebar-collapsed .hive-sidebar-status,.hive-sidebar.sidebar-collapsed .hive-nav-label,.hive-sidebar.sidebar-collapsed .hive-nav-link span:not(.hive-nav-icon),.hive-sidebar.sidebar-collapsed .hive-nav-active,.hive-sidebar.sidebar-collapsed .hive-sidebar-footer{display:none}
 .hive-sidebar.sidebar-collapsed .hive-brand{justify-content:center;padding-inline:0}
 .hive-sidebar.sidebar-collapsed .hive-nav-link{justify-content:center;padding:12px 4px}
+
+
+/* Unify legacy dashboard panels with the new violet command-deck palette */
+.glass{background:rgba(15,10,25,.72);border-color:rgba(168,85,247,.17)}
+.glass-strong{background:rgba(10,8,18,.9);border-color:rgba(168,85,247,.22)}
+.glass-subtle{background:rgba(18,12,30,.48);border-color:rgba(168,85,247,.13)}
+.glass-elevated{background:rgba(10,8,18,.93);border-color:rgba(192,132,252,.23);box-shadow:0 12px 40px rgba(0,0,0,.42),0 0 25px rgba(168,85,247,.07),inset 0 1px rgba(255,255,255,.025)}
+.text-gradient-cyan{background-image:linear-gradient(135deg,#f1ddff 0%,#c084fc 45%,#8b5cf6 100%);-webkit-background-clip:text;background-clip:text}
+.border-glow-cyan{box-shadow:0 0 1px rgba(192,132,252,.6),0 0 20px rgba(168,85,247,.12),inset 0 0 1px rgba(192,132,252,.14)}
+.pulse-glow-cyan{animation:pulse-glow-violet 3s ease-in-out infinite}
+@keyframes pulse-glow-violet{0%,100%{box-shadow:0 0 20px rgba(168,85,247,.24),0 0 40px rgba(168,85,247,.08)}50%{box-shadow:0 0 30px rgba(192,132,252,.4),0 0 60px rgba(168,85,247,.16)}}
