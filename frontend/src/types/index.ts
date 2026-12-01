@@ -45,6 +45,12 @@ export interface Position {
   current_price?: number;
   unrealized_pnl?: number;
   unrealized_pnl_pct?: number;
+  realized_pnl?: number;
+  market_value?: number;
+  original_qty?: number;
+  entry_fee?: number;
+  exit_fee?: number;
+  closed_at?: string;
 }
 
 export interface PortfolioConfig {
@@ -54,6 +60,7 @@ export interface PortfolioConfig {
   max_alloc: number;
   stop_loss: number;
   take_profit: number;
+  initial_balance?: number;
 }
 
 export interface Portfolio {
@@ -127,6 +134,10 @@ export interface Uptime {
 export interface PortfolioReconciliation {
   balance: number;
   ledger: LedgerEntry[];
+  openCost?: number;
+  openMarketValue?: number;
+  ledgerNet?: number;
+  reconciled?: boolean;
 }
 
 export interface LedgerEntry {
@@ -141,6 +152,10 @@ export interface Snapshot {
   id: number;
   ts: string;
   balance: number;
+  equity?: number;
+  drawdown?: number;
+  pnl?: number;
+  unrealizedPnl?: number;
   tokens: number;
   positions: number;
 }
