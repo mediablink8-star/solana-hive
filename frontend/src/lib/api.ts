@@ -36,6 +36,7 @@ export interface TokenChartResponse {
   timeframe: string;
   source: string;
   updatedAt: string;
+  stale?: boolean;
   candles: TokenChartCandle[];
 }
 
