@@ -119,7 +119,7 @@ function createSnapshot() {
   const equity = round(num(cfg.balance) + marketValue);
   const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
   const peak = Math.max(previousPeak,equity);
-  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens(), storageConfirmed:hasDurableStorage(), storageConfirmed:hasDurableStorage().length, positions:open.length };
+  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens(), storageConfirmed:hasDurableStorage(), positions:open.length };
   db.snapshots.push(snapshot);
   db.snapshots = db.snapshots.slice(-1000);
   saveDb();
@@ -820,11 +820,11 @@ app.get("/performance/agents", (_req,res) => {
 app.get("/performance/strategies", (_req,res) => res.json([]));
 app.get("/validation/status", (_req,res) => res.json({
   start:db.experiment.start_time,
-  tokens:freshTokens(), storageConfirmed:hasDurableStorage().length,
+  tokens:freshTokens(), tokenCount:freshTokens().length, storageConfirmed:hasDurableStorage(),
   now:now()
 }));
 app.get("/validation/report", (_req,res) => res.json({
-  tokens:freshTokens(), storageConfirmed:hasDurableStorage().length,
+  tokens:freshTokens(), tokenCount:freshTokens().length, storageConfirmed:hasDurableStorage(),
   decisions:db.decisions.length,
   positions:db.positions.length,
   generatedAt:now()
