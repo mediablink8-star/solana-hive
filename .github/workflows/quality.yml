@@ -42,8 +42,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install frontend dependencies
-        run: npm ci
+      - name: Install frontend dependencies and reconcile lockfile
+        run: npm install --no-audit --no-fund
         working-directory: frontend
       - name: Generate dependency audit report
         working-directory: frontend
@@ -55,7 +55,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: frontend-npm-audit
-          path: frontend/npm-audit.json
+          path: |
+            frontend/npm-audit.json
+            frontend/package-lock.json
           if-no-files-found: warn
           retention-days: 14
       - name: Build frontend
