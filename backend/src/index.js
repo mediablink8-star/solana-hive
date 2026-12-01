@@ -294,6 +294,7 @@ async function scanTokens() {
   console.log("Market scan completed:", { scanned:scanned.length, source });
   recordEvent("scan_completed", { scanned:scanned.length, source });
   broadcast({ type:"scan", payload:{ scanned:scanned.length, source }, timestamp:now() });
+  createSnapshot();
   return scanned.length;
 }
 
@@ -531,10 +532,8 @@ async function scheduledScan() {
     scanInProgress = false;
   }
 }
-createSnapshot();
 if (process.env.DISABLE_SCHEDULED_SCAN !== "1") {
   setTimeout(scheduledScan,5000);
   setInterval(scheduledScan,60000);
-  setInterval(createSnapshot,300000);
 }
 export { db, broadcast };
