@@ -91,7 +91,7 @@ export default function TokenScannerClient() {
   };
 
   const handlePaperTrade = async () => {
-    if (!selectedToken || paperTradeState.loading) return;
+    if (!selectedToken || paperTradeState.loading || selectedToken.marketDataStatus === 'awaiting_market_data' || selectedToken.liquidity == null || !(selectedToken.priceSol > 0)) return;
     
     setPaperTradeState({ loading: true, error: undefined, success: undefined });
     
@@ -110,7 +110,7 @@ export default function TokenScannerClient() {
   };
 
   const handleRunScreening = async () => {
-    if (!selectedToken || screeningState.loading) return;
+    if (!selectedToken || screeningState.loading || selectedToken.marketDataStatus === 'awaiting_market_data' || selectedToken.liquidity == null || !(selectedToken.priceSol > 0)) return;
     setScreeningState({ loading: true });
     try {
       await runAnalysis(selectedToken.mint);
@@ -334,7 +334,8 @@ export default function TokenScannerClient() {
                 </tr>
               ) : (
                 filteredTokens.map((token) => {
-                  const liqBadge = getLiquidityBadge(token.liquidity || 0);
+                  const hasMarketData = token.marketDataStatus !== 'awaiting_market_data' && token.liquidity !== null && token.liquidity !== undefined && token.price > 0;
+                  const liqBadge = hasMarketData ? getLiquidityBadge(token.liquidity as number) : null;
                   return (
                     <tr 
                       key={token.mint}
@@ -358,10 +359,10 @@ export default function TokenScannerClient() {
                       </td>
                       <td className="px-5 py-4 text-center font-mono tabular-nums">
                         <div className="flex items-center justify-center gap-2">
-                          <span className={clsx(getLiquidityColor(token.liquidity || 0))}>
-                            ${formatNumber(token.liquidity)}
+                          <span className={clsx(hasMarketData ? getLiquidityColor(token.liquidity as number) : 'text-yellow')}>
+                            {hasMarketData ? `${formatNumber(token.liquidity as number)}` : 'Awaiting data'}
                           </span>
-                          <StatusBadge status={liqBadge.label} variant={liqBadge.color} size="sm" />
+                          <StatusBadge status={liqBadge?.label || 'PENDING'} variant={liqBadge?.color || 'yellow'} size="sm" />
                         </div>
                       </td>
                       <td className="px-5 py-4 text-center font-mono text-hive-textDim tabular-nums">
@@ -439,7 +440,7 @@ export default function TokenScannerClient() {
                 </GlassCard>
                 <GlassCard variant="strong" hoverGlow="green" className="p-4">
                   <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">Liquidity</p>
-                  <p className="text-2xl font-bold font-mono text-green">${formatNumber(selectedToken.liquidity)}</p>
+                  <p className="text-2xl font-bold font-mono text-green">{selectedToken.marketDataStatus === 'awaiting_market_data' || selectedToken.liquidity == null ? 'Awaiting data' : `${formatNumber(selectedToken.liquidity)}`}</p>
                 </GlassCard>
                 <GlassCard variant="strong" hoverGlow="purple" className="p-4">
                   <p className="text-hive-textDim text-xs font-mono uppercase tracking-wider mb-1">24h Volume</p>
