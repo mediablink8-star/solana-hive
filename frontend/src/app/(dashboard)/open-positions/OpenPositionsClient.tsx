@@ -35,7 +35,7 @@ function PositionRow({
 }) {
   const pnl = position.unrealized_pnl;
   const pnlPct = position.unrealized_pnl_pct;
-  const hasFreshMark = position.mark_status !== 'unavailable' && token !== undefined && pnl !== null && pnl !== undefined;
+  const hasFreshMark = position.mark_status === 'available' && position.current_price !== null && position.current_price !== undefined && pnl !== null && pnl !== undefined;
   const isProfit = pnl !== null && pnl !== undefined && pnl >= 0;
   
   const isThisPositionLoading = partialExitState.loading && partialExitState.positionId === position.id;
@@ -69,7 +69,7 @@ function PositionRow({
         @ {position.entry_price.toFixed(6)}
       </td>
       <td className="px-5 py-4 text-right font-mono text-hive-text tabular-nums">
-        {hasFreshMark && token?.price !== undefined ? '$' + token.price.toFixed(6) : 'Unavailable'}
+        {hasFreshMark ? position.current_price!.toFixed(8) + ' SOL' : 'Unavailable'}
       </td>
       <td className="px-5 py-4 text-right font-mono text-hive-textDim tabular-nums">
         {position.sol_invested.toFixed(4)} SOL
