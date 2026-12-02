@@ -481,18 +481,18 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
         d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
         d.orbit.rotation.z += dt * (node.state === 'idle' ? 0.08 : 0.24);
         d.orbit.material.opacity = node.state === 'idle' ? 0.14 : 0.32 + (Math.sin(t * 2.4 + i) + 1) * 0.08;
-        d.spider.rotation.z = Math.sin(t * 0.55 + i) * 0.045;
-        d.spider.position.y = -2.15 + Math.sin(t * 2.1 + i) * 0.18;
+        d.spider.rotation.z = Math.sin(t * (node.state === 'idle' ? 0.22 : 0.8) + i) * (node.state === 'idle' ? 0.025 : 0.085);
+        d.spider.position.y = -2.15 + Math.sin(t * (node.state === 'idle' ? 1.8 : 6.8) + i) * (node.state === 'idle' ? 0.025 : 0.09);
         d.spider.userData.legs.forEach((leg: { coxa: THREE.Group; femur: THREE.Group; tibia: THREE.Group; phase: number; side: number; pair: number }) => {
-          const speed = node.state === 'idle' ? 1.65 : 4.2;
-          const stride = node.state === 'idle' ? 0.055 : 0.17;
+          const speed = node.state === 'executing' ? 5.2 : node.state === 'communicating' ? 4.1 : node.state === 'idle' ? 0.9 : 3.4;
+          const stride = node.state === 'idle' ? 0.035 : node.state === 'executing' ? 0.26 : 0.21;
           // Alternating tripod-style gait: opposite legs reach while the
           // recovery legs fold and lift, giving the creature a real crawl.
           const gait = Math.sin(t * speed + leg.phase);
           const lift = Math.max(0, Math.cos(t * speed + leg.phase));
           leg.coxa.rotation.z = -leg.side * (0.9 + leg.pair * 0.06) + gait * stride;
           leg.femur.rotation.z = -leg.side * 0.22 + gait * stride * 0.55;
-          leg.tibia.rotation.z = -leg.side * 1.16 - lift * (node.state === 'idle' ? 0.08 : 0.2);
+          leg.tibia.rotation.z = -leg.side * 1.16 - lift * (node.state === 'idle' ? 0.07 : 0.34) + Math.max(0, -gait) * 0.08;
         });
         d.spider.userData.core.material.opacity = 0.65 + (Math.sin(t * 4 + i) + 1) * 0.17;
         d.spider.userData.aura.material.opacity = node.state === 'idle' ? 0.045 : 0.12 + (Math.sin(t * 3 + i) + 1) * 0.035;
