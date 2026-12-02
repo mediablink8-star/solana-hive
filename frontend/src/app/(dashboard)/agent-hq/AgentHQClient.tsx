@@ -24,7 +24,7 @@ function ControlButton({ children, onClick, disabled, tone = 'cyan' }: {
       padding: '12px 18px', borderRadius: 12, border: `2px solid ${palette.border}`,
       background: palette.background, color: palette.color, fontFamily: 'monospace',
       fontSize: 13, fontWeight: 800, letterSpacing: '0.04em', cursor: disabled ? 'not-allowed' : 'pointer',
-      opacity: disabled ? 0.45 : 1, boxShadow: `0 0 16px ${palette.border}33' }}>
+      opacity: disabled ? 0.45 : 1, boxShadow: `0 0 16px ${palette.border}33` }}>
     {children}
   </button>;
 }
