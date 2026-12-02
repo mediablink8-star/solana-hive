@@ -1,0 +1,8 @@
+{
+  "name": "solana-hive-openbot-windows-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.0.0" },
+  "scripts": { "start": "node openbot-bridge.mjs", "check": "node openbot-bridge.mjs --check", "test": "node --test" }
+}

@@ -1,0 +1,27 @@
+name: OpenBot bridge checks
+
+on:
+  pull_request:
+    paths:
+      - "bridge/windows/**"
+      - ".github/workflows/openbot-bridge.yml"
+  push:
+    branches:
+      - "codex/windows-openbot-bridge-v1"
+    paths:
+      - "bridge/windows/**"
+      - ".github/workflows/openbot-bridge.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check bridge syntax
+        run: node --check bridge/windows/openbot-bridge.mjs && node --check bridge/windows/protocol.mjs
+      - name: Run protocol tests
+        working-directory: bridge/windows
+        run: npm test
