@@ -715,7 +715,18 @@ async function scanTokens() {
       pairs = await scanDexScreener();
       if (!pairs.length) throw new Error("DexScreener returned no pairs created in the last 24 hours");
     } catch (fallbackError) {
-      throw new Error(`No fresh Solana pairs available. GeckoTerminal: ${primaryError.message}. DexScreener: ${fallbackError.message}`);
+      console.warn("DexScreener recent-pair feed unavailable; using Jupiter market-data fallback:", fallbackError.message);
+      source = "Jupiter fallback (not a new-launch feed)";
+      try {
+        // Jupiter restores a usable, independently priced market list during
+        // upstream new-pair outages. It is not represented as newly launched.
+        pairs = (await scanJupiter()).filter(token =>
+          num(token.price) > 0 && num(token.priceSol) > 0 && num(token.liquidity) > 0
+        ).map(token => ({ ...token, source, marketDataStatus:"verified" }));
+        if (!pairs.length) throw new Error("Jupiter returned no tokens with verified price and liquidity");
+      } catch (jupiterError) {
+        throw new Error(`All market feeds unavailable. GeckoTerminal: ${primaryError.message}. DexScreener: ${fallbackError.message}. Jupiter: ${jupiterError.message}`);
+      }
     }
   }
   const best = new Map();
