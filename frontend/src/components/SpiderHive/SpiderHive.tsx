@@ -33,33 +33,109 @@ function makeLabel(node: SpiderNode) {
 
 
 function makeDigitalSpider(color: THREE.Color) {
+  // A recognizable mechanical arachnid: distinct cephalothorax, segmented abdomen,
+  // eight two-joint legs, paired eyes and fangs. All geometry is native Three.js.
   const spider = new THREE.Group();
-  const energy = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
-  const shell = new THREE.MeshPhysicalMaterial({ color: 0x10182b, emissive: color, emissiveIntensity: 0.75, metalness: 0.55, roughness: 0.2, transparent: true, opacity: 0.88, wireframe: true });
-  const abdomen = new THREE.Mesh(new THREE.IcosahedronGeometry(0.82, 2), shell);
-  abdomen.scale.set(1.05, 0.78, 1.2); abdomen.position.set(0, -0.05, -0.48); spider.add(abdomen);
-  const thorax = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 1), shell); thorax.position.set(0, 0, 0.55); spider.add(thorax);
-  const core = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), new THREE.MeshBasicMaterial({ color: 0xd8fbff }));
-  core.position.set(0, 0, 0.72); spider.add(core);
-  const aura = new THREE.Mesh(new THREE.SphereGeometry(1.35, 18, 18), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.075, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false })); spider.add(aura);
+  const glow = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.96 });
+  const jointMat = new THREE.MeshBasicMaterial({ color: 0xd8fbff });
+  const shell = new THREE.MeshPhysicalMaterial({
+    color: 0x101a2d, emissive: color, emissiveIntensity: 0.42,
+    metalness: 0.72, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.12,
+  });
+  const darkShell = new THREE.MeshPhysicalMaterial({
+    color: 0x070d19, emissive: color, emissiveIntensity: 0.18,
+    metalness: 0.82, roughness: 0.28, clearcoat: 1,
+  });
+  const addSegment = (parent: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, rA: number, rB: number, material: THREE.Material) => {
+    const direction = b.clone().sub(a);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rB, rA, direction.length(), 8, 1), material);
+    mesh.position.copy(a).add(b).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+    parent.add(mesh);
+    return mesh;
+  };
+
+  // Rear abdomen: broad, armored and visibly separate from the front body.
+  const abdomen = new THREE.Group();
+  abdomen.position.set(0, -0.02, -0.52);
+  const abdomenMain = new THREE.Mesh(new THREE.SphereGeometry(0.68, 24, 18), shell);
+  abdomenMain.scale.set(0.92, 0.78, 1.28);
+  abdomen.add(abdomenMain);
+  const abdomenWire = new THREE.Mesh(new THREE.SphereGeometry(0.695, 12, 10), new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.52 }));
+  abdomenWire.scale.copy(abdomenMain.scale);
+  abdomen.add(abdomenWire);
+  // Three dorsal energy plates make the abdomen read as an engineered creature.
+  for (let i = 0; i < 3; i++) {
+    const plate = new THREE.Mesh(new THREE.TorusGeometry(0.43 - i * 0.075, 0.018, 5, 48), glow);
+    plate.scale.set(0.92, 0.72, 1);
+    plate.position.z = -0.24 - i * 0.18;
+    plate.rotation.x = Math.PI / 2;
+    abdomen.add(plate);
+  }
+  spider.add(abdomen);
+
+  // Narrow waist and armored cephalothorax.
+  const waist = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.28, 4, 8), darkShell);
+  waist.rotation.x = Math.PI / 2; waist.position.z = 0.18; spider.add(waist);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.43, 20, 16), shell);
+  head.scale.set(0.88, 0.72, 1.12); head.position.set(0, 0.08, 0.55); spider.add(head);
+  const headWire = new THREE.Mesh(new THREE.SphereGeometry(0.445, 12, 10), new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.55 }));
+  headWire.scale.copy(head.scale); headWire.position.copy(head.position); spider.add(headWire);
+
+  // Paired forward-facing optics and small mandibles/fangs.
+  for (const side of [-1, 1]) {
+    const socket = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), darkShell);
+    socket.position.set(side * 0.2, 0.16, 0.88); spider.add(socket);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 10), jointMat);
+    eye.position.set(side * 0.2, 0.17, 0.96); spider.add(eye);
+    const eyeAura = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
+    eyeAura.position.copy(eye.position); spider.add(eyeAura);
+    const fang = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.28, 8), glow);
+    fang.position.set(side * 0.13, -0.25, 0.82); fang.rotation.x = Math.PI * 0.12; fang.rotation.z = side * -0.24; spider.add(fang);
+  }
+
+  // Eight independently articulated legs. Each has a raised coxa, long femur,
+  // luminous knee, tapered tibia and a hooked terminal tarsus.
   const legs: THREE.Group[] = [];
-  for (let side = -1; side <= 1; side += 2) {
+  for (let side of [-1, 1]) {
     for (let i = 0; i < 4; i++) {
       const leg = new THREE.Group();
-      const spread = 0.48 + i * 0.12;
-      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, 0.9, 6), energy);
-      upper.position.set(side * 0.43, spread * 0.35, 0); upper.rotation.z = side * -0.58; leg.add(upper);
-      const joint = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), energy);
-      joint.position.set(side * 0.78, spread * 0.68, 0); leg.add(joint);
-      const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.035, 0.88, 6), energy);
-      lower.position.set(side * 1.02, spread * 1.05, 0); lower.rotation.z = side * 0.32; leg.add(lower);
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), energy);
-      tip.position.set(side * 1.2, spread * 1.48, 0); leg.add(tip);
-      leg.userData.phase = i * 0.9 + (side > 0 ? 0 : Math.PI);
+      const z = 0.48 - i * 0.34;
+      const forwardBias = i < 2 ? 0.22 : -0.16;
+      const anchor = new THREE.Vector3(side * 0.28, 0.02, z);
+      const kneePoint = new THREE.Vector3(side * (0.78 + (i % 2) * 0.08), 0.34 + (i % 2) * 0.08, z + forwardBias);
+      const footPoint = new THREE.Vector3(side * (1.24 + (i % 2) * 0.1), -0.2, z + forwardBias * 1.8);
+      addSegment(leg, anchor, kneePoint, 0.105, 0.072, darkShell);
+      const coxaGlow = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.018, 5, 16), glow);
+      coxaGlow.position.copy(anchor); coxaGlow.rotation.y = Math.PI / 2; leg.add(coxaGlow);
+      const knee = new THREE.Group(); knee.position.copy(kneePoint); leg.add(knee);
+      const kneeBall = new THREE.Mesh(new THREE.IcosahedronGeometry(0.105, 1), jointMat); knee.add(kneeBall);
+      const kneeHalo = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false })); knee.add(kneeHalo);
+      const localFoot = footPoint.clone().sub(kneePoint);
+      addSegment(knee, new THREE.Vector3(0, 0, 0), localFoot, 0.07, 0.026, glow);
+      const toe = new THREE.Vector3(side * 0.13, -0.16, 0.08);
+      addSegment(knee, localFoot, localFoot.clone().add(toe), 0.03, 0.009, jointMat);
+      leg.userData.phase = i * Math.PI * 0.5 + (side > 0 ? 0 : Math.PI);
+      leg.userData.knee = knee;
+      leg.userData.baseRotation = side * (0.08 + i * 0.035);
       spider.add(leg); legs.push(leg);
     }
   }
-  spider.userData.legs = legs; spider.userData.core = core; spider.userData.aura = aura;
+
+  // Rear spinnerets: twin energy filaments.
+  for (const side of [-1, 1]) {
+    const spinneret = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.32, 7), glow);
+    spinneret.position.set(side * 0.15, -0.02, -1.15);
+    spinneret.rotation.x = -Math.PI / 2.4; spider.add(spinneret);
+  }
+
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), jointMat);
+  core.position.set(0, 0.08, 0.61); spider.add(core);
+  const aura = new THREE.Mesh(new THREE.SphereGeometry(1.7, 18, 14), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+  spider.add(aura);
+  spider.userData.legs = legs;
+  spider.userData.core = core;
+  spider.userData.aura = aura;
   return spider;
 }
 
@@ -196,7 +272,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       mesh.userData.nodeId = node.id; group.add(mesh);
       const halo = new THREE.Mesh(new THREE.SphereGeometry(3.3, 20, 20), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
       group.add(halo);
-      const spider = makeDigitalSpider(color); spider.position.set(0, -1.65, 0.25); spider.scale.setScalar(0.9); group.add(spider);
+      const spider = makeDigitalSpider(color); spider.position.set(0, -1.65, 0.25); spider.scale.setScalar(1.12); group.add(spider);
       const label = makeLabel(node); label.position.set(0, 5.2, 0); group.add(label);
       group.userData = { nodeId: node.id, mesh, material, halo, label, spider };
       scene.add(group); nodeGroups.push(group); clickable.push(mesh);
@@ -257,9 +333,19 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
         if (!node) return;
         d.mesh.rotation.y += dt * 0.12; d.mesh.rotation.x += dt * 0.04;
         d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
-        d.spider.rotation.z = Math.sin(t * 0.55 + i) * 0.08;
+        d.spider.rotation.z = Math.sin(t * 0.55 + i) * 0.045;
         d.spider.position.y = -1.65 + Math.sin(t * 2.1 + i) * 0.12;
-        d.spider.userData.legs.forEach((leg: THREE.Group) => { const p = leg.userData.phase as number; leg.rotation.z = Math.sin(t * (node.state === 'idle' ? 1.1 : 3.2) + p) * (node.state === 'idle' ? 0.055 : 0.22); });
+        d.spider.userData.legs.forEach((leg: THREE.Group) => {
+          const phase = leg.userData.phase as number;
+          const speed = node.state === 'idle' ? 1.35 : 4.2;
+          const stride = node.state === 'idle' ? 0.035 : 0.16;
+          // Alternating tripod gait: left-front + left-rear + right-middle,
+          // then the opposing three legs. Knees flex on the recovery stroke.
+          const swing = Math.sin(t * speed + phase);
+          leg.rotation.z = (leg.userData.baseRotation as number) + swing * stride;
+          const knee = leg.userData.knee as THREE.Group;
+          knee.rotation.z = 0.08 + Math.max(0, Math.cos(t * speed + phase)) * (node.state === 'idle' ? 0.035 : 0.18);
+        });
         d.spider.userData.core.material.opacity = 0.65 + (Math.sin(t * 4 + i) + 1) * 0.17;
         d.spider.userData.aura.material.opacity = node.state === 'idle' ? 0.045 : 0.12 + (Math.sin(t * 3 + i) + 1) * 0.035;
         d.material.emissiveIntensity = hovered === node.id ? 0.95 : (node.state === 'idle' ? 0.28 : 0.7);
