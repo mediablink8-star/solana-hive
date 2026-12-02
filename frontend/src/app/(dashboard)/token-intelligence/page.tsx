@@ -17,7 +17,7 @@ const TABS = [
 
 type TabId = typeof TABS[number]['id'];
 
-function usd(value?: number) {
+function usd(value?: number | null) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
   if (value > 0 && value < 0.000001) return `$${value.toExponential(2)}`;
   return `$${value.toLocaleString(undefined, { maximumFractionDigits: value < 0.01 ? 8 : 2 })}`;
