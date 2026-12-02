@@ -515,9 +515,11 @@ function normalizePair(p, solUsd) {
   if (p.chainId !== "solana" || !p.baseToken?.address || !(price > 0) || !(solUsd > 0)) return null;
   return {
     mint:p.baseToken.address, symbol:p.baseToken.symbol || "UNKNOWN", name:p.baseToken.name || p.baseToken.symbol || "Unknown",
-    price, priceSol:price/solUsd, solUsd, liquidity, volume24h:num(p.volume?.h24), priceChange24h:num(p.priceChange?.h24),
+    price, priceSol:price/solUsd, solUsd, liquidity, volume24h:num(p.volume?.h24), volume1h:num(p.volume?.h1), priceChange24h:num(p.priceChange?.h24),
     marketCap:num(p.marketCap || p.fdv), fdv:num(p.fdv), pairAddress:p.pairAddress || null, pairCreatedAt:p.pairCreatedAt || null,
-    dexId:p.dexId || null, txns24h:{ buys:num(p.txns?.h24?.buys), sells:num(p.txns?.h24?.sells) },
+    dexId:p.dexId || null,
+    txns1h:{ buys:num(p.txns?.h1?.buys), sells:num(p.txns?.h1?.sells) },
+    txns24h:{ buys:num(p.txns?.h24?.buys), sells:num(p.txns?.h24?.sells) },
     updated_at:now(), source:"DexScreener"
   };
 }
@@ -572,10 +574,12 @@ async function scanGeckoTerminal() {
     return {
       mint, symbol:base.symbol || String(attrs.name || "UNKNOWN").split("/")[0].trim(),
       name:base.name || attrs.name || "Unknown",
-      price, priceSol:price/solUsd, solUsd, liquidity:num(attrs.reserve_in_usd), volume24h:num(attrs.volume_usd?.h24),
+      price, priceSol:price/solUsd, solUsd, liquidity:num(attrs.reserve_in_usd),
+      volume1h:num(attrs.volume_usd?.h1), volume24h:num(attrs.volume_usd?.h24),
       priceChange24h:num(attrs.price_change_percentage?.h24),
       marketCap:num(attrs.market_cap_usd || attrs.fdv_usd), fdv:num(attrs.fdv_usd),
       pairAddress:attrs.address || null, poolCreatedAt:attrs.pool_created_at || null, dexId:pool.relationships?.dex?.data?.id || "GeckoTerminal",
+      txns1h:{buys:num(attrs.transactions?.h1?.buys),sells:num(attrs.transactions?.h1?.sells)},
       txns24h:{buys:num(attrs.transactions?.h24?.buys),sells:num(attrs.transactions?.h24?.sells)},
       updated_at:now(), source:"GeckoTerminal"
     };
@@ -758,8 +762,19 @@ function evaluateRiskExits() {
 }
 
 function analyseToken(token) {
-  const liq = num(token.liquidity), vol = num(token.volume24h), change = num(token.priceChange24h);
-  const buys = num(token.txns24h?.buys), sells = num(token.txns24h?.sells), txns = buys+sells;
+  const liq = num(token.liquidity);
+  const ageTimestamp = Date.parse(token.poolCreatedAt || (token.pairCreatedAt ? new Date(Number(token.pairCreatedAt)).toISOString() : ""));
+  const ageHours = Number.isFinite(ageTimestamp) ? Math.max(0, (Date.now() - ageTimestamp) / 3600000) : null;
+  const isFreshLaunch = ageHours !== null && ageHours <= 2;
+  const volume1h = num(token.volume1h);
+  const volume24h = num(token.volume24h);
+  const buys1h = num(token.txns1h?.buys), sells1h = num(token.txns1h?.sells);
+  const buys24h = num(token.txns24h?.buys), sells24h = num(token.txns24h?.sells);
+  const buys = isFreshLaunch && (buys1h + sells1h > 0) ? buys1h : buys24h;
+  const sells = isFreshLaunch && (buys1h + sells1h > 0) ? sells1h : sells24h;
+  const txns = buys + sells;
+  const vol = isFreshLaunch && volume1h > 0 ? volume1h : volume24h;
+  const change = num(token.priceChange24h);
   const fdv = num(token.fdv || token.marketCap);
   const flags = [];
   if (liq < 10000) flags.push("Liquidity below $10k");
@@ -767,37 +782,69 @@ function analyseToken(token) {
   if (fdv > 0 && liq > 0 && fdv/liq > 100) flags.push("FDV is over 100x liquidity");
   if (change <= -50) flags.push("Severe 24h price decline");
   if (change >= 300) flags.push("Extreme 24h price spike");
-  if (txns < 20) flags.push("Low 24h transaction activity");
+  if (txns < (isFreshLaunch ? 5 : 20)) flags.push(isFreshLaunch ? "Low first-hour transaction activity" : "Low 24h transaction activity");
   if (sells > 0 && buys/sells > 5) flags.push("Buy/sell imbalance");
-  if (!vol) flags.push("No reported 24h volume");
+  if (!vol) flags.push(isFreshLaunch ? "First-hour volume not reported" : "No reported 24h volume");
+  if (ageHours === null) flags.push("Pool age unavailable");
   const audit = token.audit || {};
-  if (audit.isSus === true) flags.push("Jupiter flagged this token as suspicious");
+  if (audit.isSus === true) flags.push("Provider flagged this token as suspicious");
   if (audit.mintAuthorityDisabled === false) flags.push("Mint authority is still enabled");
   if (audit.freezeAuthorityDisabled === false) flags.push("Freeze authority is still enabled");
   if (num(audit.topHoldersPercentage) >= 50) flags.push("Top holders control at least 50% of supply");
   if (num(token.organicScore) > 0 && num(token.organicScore) < 20) flags.push("Very low organic trading score");
   if (token.isVerified === false) flags.push("Not verified by Jupiter");
 
-  const liquidityScore = Math.min(25, Math.log10(Math.max(liq,1)/1000 + 1) * 12);
-  const volumeScore = Math.min(20, Math.log10(Math.max(vol,1)/1000 + 1) * 10);
-  const activityScore = Math.min(20, Math.log10(txns + 1) * 7);
-  const momentumScore = change >= 0 ? Math.max(0, Math.min(15, 8 + change/20)) : Math.max(0, 8 + change/10);
-  const valuationScore = fdv > 0 && liq > 0 ? Math.max(0, 20 - Math.max(0, fdv/liq - 10)/10) : 5;
-  let score = Math.max(0, Math.min(100, liquidityScore+volumeScore+activityScore+momentumScore+valuationScore));
-  if (liq < 10000) score -= 25;
-  if (change <= -50 || change >= 300) score -= 15;
-  if (fdv > 0 && liq > 0 && fdv/liq > 100) score -= 15;
-  if (audit.isSus === true) score -= 30;
-  if (audit.mintAuthorityDisabled === false) score -= 20;
-  if (audit.freezeAuthorityDisabled === false) score -= 20;
-  if (num(audit.topHoldersPercentage) >= 70) score -= 20;
-  if (num(token.organicScore) > 0 && num(token.organicScore) < 20) score -= 10;
-  if (token.isVerified === false) score -= 3;
+  let score;
+  if (isFreshLaunch) {
+    // Young pools must be scored on activity since launch, not on missing 24h history.
+    const liquidityScore = Math.min(30, Math.log10(Math.max(liq,1)/1000 + 1) * 15);
+    const volumeScore = Math.min(20, Math.log10(Math.max(vol,1)/500 + 1) * 10);
+    const activityScore = Math.min(25, Math.log10(txns + 1) * 10);
+    const buyPressureScore = txns > 0 ? Math.max(0, Math.min(15, (buys / txns) * 15)) : 0;
+    const valuationScore = fdv > 0 && liq > 0 ? Math.max(0, 10 - Math.max(0, fdv/liq - 10)/20) : 6;
+    score = liquidityScore + volumeScore + activityScore + buyPressureScore + valuationScore;
+    if (liq < 10000) score -= 15;
+    if (change <= -50 || change >= 300) score -= 15;
+    if (fdv > 0 && liq > 0 && fdv/liq > 100) score -= 15;
+    if (num(audit.topHoldersPercentage) >= 50) score -= 15;
+    if (num(audit.organicScore) > 0 && num(audit.organicScore) < 20) score -= 10;
+  } else {
+    const liquidityScore = Math.min(25, Math.log10(Math.max(liq,1)/1000 + 1) * 12);
+    const volumeScore = Math.min(20, Math.log10(Math.max(vol,1)/1000 + 1) * 10);
+    const activityScore = Math.min(20, Math.log10(txns + 1) * 7);
+    const momentumScore = change >= 0 ? Math.max(0, Math.min(15, 8 + change/20)) : Math.max(0, 8 + change/10);
+    const valuationScore = fdv > 0 && liq > 0 ? Math.max(0, 20 - Math.max(0, fdv/liq - 10)/10) : 5;
+    score = liquidityScore + volumeScore + activityScore + momentumScore + valuationScore;
+    if (liq < 10000) score -= 25;
+    if (change <= -50 || change >= 300) score -= 15;
+    if (fdv > 0 && liq > 0 && fdv/liq > 100) score -= 15;
+    if (audit.isSus === true) score -= 30;
+    if (audit.mintAuthorityDisabled === false) score -= 20;
+    if (audit.freezeAuthorityDisabled === false) score -= 20;
+    if (num(audit.topHoldersPercentage) >= 70) score -= 20;
+    if (num(token.organicScore) > 0 && num(token.organicScore) < 20) score -= 10;
+    if (token.isVerified === false) score -= 3;
+  }
   score = Math.round(Math.max(0,Math.min(100,score)));
-  const critical = liq < 5000 || change <= -70 || (fdv > 0 && liq > 0 && fdv/liq > 250) || audit.isSus === true || audit.mintAuthorityDisabled === false || audit.freezeAuthorityDisabled === false || num(audit.topHoldersPercentage) >= 70;
-  const recommendation = critical || score < 45 ? "REJECT" : score >= 70 && flags.length <= 1 ? "BUY" : "HOLD";
+  // Unknown authority/holder metadata is not treated as a confirmed exploit.
+  // Explicit dangerous values remain hard vetoes.
+  const critical = liq < 5000 || change <= -70 ||
+    (fdv > 0 && liq > 0 && fdv/liq > 250) ||
+    audit.isSus === true || audit.mintAuthorityDisabled === false ||
+    audit.freezeAuthorityDisabled === false || num(audit.topHoldersPercentage) >= 70;
+  const buyThreshold = isFreshLaunch ? 65 : 70;
+  const recommendation = critical || score < 45 ? "REJECT" : score >= buyThreshold ? "BUY" : "HOLD";
   const confidence = Math.round(Math.min(95, 50 + Math.abs(score-50)*0.8 + (txns > 100 ? 5 : 0)));
-  return { score, recommendation, confidence, flags, metrics:{ liquidity:liq, volume24h:vol, priceChange24h:change, transactions24h:txns, buys24h:buys, sells24h:sells, fdv, fdvToLiquidity:fdv && liq ? round(fdv/liq,2) : null, organicScore:num(token.organicScore), holderCount:num(token.holderCount), isVerified:token.isVerified ?? null, audit } };
+  return {
+    score, recommendation, confidence, flags,
+    profile:isFreshLaunch ? "new_launch" : "established",
+    ageHours:ageHours === null ? null : round(ageHours,2),
+    metrics:{ liquidity:liq, volume1h, volume24h, priceChange24h:change, transactions1h:buys1h+sells1h,
+      transactions24h:buys24h+sells24h, buys24h:buys, sells24h:sells, fdv,
+      fdvToLiquidity:fdv && liq ? round(fdv/liq,2) : null,
+      organicScore:num(token.organicScore), holderCount:num(token.holderCount),
+      isVerified:token.isVerified ?? null, audit }
+  };
 }
 function addDecision(mint, agent, findings, confidence, recommendation, analysis) {
   const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint, agent, findings, confidence, recommendation, score:analysis.score, risk_flags:analysis.flags, created_at:now() };
