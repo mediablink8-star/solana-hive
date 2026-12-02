@@ -12,8 +12,8 @@ function formatPrice(value: number) {
   return value < 0.000001 ? value.toExponential(3) : value.toLocaleString(undefined, { maximumFractionDigits: value < 0.01 ? 8 : 6 });
 }
 
-function formatUsd(value: number) {
-  if (!Number.isFinite(value) || value < 0) return '—';
+function formatUsd(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value) || value < 0) return '—';
   if (value >= 1e9) return `$${(value / 1e9).toFixed(2)}B`;
   if (value >= 1e6) return `$${(value / 1e6).toFixed(2)}M`;
   if (value >= 1e3) return `$${(value / 1e3).toFixed(1)}K`;
