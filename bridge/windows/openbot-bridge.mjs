@@ -29,7 +29,7 @@ const AGENTS = [
   { role:"execution_trader", name:"Execution Trader", id:"agent-c63800a9-affe-4ec4-b664-c38c65b59d8f", objective:"Assess whether a paper order could be executed safely at the supplied fresh price, liquidity and slippage assumptions. Do not execute anything." },
   { role:"portfolio_manager", name:"Portfolio Manager", id:"agent-093b95cf-c497-44fd-97f7-176844749e4d", objective:"Assess existing positions, available balance, exposure, concentration, portfolio constraints and whether a new position fits the current paper portfolio." }
 ];
-const EXPECTED = new Map([["Jarvis", CONFIG.coordinatorId], ...AGENTS.map(a => [a.name, a.id])]);
+const EXPECTED = new Map([["Jarvis", CONFIG.coordinatorId], ["Wallet Hunter", "agent-aee2f660-49d0-416f-976d-d637bd41e14f"], ...AGENTS.map(a => [a.name, a.id])]);
 let stopping = false;
 let leaseLost = false;
 
@@ -119,8 +119,9 @@ async function retrySend(fn) {
   throw last;
 }
 async function sendMessage(agentId, text) {
+  const clientMessageId = "solana-hive-" + randomUUID();
   const receipt = await retrySend(() => openbot("/v1/agents/" + encodeURIComponent(agentId) + "/messages", {
-    method:"POST", body:{ text, clientMessageId:"solana-hive-" + randomUUID() }
+    method:"POST", body:{ text, clientMessageId }
   }));
   const delivery = receipt?.deliveries?.find(d => d.recipientAgentId === agentId) || receipt?.deliveries?.[0];
   if (!delivery?.id) throw new Error("OpenBot did not return a delivery ID: " + JSON.stringify(receipt));
@@ -184,7 +185,9 @@ async function collectVotes(task) {
       votes[index] = await runAgent(agent, specialistPrompt(task, agent));
     }
   }
-  await Promise.all(Array.from({ length:Math.min(CONFIG.specialistConcurrency, AGENTS.length) }, () => worker()));
+  const outcomes = await Promise.allSettled(Array.from({ length:Math.min(CONFIG.specialistConcurrency, AGENTS.length) }, () => worker()));
+  const failed = outcomes.find(outcome => outcome.status === "rejected");
+  if (failed) throw failed.reason;
   return votes;
 }
 async function synthesize(task, votes) {
