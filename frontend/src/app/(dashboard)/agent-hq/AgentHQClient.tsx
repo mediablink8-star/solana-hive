@@ -14,13 +14,19 @@ const roleColors: Record<string, string> = {
 function ControlButton({ children, onClick, disabled, tone = 'cyan' }: {
   children: React.ReactNode; onClick: () => void; disabled?: boolean; tone?: 'green' | 'red' | 'cyan';
 }) {
-  const styles = {
-    green: 'border-green/50 bg-green/15 text-green hover:bg-green/25',
-    red: 'border-red/50 bg-red/15 text-red hover:bg-red/25',
-    cyan: 'border-cyan/50 bg-cyan/15 text-cyan hover:bg-cyan/25',
-  };
+  const palette = {
+    green: { background: '#063d2d', border: '#16c784', color: '#b7ffdf' },
+    red: { background: '#451b25', border: '#ff526b', color: '#ffd0d8' },
+    cyan: { background: '#073746', border: '#20d9f5', color: '#c5f8ff' },
+  }[tone];
   return <button type="button" onClick={onClick} disabled={disabled}
-    className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-mono font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${styles[tone]}`}>{children}</button>;
+    style={{ display: 'inline-flex', minHeight: 46, alignItems: 'center', justifyContent: 'center', gap: 9,
+      padding: '12px 18px', borderRadius: 12, border: `2px solid ${palette.border}`,
+      background: palette.background, color: palette.color, fontFamily: 'monospace',
+      fontSize: 13, fontWeight: 800, letterSpacing: '0.04em', cursor: disabled ? 'not-allowed' : 'pointer',
+      opacity: disabled ? 0.45 : 1, boxShadow: `0 0 16px ${palette.border}33' }}>
+    {children}
+  </button>;
 }
 
 function AgentCard({ agent, decisions, busy, onToggle }: {
