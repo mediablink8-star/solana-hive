@@ -856,23 +856,7 @@ function broadcast(message) {
   }
 }
 
-// Agent communication logging
-function logAgentChat(agentName, message, type = "info", relatedMint = null) {
-  const chatEntry = {
-    id: Date.now() + Math.floor(Math.random() * 10000),
-    agent: agentName,
-    message,
-    type, // info, warning, error, decision, trade, analysis
-    relatedMint,
-    timestamp: now()
-  };
-  db.agent_chats = db.agent_chats || [];
-  db.agent_chats.push(chatEntry);
-  if (db.agent_chats.length > 1000) db.agent_chats = db.agent_chats.slice(-1000);
-  saveDb();
-  broadcast({ type: "agent_chat", payload: chatEntry, timestamp: now() });
-  return chatEntry;
-}
+
 
 // Broadcast agent status changes
 function broadcastAgentStatus(agentId, status, currentTask = null) {
