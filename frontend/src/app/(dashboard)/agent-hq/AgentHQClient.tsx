@@ -3,6 +3,7 @@
 import React from 'react';
 import { useAgents, useDecisions } from '@/hooks/useApi';
 import type { Agent } from '@/types';
+import { Play, Square } from 'lucide-react';
 
 const roleColors: Record<string, string> = {
   'Token Scout': 'text-green',
@@ -15,7 +16,7 @@ const roleColors: Record<string, string> = {
   'Portfolio Manager': 'text-purple',
 };
 
-function RoleCard({ agent, decisions }: { agent: Agent; decisions: ReturnType<typeof useDecisions>['decisions'] }) {
+function RoleCard({ agent, decisions, startAgent, stopAgent }: { agent: Agent; decisions: ReturnType<typeof useDecisions>['decisions']; startAgent: (id: string) => Promise<void>; stopAgent: (id: string) => Promise<void> }) {
   const rows = decisions.filter((decision) => decision.agent === agent.name);
   const buys = rows.filter((decision) => decision.recommendation === 'BUY').length;
   const holds = rows.filter((decision) => decision.recommendation === 'HOLD').length;
@@ -48,13 +49,23 @@ function RoleCard({ agent, decisions }: { agent: Agent; decisions: ReturnType<ty
             </div>
           ))}
         </div>}
+        <div className="mt-4 flex gap-2">
+          <button 
+            onClick={() => agent.status === 'idle' ? startAgent(agent.id) : stopAgent(agent.id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 ${agent.status === 'idle' ? 'bg-green/20 border border-green/50 text-green hover:bg-green/30' : 'bg-yellow/20 border border-yellow/50 text-yellow hover:bg-yellow/30'}`}
+          >
+            {agent.status === 'idle' ? <Play size={12}/> : <Square size={12}/>}
+            {agent.status === 'idle' ? 'START' : 'STOP'}
+          </button>
+          {agent.status !== 'idle' && <span className="px-2 py-1.5 rounded-lg bg-purple/20 border border-purple/50 text-purple text-xs font-mono">AUTO</span>}
+        </div>
       </div>
     </article>
   );
 }
 
 export default function AgentHQClient() {
-  const { agents, error: agentsError } = useAgents();
+  const { agents, error: agentsError, startAllAgents, stopAllAgents, startAgent, stopAgent } = useAgents();
   const { decisions, error: decisionsError } = useDecisions();
   const activeRoles = agents.filter((agent) => agent.status !== 'idle').length;
 
@@ -65,7 +76,23 @@ export default function AgentHQClient() {
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Analysis Roles</h1>
           <p className="mt-1 text-hive-textDim">Backend role registry and recorded recommendations</p>
         </div>
-        <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">REST POLLING</span>
+        <div className="flex flex-wrap gap-3">
+          <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">REST POLLING</span>
+          <button 
+            onClick={startAllAgents} 
+            disabled={activeRoles === agents.length}
+            className="px-4 py-2 rounded-lg bg-green/20 border border-green/50 text-green text-sm font-mono hover:bg-green/30 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+          >
+            <Play size={14}/> START ALL
+          </button>
+          <button 
+            onClick={stopAllAgents} 
+            disabled={activeRoles === 0}
+            className="px-4 py-2 rounded-lg bg-red/20 border border-red/50 text-red text-sm font-mono hover:bg-red/30 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+          >
+            <Square size={14}/> STOP ALL
+          </button>
+        </div>
       </header>
 
       <div className="glass rounded-2xl border border-hive-border/50 p-5">
@@ -79,7 +106,7 @@ export default function AgentHQClient() {
 
       {(agentsError || decisionsError) && <div className="rounded-xl border border-red/30 p-4 text-sm text-red">{agentsError || decisionsError}</div>}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
-        {agents.map((agent) => <RoleCard key={agent.id} agent={agent} decisions={decisions} />)}
+        {agents.map((agent) => <RoleCard key={agent.id} agent={agent} decisions={decisions} startAgent={startAgent} stopAgent={stopAgent} />)}
       </div>
       {!agents.length && !agentsError && <p className="text-center text-hive-textDim py-12">No analysis roles have been returned by the backend.</p>}
     </div>
