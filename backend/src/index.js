@@ -506,9 +506,9 @@ function recordPumpDiscovery(event) {
     price:estimatedPriceSol > 0 && solUsd > 0 ? estimatedPriceSol * solUsd : 0,
     priceSol:estimatedPriceSol,
     solUsd,
-    liquidity:0,
-    volume24h:0,
-    volume1h:0,
+    liquidity:null,
+    volume24h:null,
+    volume1h:null,
     marketCap:num(event.marketCapSol) > 0 && solUsd > 0 ? num(event.marketCapSol) * solUsd : 0,
     marketCapSol:num(event.marketCapSol),
     pairAddress:null,
@@ -1043,8 +1043,31 @@ app.post("/scan", async (_req,res,next) => {
   }
 });
 app.get("/decisions", (req,res) => { const limit=Math.min(500,Math.max(1,num(req.query.limit,200))); res.json(db.decisions.slice().reverse().slice(0,limit)); });
-app.post("/analysis-cycle", (req,res,next) => { try { if(!req.body?.mint) return res.status(400).json({error:"mint is required"}); res.json(runAnalysis(req.body.mint)); } catch(e) { next(e); } });
-app.get("/score/:mint", (req,res) => { const token=findToken(req.params.mint); if(!token) return res.status(404).json({error:"Token not found"}); res.json({mint:token.mint,...analyseToken(token),timestamp:now()}); });
+app.post("/analysis-cycle", (req,res,next) => {
+  try {
+    if(!req.body?.mint) return res.status(400).json({error:"mint is required"});
+    const token = findToken(req.body.mint);
+    if (!token) {
+      const discovery = pumpDiscoveries.find(item => item.mint === req.body.mint);
+      if (discovery) return res.status(409).json({error:"Token discovered but market data is not verified yet",code:"MARKET_DATA_PENDING",token:discovery});
+      return res.status(404).json({error:"Token not found in the current market cache. Wait for discovery/market-data hydration or run a scan."});
+    }
+    res.json(runAnalysis(req.body.mint));
+  } catch(e) { next(e); }
+});
+app.get("/score/:mint", (req,res) => {
+  const token=findToken(req.params.mint);
+  if(token) return res.json({mint:token.mint,...analyseToken(token),marketDataStatus:"verified",timestamp:now()});
+  const discovery=pumpDiscoveries.find(item=>item.mint===req.params.mint);
+  if(discovery) return res.status(200).json({
+    mint:discovery.mint, name:discovery.name, symbol:discovery.symbol,
+    recommendation:"PENDING", score:null, liquidity:null, price:null, priceSol:null,
+    marketDataStatus:"awaiting_market_data", source:"PumpPortal",
+    message:"Token creation detected. Waiting for a market pool and independently verified price/liquidity data.",
+    timestamp:now()
+  });
+  return res.status(404).json({error:"Token not found in the current market cache. Run a scan or wait for the discovery feed."});
+});
 
 app.post("/paper-trade", (req,res) => {
   const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
