@@ -230,6 +230,13 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
   onNodeClickRef.current = onNodeClick;
   const nodes = useSpiderStore((s) => s.nodes);
   const edges = useSpiderStore((s) => s.edges);
+  // Keep the WebGL scene mounted while live agent states change. Rebuilding
+  // the renderer on every Zustand update caused GPU churn and visible flicker.
+  const nodesRef = useRef(nodes);
+  const edgesRef = useRef(edges);
+  nodesRef.current = nodes;
+  edgesRef.current = edges;
+  const topologyKey = `${nodes.map((node) => node.id).join('|')}::${edges.map((edge) => `${edge.source}-${edge.target}`).join('|')}`;
   const setHoveredNode = useSpiderStore((s) => s.setHoveredNode);
   const agents = useDataStore((s) => s.agents);
 
@@ -250,14 +257,15 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
     const host = hostRef.current;
     if (!host) return;
     let renderer: THREE.WebGLRenderer;
+    const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ antialias: !coarsePointer, alpha: true, powerPreference: 'high-performance', stencil: false });
     } catch (error) {
       console.error('[SpiderHive] WebGL initialization failed', error);
       host.innerHTML = '<div class="flex h-full min-h-[390px] items-center justify-center text-sm text-red-300">WebGL is unavailable on this device.</div>';
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.25 : 1.5));
     renderer.setSize(host.clientWidth || 800, host.clientHeight || 480);
     renderer.setClearColor(0x080510, 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -345,10 +353,11 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
     const coreLabel = makeLabel({ id: 'jarvis', name: 'J.A.R.V.I.S.', role: 'CENTRAL INTELLIGENCE', state: 'active', color: '#b87dff', position: [0, 0, 0] } as SpiderNode);
     coreLabel.position.set(0, 8, 0); coreLabel.scale.set(24, 6, 1); coreGroup.add(coreLabel);
 
-    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+    const initialNodes = nodesRef.current;
+    const nodeById = new Map(initialNodes.map((n) => [n.id, n]));
     const nodeGroups: THREE.Group[] = [];
     const clickable: THREE.Object3D[] = [];
-    nodes.filter((n) => n.id !== 'jarvis').forEach((node) => {
+    initialNodes.filter((n) => n.id !== 'jarvis').forEach((node) => {
       const group = new THREE.Group();
       group.position.set(...node.position);
       const color = new THREE.Color(node.color || '#00e5ff');
@@ -357,14 +366,17 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       mesh.userData.nodeId = node.id; group.add(mesh);
       const halo = new THREE.Mesh(new THREE.SphereGeometry(3.3, 20, 20), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
       group.add(halo);
+      const orbit = new THREE.Mesh(new THREE.TorusGeometry(3.65, 0.026, 5, 72), new THREE.MeshBasicMaterial({ color: 0xb87dff, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
+      orbit.rotation.x = Math.PI / 2.15;
+      group.add(orbit);
       const spider = makeDigitalSpider(color); spider.position.set(0, -2.15, 0.45); spider.scale.setScalar(2.15); group.add(spider);
       const label = makeLabel(node); label.position.set(0, 5.2, 0); group.add(label);
-      group.userData = { nodeId: node.id, mesh, material, halo, label, spider };
+      group.userData = { nodeId: node.id, mesh, material, halo, orbit, label, spider };
       scene.add(group); nodeGroups.push(group); clickable.push(mesh);
     });
 
     const edgeAnimations: { particle: THREE.Mesh; curve: THREE.QuadraticBezierCurve3; t: number; speed: number }[] = [];
-    edges.forEach((edge, index) => {
+    edgesRef.current.forEach((edge, index) => {
       const a = nodeById.get(edge.source), b = nodeById.get(edge.target);
       if (!a || !b) return;
       const start = new THREE.Vector3(...a.position), end = new THREE.Vector3(...b.position);
@@ -395,7 +407,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       const id = pick(e); const node = id ? nodeById.get(id) : undefined;
       if (node) onNodeClickRef.current(node);
     };
-    renderer.domElement.addEventListener('pointermove', onMove);
+    renderer.domElement.addEventListener('pointermove', onMove, { passive: true });
     renderer.domElement.addEventListener('click', onClick);
 
     const resize = new ResizeObserver(() => {
@@ -404,11 +416,22 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
     });
     resize.observe(host);
     const clock = new THREE.Clock();
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const frameInterval = window.matchMedia('(pointer: coarse)').matches ? 1000 / 30 : 1000 / 45;
     let raf = 0;
-    const animate = () => {
+    let lastFrame = 0;
+    let isVisible = true;
+    const visibilityObserver = new IntersectionObserver(([entry]) => { isVisible = entry.isIntersecting; });
+    visibilityObserver.observe(host);
+    const animate = (now: number) => {
       raf = requestAnimationFrame(animate);
+      if (document.hidden || !isVisible || now - lastFrame < frameInterval) return;
       const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-      controls.update(); coreGroup.rotation.y += dt * 0.07; coreGroup.rotation.x += dt * 0.025;
+      lastFrame = now;
+      // Refresh only the data map; preserve all GPU objects and their state.
+      nodesRef.current.forEach((node) => nodeById.set(node.id, node));
+      if (!reducedMotion) {
+      coreGroup.rotation.y += dt * 0.07; coreGroup.rotation.x += dt * 0.025;
       coreMat.emissiveIntensity = 0.48 + (Math.sin(t * 2) + 1) * 0.16;
       scanRing.rotation.z += dt * 0.16; scanRingOuter.rotation.z -= dt * 0.1;
       starField.rotation.z = Math.sin(t * 0.025) * 0.012;
@@ -418,6 +441,8 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
         if (!node) return;
         d.mesh.rotation.y += dt * 0.12; d.mesh.rotation.x += dt * 0.04;
         d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
+        d.orbit.rotation.z += dt * (node.state === 'idle' ? 0.08 : 0.24);
+        d.orbit.material.opacity = node.state === 'idle' ? 0.14 : 0.32 + (Math.sin(t * 2.4 + i) + 1) * 0.08;
         d.spider.rotation.z = Math.sin(t * 0.55 + i) * 0.045;
         d.spider.position.y = -2.15 + Math.sin(t * 2.1 + i) * 0.18;
         d.spider.userData.legs.forEach((leg: { coxa: THREE.Group; femur: THREE.Group; tibia: THREE.Group; phase: number; side: number; pair: number }) => {
@@ -438,23 +463,33 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       });
       edgeAnimations.forEach((e) => { e.t = (e.t + dt * e.speed) % 1; e.particle.position.copy(e.curve.getPoint(e.t)); });
       web.rotation.z = Math.sin(t * 0.08) * 0.025;
+      }
+      controls.update();
       renderer.render(scene, camera);
     };
-    animate();
+    animate(0);
 
     return () => {
-      cancelAnimationFrame(raf); resize.disconnect(); controls.dispose();
+      cancelAnimationFrame(raf); resize.disconnect(); visibilityObserver.disconnect(); controls.dispose();
       renderer.domElement.removeEventListener('pointermove', onMove);
       renderer.domElement.removeEventListener('click', onClick);
+      const geometries = new Set<THREE.BufferGeometry>();
+      const materials = new Set<THREE.Material>();
       scene.traverse((obj) => {
         const item = obj as THREE.Mesh;
-        item.geometry?.dispose();
+        if (item.geometry) geometries.add(item.geometry);
         const mat = item.material;
-        if (mat) (Array.isArray(mat) ? mat : [mat]).forEach((m) => { (m as THREE.MeshBasicMaterial).map?.dispose(); m.dispose(); });
+        if (mat) (Array.isArray(mat) ? mat : [mat]).forEach((m) => materials.add(m));
+      });
+      geometries.forEach((geometry) => geometry.dispose());
+      materials.forEach((material) => {
+        const textureMaterial = material as THREE.MeshBasicMaterial;
+        textureMaterial.map?.dispose();
+        material.dispose();
       });
       renderer.dispose(); renderer.domElement.remove(); setHoveredNode(null);
     };
-  }, [nodes, edges, setHoveredNode]);
+  }, [topologyKey, setHoveredNode]);
 
   return (
     <div className="relative h-full min-h-[390px] w-full overflow-hidden rounded-xl border border-purple-400/15 bg-[#080510]">
