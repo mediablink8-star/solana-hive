@@ -51,15 +51,6 @@ export interface AgentDecision {
   created_at: string;
 }
 
-export interface AgentChat {
-  id: number;
-  agent: string;
-  message: string;
-  type: 'info' | 'warning' | 'error' | 'decision' | 'trade' | 'analysis';
-  relatedMint: string | null;
-  timestamp: string;
-}
-
 export interface Position {
   id: number;
   mint: string;
@@ -71,11 +62,12 @@ export interface Position {
   created_at: string;
   exit_price?: number;
   exit_qty?: number;
-  current_price?: number;
-  unrealized_pnl?: number;
-  unrealized_pnl_pct?: number;
+  current_price?: number | null;
+  unrealized_pnl?: number | null;
+  unrealized_pnl_pct?: number | null;
+  mark_status?: 'fresh' | 'unavailable';
   realized_pnl?: number;
-  market_value?: number;
+  market_value?: number | null;
   original_qty?: number;
   entry_fee?: number;
   exit_fee?: number;
@@ -99,8 +91,10 @@ export interface Portfolio {
 
 export interface PerformanceMetrics {
   totalRealizedPnl: number;
-  totalUnrealizedPnl: number;
-  netROI: number;
+  totalUnrealizedPnl: number | null;
+  netROI: number | null;
+  unrealizedComplete?: boolean;
+  unpricedPositions?: number;
   winRate: number;
   avgProfit: number;
   avgLoss: number;
@@ -164,7 +158,8 @@ export interface PortfolioReconciliation {
   balance: number;
   ledger: LedgerEntry[];
   openCost?: number;
-  openMarketValue?: number;
+  openMarketValue?: number | null;
+  unpricedPositions?: number;
   ledgerNet?: number;
   reconciled?: boolean;
 }
@@ -181,10 +176,11 @@ export interface Snapshot {
   id: number;
   ts: string;
   balance: number;
-  equity?: number;
-  drawdown?: number;
-  pnl?: number;
-  unrealizedPnl?: number;
+  equity?: number | null;
+  drawdown?: number | null;
+  pnl?: number | null;
+  unrealizedPnl?: number | null;
+  unpricedPositions?: number;
   tokens: number;
   positions: number;
 }

@@ -1,1 +1,0 @@
-export { LiveChatPanel } from './LiveChat';

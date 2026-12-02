@@ -27,11 +27,25 @@ export function evaluateRiskState({ portfolio = {}, positions = [], ledger = [],
   }, 0);
   const dailyRealizedPnl = realizedSince(ledger, periodStart(now));
   const weeklyRealizedPnl = realizedSince(ledger, periodStart(now, true));
-  const tokenByMint = new Map(tokens.map((token) => [token.mint, token]));
+  const maxPriceAgeMs = 3 * 60 * 1000;
+  const tokenByMint = new Map(tokens
+    .filter((token) => {
+      const updatedAt = Date.parse(token.updated_at || "");
+      const price = Number(token.priceSol);
+      return Number.isFinite(price) && price > 0
+        && Number.isFinite(updatedAt)
+        && updatedAt >= now - maxPriceAgeMs
+        && updatedAt <= now + 30000;
+    })
+    .map((token) => [token.mint, token]));
   const unpricedOpenPositions = open.filter((position) => !tokenByMint.has(position.mint)).length;
   const openUnrealizedPnl = open.reduce((sum, position) => {
-    const currentPrice = number(tokenByMint.get(position.mint)?.priceSol, number(position.entry_price));
-    return sum + (currentPrice - number(position.entry_price)) * number(position.qty);
+    const token = tokenByMint.get(position.mint);
+    if (!token) return sum;
+    const qty = number(position.qty);
+    const originalQty = Math.max(number(position.original_qty, qty), 1e-12);
+    const allocatedCost = number(position.sol_invested) * (qty / originalQty);
+    return sum + number(token.priceSol) * qty - allocatedCost;
   }, 0);
   const dailyNetPnl = dailyRealizedPnl + openUnrealizedPnl;
   const weeklyNetPnl = weeklyRealizedPnl + openUnrealizedPnl;
@@ -77,7 +91,8 @@ export function sizePaperTrade({ requested, portfolio = {}, positions = [], ledg
   const initialBalance = Math.max(0, number(portfolio.initial_balance, 1));
   const balance = Math.max(0, number(portfolio.balance));
   const stopLossPct = Math.max(0.01, Math.min(0.95, number(portfolio.stop_loss, 0.15)));
-  const effectiveLossPct = stopLossPct + 0.015;
+  // Reserve for both sides: 5% max impact + 0.5% base slippage + 0.25% fee each way.
+  const effectiveLossPct = stopLossPct + 0.115;
   const riskSizedAmount = state.maxRiskPerTrade / effectiveLossPct;
   const exposureRemaining = Math.max(0, state.maxExposure - state.openExposure);
   const configuredAllocation = initialBalance * Math.min(0.25, Math.max(0, number(portfolio.max_alloc, 0.1)));

@@ -3,7 +3,7 @@ export const runtime = 'nodejs';
 
 const BACKEND_URL = (process.env.BACKEND_API_URL || 'https://solana-hive-api.onrender.com').replace(/\/+$/, '');
 
-type RouteContext = { params: { path: string[] } };
+type RouteContext = { params: Promise<{ path: string[] }> };
 
 async function proxy(request: Request, context: RouteContext) {
   const secret = process.env.BACKEND_API_SECRET;
@@ -11,7 +11,8 @@ async function proxy(request: Request, context: RouteContext) {
     return Response.json({ error: 'Backend proxy is missing BACKEND_API_SECRET.' }, { status: 503 });
   }
 
-  const segments = (context.params.path || []).map((part) => encodeURIComponent(part));
+  const { path = [] } = await context.params;
+  const segments = path.map((part) => encodeURIComponent(part));
   const incomingUrl = new URL(request.url);
   const targetUrl = `${BACKEND_URL}/${segments.join('/')}${incomingUrl.search}`;
   const headers = new Headers();

@@ -34,7 +34,7 @@ function CrawlingSpider({ agent, variant = 'one', style }: { agent: Agent; varia
       <span className="crawler-leg leg-3" /><span className="crawler-leg leg-4" />
       <span className="crawler-leg leg-5" /><span className="crawler-leg leg-6" />
       <span className="crawler-leg leg-7" /><span className="crawler-leg leg-8" />
-      <span className="crawler-body" /><span className="crawler-head" />
+      <span className="crawler-trail" /><span className="crawler-body"><i className="crawler-core" /><i className="crawler-shell-line" /></span><span className="crawler-head" />
       <span className="crawler-eye eye-left" /><span className="crawler-eye eye-right" /><span className="crawler-tag">{agent.name.toUpperCase()} · {agent.status.toUpperCase()}</span>
     </div>
   );

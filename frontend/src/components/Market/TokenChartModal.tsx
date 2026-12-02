@@ -132,7 +132,7 @@ export default function TokenChartModal({ token, onClose }: { token: Token | nul
   const change = latest && latest.open > 0 ? ((latest.close - latest.open) / latest.open) * 100 : null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#03030a]/85 backdrop-blur-md p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }} role="dialog" aria-modal="true" aria-label={`${token.symbol} live price chart`}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#03030a]/85 backdrop-blur-md p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }} role="dialog" aria-modal="true" aria-label={`${token.symbol} price chart`}>
       <section className="w-full max-w-6xl max-h-[94vh] overflow-y-auto rounded-2xl border border-violet-400/25 bg-[#090914] shadow-[0_0_80px_rgba(124,58,237,0.18)]">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-violet-400/15 px-5 py-4 sm:px-7">
           <div className="min-w-0">
@@ -157,14 +157,14 @@ export default function TokenChartModal({ token, onClose }: { token: Token | nul
           <div><p className="text-[10px] uppercase tracking-widest text-violet-200/45">Market price</p><p className="mt-1 font-mono text-sm text-white">${formatPrice(token.price)} USD</p></div>
           <div><p className="text-[10px] uppercase tracking-widest text-violet-200/45">Liquidity</p><p className="mt-1 font-mono text-sm text-white">{formatUsd(token.liquidity)}</p></div>
           <div><p className="text-[10px] uppercase tracking-widest text-violet-200/45">24h volume</p><p className="mt-1 font-mono text-sm text-white">{formatUsd(token.volume24h || 0)}</p></div>
-          <div><p className="text-[10px] uppercase tracking-widest text-violet-200/45">Chart source</p><p className="mt-1 font-mono text-sm text-cyan-300">{data?.source || 'GeckoTerminal'}</p></div>
+          <div><p className="text-[10px] uppercase tracking-widest text-violet-200/45">Chart source</p><p className="mt-1 font-mono text-sm text-cyan-300">{data?.source || 'Waiting for data'}</p></div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 sm:px-7">
           <div className="flex flex-wrap gap-1.5">
             {TIMEFRAMES.map((value) => <button key={value} onClick={() => setTimeframe(value)} className={`rounded-md border px-3 py-1.5 font-mono text-xs transition-colors ${timeframe === value ? 'border-cyan-300/40 bg-cyan-300/10 text-cyan-200' : 'border-violet-300/15 text-violet-100/55 hover:border-violet-300/35'}`}>{value.toUpperCase()}</button>)}
           </div>
-          <span className="flex items-center gap-2 text-[10px] font-mono text-violet-200/50"><i className={`h-1.5 w-1.5 rounded-full ${loading ? 'animate-pulse bg-amber-300' : 'bg-emerald-400'}`} />{loading ? 'UPDATING' : 'AUTO-REFRESH 20S'}</span>
+          <span className="flex items-center gap-2 text-[10px] font-mono text-violet-200/50"><i className={`h-1.5 w-1.5 rounded-full ${loading ? 'animate-pulse bg-amber-300' : 'bg-emerald-400'}`} />{loading ? 'UPDATING' : 'AUTO-REFRESH 60S'}</span>
         </div>
 
         <div className="mx-3 overflow-hidden rounded-xl border border-violet-300/10 bg-[#070711] sm:mx-7">
@@ -172,7 +172,7 @@ export default function TokenChartModal({ token, onClose }: { token: Token | nul
           {error && <div className="border-t border-violet-300/10 px-5 py-4 text-sm text-amber-200/80">{error}</div>}
         </div>
         <footer className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 text-[10px] text-violet-200/40 sm:px-7">
-          <span>REAL OHLCV · GECKOTERMINAL · USD BASE PRICE</span>
+          <span>{data?.fallback ? 'OBSERVED PRICE SNAPSHOTS · NO HISTORICAL VOLUME' : data?.stale ? 'CACHED GECKOTERMINAL OHLCV · STALE' : data ? 'GECKOTERMINAL OHLCV · USD BASE PRICE' : 'CHART DATA NOT LOADED'}</span>
           <span>{data?.poolName || data?.poolAddress || 'Pool resolution pending'}</span>
           <span>{data?.updatedAt ? `Updated ${new Date(data.updatedAt).toLocaleTimeString()}` : 'No chart snapshot yet'}</span>
         </footer>

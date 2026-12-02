@@ -17,21 +17,6 @@ import type {
   LedgerEntry,
 } from '@/types';
 
-export interface AgentChat {
-  id: number;
-  agent: string;
-  message: string;
-  type: 'info' | 'warning' | 'error' | 'decision' | 'trade' | 'analysis';
-  relatedMint: string | null;
-  timestamp: string;
-}
-
-export interface WSMessage {
-  type: string;
-  payload: any;
-  timestamp: string;
-}
-
 // All browser requests use the same-origin Next.js proxy. Credentials stay server-side.
 const API_BASE = '/api/backend';
 
@@ -54,6 +39,30 @@ export interface TokenChartResponse {
   stale?: boolean;
   fallback?: boolean;
   candles: TokenChartCandle[];
+}
+
+export interface RugCheckSecurityReport {
+  status: 'ok' | 'stale' | 'unavailable';
+  source?: string;
+  checkedAt?: string;
+  lastError?: string;
+  error?: string;
+  mint?: string;
+  tokenProgram?: string | null;
+  mintAuthorityDisabled?: boolean | null;
+  freezeAuthorityDisabled?: boolean | null;
+  topHoldersPercentage?: number | null;
+  holderCount?: number | null;
+  liquidityUsd?: number | null;
+  normalizedScore?: number | null;
+  rawScore?: number | null;
+  risks?: Array<{ name: string; level: string; description: string; score: number | null }>;
+  tokenMetaMutable?: boolean | null;
+  tokenExtensions?: string[];
+  insiderNetworksDetected?: number | null;
+  insiderNetworkCount?: number | null;
+  creatorTokenCount?: number | null;
+  markets?: Array<{ marketType: string | null; lpLockedPct: number | null }>;
 }
 
 export interface ScannerStatus {
@@ -146,6 +155,10 @@ class ApiClient {
   async getTokens(): Promise<Token[]> {
     return this.request<Token[]>('/tokens');
   }
+  async getTokenSecurity(mint: string): Promise<{ mint: string; security: RugCheckSecurityReport; analysis: unknown }> {
+    return this.request<{ mint: string; security: RugCheckSecurityReport; analysis: unknown }>(`/token-security/${encodeURIComponent(mint)}`);
+  }
+
   async getTokenChart(mint: string, timeframe: string): Promise<TokenChartResponse> {
     return this.request<TokenChartResponse>(`/chart/${encodeURIComponent(mint)}?timeframe=${encodeURIComponent(timeframe)}`);
   }
@@ -174,26 +187,6 @@ class ApiClient {
   // Agents
   async getAgents(): Promise<Agent[]> {
     return this.request<Agent[]>('/agents');
-  }
-
-  async startAllAgents() {
-    return this.request<{ ok: boolean; message: string }>('/agents/start', { method: 'POST' });
-  }
-
-  async stopAllAgents() {
-    return this.request<{ ok: boolean; message: string }>('/agents/stop', { method: 'POST' });
-  }
-
-  async startAgent(agentId: string) {
-    return this.request<{ ok: boolean; agent: Agent }>(`/agents/${agentId}/start`, { method: 'POST' });
-  }
-
-  async stopAgent(agentId: string) {
-    return this.request<{ ok: boolean; agent: Agent }>(`/agents/${agentId}/stop`, { method: 'POST' });
-  }
-
-  async getAgentChats(limit = 200): Promise<AgentChat[]> {
-    return this.request<AgentChat[]>(`/agents/chat?limit=${limit}`);
   }
 
   // Decisions

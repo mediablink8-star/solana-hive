@@ -1,5 +1,4 @@
-import { useEffect, useCallback, useState, useRef } from 'react';
-import type { Agent, Position } from '@/types';
+import { useEffect, useCallback, useState } from 'react';
 import { api } from '@/lib/api';
 import { useDataStore, useUIStore } from '@/store';
 
@@ -46,53 +45,6 @@ export function useAgents() {
     }
   }, [setAgents, addNotification]);
 
-  const startAllAgents = useCallback(async () => {
-    try {
-      await api.startAllAgents();
-      addNotification({ type: 'success', message: 'All agents started' });
-      await fetchAgents();
-    } catch (error) {
-      console.error('Failed to start agents:', error);
-      addNotification({ type: 'error', message: 'Failed to start agents' });
-      throw error;
-    }
-  }, [addNotification, fetchAgents]);
-
-  const stopAllAgents = useCallback(async () => {
-    try {
-      await api.stopAllAgents();
-      addNotification({ type: 'success', message: 'All agents stopped' });
-      await fetchAgents();
-    } catch (error) {
-      console.error('Failed to stop agents:', error);
-      addNotification({ type: 'error', message: 'Failed to stop agents' });
-      throw error;
-    }
-  }, [addNotification, fetchAgents]);
-
-  const startAgent = useCallback(async (agentId: string) => {
-    try {
-      await api.startAgent(agentId);
-      addNotification({ type: 'success', message: 'Agent started' });
-      await fetchAgents();
-    } catch (error) {
-      console.error('Failed to start agent:', error);
-      addNotification({ type: 'error', message: 'Failed to start agent' });
-      throw error;
-    }
-  }, [addNotification, fetchAgents]);
-
-  const stopAgent = useCallback(async (agentId: string) => {
-    try {
-      await api.stopAgent(agentId);
-      addNotification({ type: 'success', message: 'Agent stopped' });
-      await fetchAgents();
-    } catch (error) {
-      console.error('Failed to stop agent:', error);
-      addNotification({ type: 'error', message: 'Failed to stop agent' });
-      throw error;
-    }
-  }, [addNotification, fetchAgents]);
 
   useEffect(() => {
     fetchAgents();
@@ -100,7 +52,7 @@ export function useAgents() {
     return () => clearInterval(interval);
   }, [fetchAgents]);
 
-  return { agents, refetch: fetchAgents, updateAgentState, startAllAgents, stopAllAgents, startAgent, stopAgent, error };
+  return { agents, refetch: fetchAgents, updateAgentState, error };
 }
 
 export function useDecisions() {
@@ -223,179 +175,26 @@ export function useValidation() {
 }
 
 export function useWebSocket() {
-  const { wsConnected, setWsConnected, addWsMessage, agents, setAgents, positions, setPositions, portfolioConfig, setPortfolioConfig } = useDataStore();
-  const { addNotification } = useUIStore();
-  const [connectionMode, setConnectionMode] = useState<'polling' | 'websocket' | 'disconnected'>('disconnected');
-  const [lastHeartbeat, setLastHeartbeat] = useState<string | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const reconnectAttempts = useRef(0);
-  const maxReconnectAttempts = 10;
+  const { wsConnected, setWsConnected } = useDataStore();
+  const [connectionMode, setConnectionMode] = useState<'polling' | 'websocket' | 'disconnected'>('polling');
 
-  // Get the WebSocket URL - use the same host as the API
-  const getWsUrl = useCallback(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = window.location.host;
-    // Use the API secret from the backend for auth
-    return `${protocol}//${host}/api/backend/ws`;
-  }, []);
-
-  const connect = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
-    
-    const wsUrl = getWsUrl();
-    console.log('Connecting to WebSocket:', wsUrl);
-    
-    try {
-      const ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        console.log('WebSocket connected');
-        setWsConnected(true);
-        setConnectionMode('websocket');
-        reconnectAttempts.current = 0;
-        setLastHeartbeat(new Date().toISOString());
-      };
-
-      ws.onclose = (event) => {
-        console.log('WebSocket disconnected:', event.code, event.reason);
-        setWsConnected(false);
-        setConnectionMode('disconnected');
-        
-        // Attempt reconnect with exponential backoff
-        if (reconnectAttempts.current < maxReconnectAttempts) {
-          reconnectAttempts.current++;
-          const delay = Math.min(1000 * Math.pow(2, reconnectAttempts.current), 30000);
-          console.log(`Reconnecting in ${delay}ms (attempt ${reconnectAttempts.current})`);
-          reconnectTimeoutRef.current = setTimeout(connect, delay);
-        } else {
-          setConnectionMode('polling');
-        }
-      };
-
-      ws.onerror = (error) => {
-        console.error('WebSocket error:', error);
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data);
-          
-          // Update heartbeat
-          setLastHeartbeat(new Date().toISOString());
-          
-          // Store message for debugging
-          addWsMessage(message);
-          
-          // Handle different message types
-          switch (message.type) {
-            case 'welcome':
-              console.log('WebSocket welcome:', message.payload);
-              if (message.payload.agents) setAgents(message.payload.agents);
-              break;
-            
-            case 'agent_status': {
-              const { agentId, name, status, currentTask } = message.payload;
-              // Use the store's updateAgentState which supports functional updates
-              const { agents, updateAgentState } = useDataStore.getState();
-              const agent = agents.find(a => a.id === agentId);
-              if (agent) {
-                updateAgentState(agentId, status, currentTask);
-              }
-              break;
-            }
-            
-            case 'agent_decision': {
-              const decision = message.payload;
-              // Add to decisions store
-              const { decisions, setDecisions } = useDataStore.getState();
-              setDecisions([decision, ...decisions].slice(0, 500));
-              addNotification({ type: 'info', message: `${decision.agent}: ${decision.recommendation} on ${decision.mint.slice(0,8)}...` });
-              break;
-            }
-            
-            case 'agent_chat': {
-              const chat = message.payload;
-              // Add to agent chats store
-              const { agentChats, setAgentChats } = useDataStore.getState();
-              setAgentChats([chat, ...(agentChats || [])].slice(0, 200));
-              break;
-            }
-            
-            case 'trade_executed': {
-              const { position, action, agent } = message.payload;
-              if (action === 'open') {
-                const { positions, setPositions } = useDataStore.getState();
-                setPositions([position, ...positions.filter(p => p.id !== position.id)]);
-                addNotification({ type: 'success', message: `${agent} opened position: ${position.symbol} ${position.qty.toFixed(4)}` });
-              }
-              break;
-            }
-            
-            case 'position_update': {
-              const position = message.payload;
-              const { positions, setPositions } = useDataStore.getState();
-              setPositions(positions.map(p => p.id === position.id ? position : p));
-              break;
-            }
-            
-            case 'pnl_update': {
-              const { unrealized, realized, total, balance, positions: wsPositions } = message.payload;
-              const { portfolioConfig, setPortfolioConfig } = useDataStore.getState();
-              if (portfolioConfig) {
-                setPortfolioConfig({ ...portfolioConfig, balance });
-              }
-              if (wsPositions) {
-                const { positions, setPositions } = useDataStore.getState();
-                setPositions(wsPositions);
-              }
-              break;
-            }
-            
-            case 'hive_status': {
-              console.log('Hive status:', message.payload);
-              break;
-            }
-            
-            case 'analysis_complete': {
-              console.log('Analysis complete:', message.payload);
-              break;
-            }
-          }
-        } catch (e) {
-          console.error('Failed to parse WebSocket message:', e);
-        }
-      };
-    } catch (error) {
-      console.error('Failed to create WebSocket:', error);
-      setConnectionMode('polling');
-    }
-  }, [getWsUrl, setWsConnected, addWsMessage, addNotification]);
+  const connect = useCallback(async () => {
+    // This backend currently uses REST polling only.
+    setWsConnected(false);
+    setConnectionMode('polling');
+  }, [setWsConnected]);
 
   const disconnect = useCallback(() => {
-    if (reconnectTimeoutRef.current) {
-      clearTimeout(reconnectTimeoutRef.current);
-      reconnectTimeoutRef.current = null;
-    }
-    if (wsRef.current) {
-      wsRef.current.close();
-      wsRef.current = null;
-    }
     setWsConnected(false);
     setConnectionMode('disconnected');
   }, [setWsConnected]);
 
-  const sendMessage = useCallback((message: any) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(message));
-    }
-  }, []);
-
   useEffect(() => {
-    connect();
+    void connect();
     return () => disconnect();
   }, [connect, disconnect]);
+
+  const sendMessage = useCallback((_message: unknown) => undefined, []);
 
   return {
     wsConnected,
@@ -403,7 +202,7 @@ export function useWebSocket() {
     disconnect,
     sendMessage,
     connectionMode,
-    lastHeartbeat,
+    lastHeartbeat: null as string | null,
   };
 }
 
@@ -445,31 +244,6 @@ export function usePerformance() {
   }, []);
 
   return { fetchAgentPerformance, fetchStrategyPerformance };
-}
-
-export function useAgentChats() {
-  const { agentChats, setAgentChats } = useDataStore();
-  const { addNotification } = useUIStore();
-  const [error, setError] = useState<string | null>(null);
-
-  const fetchChats = useCallback(async () => {
-    try {
-      const data = await api.getAgentChats(200);
-      setAgentChats(data);
-      setError(null);
-    } catch (error) {
-      console.error('Failed to fetch agent chats:', error);
-      setError(error instanceof Error ? error.message : 'Failed to fetch agent chats');
-    }
-  }, [setAgentChats]);
-
-  useEffect(() => {
-    fetchChats();
-    const interval = setInterval(fetchChats, 10000);
-    return () => clearInterval(interval);
-  }, [fetchChats]);
-
-  return { agentChats, refetch: fetchChats, error };
 }
 
 export function useHealth() {
