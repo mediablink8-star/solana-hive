@@ -904,7 +904,7 @@ app.get("/agents", (_req,res) => res.json(db.agents));
 
 app.get("/openbot/status", (_req,res) => res.json({
   enabled:Boolean(db.openbot.enabled),
-  status:isOpenBotConnected() ? "connected" : (db.openbot.enabled ? "awaiting_connection" : "disconnected"),
+  status:!db.openbot.enabled ? (db.openbot.status==="paused" ? "paused" : "disconnected") : (isOpenBotConnected() ? "connected" : "awaiting_connection"),
   coordinatorId:db.openbot.coordinatorId,
   lastHeartbeatAt:db.openbot.lastHeartbeatAt,
   pendingTasks:db.openbot_tasks.filter(task=>task.status==="pending").length,
