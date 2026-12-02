@@ -28,6 +28,15 @@ function makeLabel(node: SpiderNode) {
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
   sprite.scale.set(15, 3.75, 1);
+  sprite.userData.currentState = node.state;
+  sprite.userData.setState = (state: SpiderNode['state']) => {
+    ctx.clearRect(150, 84, 212, 34);
+    ctx.font = 'bold 17px monospace';
+    ctx.fillStyle = '#' + (STATE_COLORS[state] || 0x67e8f9).toString(16).padStart(6, '0');
+    ctx.fillText(state.toUpperCase(), 256, 105);
+    texture.needsUpdate = true;
+    sprite.userData.currentState = state;
+  };
   return sprite;
 }
 
@@ -242,14 +251,42 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
 
   useEffect(() => {
     const store = useSpiderStore.getState();
-    const map: Record<string, SpiderNode['state']> = {
-      analyzing: 'thinking', communicating: 'communicating', approving: 'approving',
-      rejecting: 'rejecting', executing: 'executing',
+    const stateByStatus: Record<string, SpiderNode['state']> = {
+      active: 'thinking',
+      analyzing: 'thinking',
+      thinking: 'thinking',
+      communicating: 'communicating',
+      approving: 'approving',
+      approved: 'approving',
+      rejecting: 'rejecting',
+      rejected: 'rejecting',
+      executing: 'executing',
+      trading: 'executing',
+      idle: 'idle',
+      waiting: 'idle',
+    };
+    // Backend agent IDs are database UUIDs; the visual topology uses stable
+    // role slugs. Match by role/name so real runtime state reaches each spider.
+    const nodeByRole: Record<string, string> = {
+      token_scout: 'token-scout',
+      rug_detector: 'rug-detector',
+      technical_analyst: 'technical-analyst',
+      social_intelligence: 'social-intelligence',
+      strategy_analyst: 'strategy-analyst',
+      risk_manager: 'risk-manager',
+      execution_trader: 'execution-trader',
+      portfolio_manager: 'portfolio-manager',
     };
     agents.forEach((agent) => {
-      const current = store.nodes.find((n) => n.id === agent.id);
-      const next = map[agent.status] || 'idle';
-      if (current && current.state !== next) store.updateNodeState(agent.id, next);
+      const role = (agent.role || agent.name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\s-]+/g, '_');
+      const nodeId = nodeByRole[role];
+      if (!nodeId) return;
+      const next = stateByStatus[String(agent.status || '').toLowerCase()] || 'idle';
+      const current = store.nodes.find((node) => node.id === nodeId);
+      if (current && current.state !== next) store.updateNodeState(nodeId, next);
     });
   }, [agents]);
 
@@ -439,6 +476,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       nodeGroups.forEach((g, i) => {
         const d = g.userData, node = nodeById.get(d.nodeId);
         if (!node) return;
+        if (d.label.userData.currentState !== node.state) d.label.userData.setState(node.state);
         d.mesh.rotation.y += dt * 0.12; d.mesh.rotation.x += dt * 0.04;
         d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
         d.orbit.rotation.z += dt * (node.state === 'idle' ? 0.08 : 0.24);
