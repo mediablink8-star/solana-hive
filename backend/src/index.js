@@ -203,7 +203,10 @@ function isOpenBotConnected() {
 function queueOpenBotAnalysis(mint) {
   const token = findToken(mint);
   if (!token) throw Object.assign(new Error("Token is not in the fresh verified market cache."), { status:404 });
-  const existing = db.openbot_tasks.find(task => task.mint === mint && ["pending","claimed"].includes(task.status) && Date.now() - Date.parse(task.createdAt) < 120000);
+  const existing = db.openbot_tasks.find(task => task.mint === mint && (
+    (["pending","claimed"].includes(task.status) && Date.now() - Date.parse(task.createdAt) < 120000) ||
+    (task.status==="completed" && Date.now() - Date.parse(task.completedAt || task.createdAt) < 30*60*1000)
+  ));
   if (existing) return { ok:true, queued:true, duplicate:true, taskId:existing.id, status:existing.status, assignedTo:existing.assignedTo };
   const id = crypto.randomUUID();
   const task = {
@@ -946,6 +949,7 @@ app.post("/openbot/tasks/:id/result", requireOpenBotKey, (req,res) => {
   const task=db.openbot_tasks.find(item=>item.id===req.params.id);
   if (!task) return res.status(404).json({error:"OpenBot task not found."});
   if (task.status==="completed") return res.status(409).json({error:"Task has already been completed."});
+  if (task.status!=="claimed") return res.status(409).json({error:"Task must be claimed by the OpenBot coordinator before a result can be submitted."});
   const agentId=String(req.body?.agentId || "").trim();
   if (agentId !== String(db.openbot.coordinatorId || "jarvis") || agentId !== task.assignedTo) return res.status(403).json({error:"Result must come from the assigned OpenBot coordinator."});
   const recommendation=String(req.body?.recommendation || "").toUpperCase();
@@ -1031,6 +1035,7 @@ app.post("/openbot/tasks/:id/result", requireOpenBotKey, (req,res) => {
 app.post("/openbot/tasks/:id/fail", requireOpenBotKey, (req,res) => {
   const task=db.openbot_tasks.find(item=>item.id===req.params.id);
   if (!task) return res.status(404).json({error:"OpenBot task not found."});
+  if (String(req.body?.agentId || "")!==String(db.openbot.coordinatorId || "jarvis") || task.assignedTo!==String(req.body?.agentId || "")) return res.status(403).json({error:"Only the assigned OpenBot coordinator can fail this task."});
   task.status="failed";
   task.completedAt=now();
   task.error=String(req.body?.error || "OpenBot agent task failed").slice(0,1000);
@@ -1240,7 +1245,7 @@ app.get("/performance/agents", (_req,res) => {
     };
   }));
 });
-app.get("/performance/strategies", (_req,res) => res.json({dataStatus:"not_measured",strategies:[]}));
+app.get("/performance/strategies", (_req,res) => res.json([]));
 app.get("/validation/status", (_req,res) => res.json({
   start:db.experiment.start_time,
   tokens:freshTokens().length,
