@@ -587,6 +587,8 @@ async function scanTokens() {
   console.log("Market scan completed:", { scanned:scanned.length, source });
   recordEvent("scan_completed", { scanned:scanned.length, source });
   broadcast({ type:"scan", payload:{ scanned:scanned.length, source }, timestamp:now() });
+  const riskExits = evaluateRiskExits();
+  if (riskExits.length) console.log("Automatic paper risk exits:", riskExits);
   createSnapshot();
   return scanned.length;
 }
@@ -634,6 +636,86 @@ function executePaperTrade(token, source = "analysis") {
   broadcastTrade({ position:publicPosition(position), action:"open", agent:"Solana Hive Paper Executor", source });
   broadcastPnLUpdate();
   return trade;
+}
+
+
+function executePaperExit(position, requestedQty, source = "manual") {
+  const pos = db.positions.find(p => p.id === position.id && p.status === "open");
+  if (!pos) return { ok:false, status:"blocked", reason:"Open position no longer exists" };
+  const qty = num(requestedQty, -1);
+  if (!(qty > 0) || qty > num(pos.qty) + 1e-12) {
+    return { ok:false, status:"blocked", reason:"Exit quantity is invalid" };
+  }
+  const token = findToken(pos.mint);
+  const marketPrice = num(token?.priceSol);
+  if (!(marketPrice > 0)) return { ok:false, status:"blocked", reason:"No fresh SOL-denominated market price available" };
+
+  const slippageRate = 0.005;
+  const feeRate = 0.0025;
+  const exitPrice = marketPrice * (1 - slippageRate);
+  const gross = qty * exitPrice;
+  const fee = gross * feeRate;
+  const proceeds = gross - fee;
+  const allocatedEntry = num(pos.sol_invested) * (qty / (num(pos.original_qty) || num(pos.qty)));
+  const realized = proceeds - allocatedEntry;
+  const slippageCost = qty * (marketPrice - exitPrice);
+
+  pos.qty = round(Math.max(0, num(pos.qty) - qty));
+  pos.exit_qty = round(num(pos.exit_qty) + qty);
+  pos.realized_pnl = round(num(pos.realized_pnl) + realized);
+  pos.exit_price = exitPrice;
+  pos.exit_fee = round(num(pos.exit_fee) + fee);
+  pos.updated_at = now();
+  if (pos.qty <= 1e-12) {
+    pos.qty = 0;
+    pos.status = "closed";
+    pos.closed_at = now();
+  }
+
+  db.portfolio_config.balance = round(db.portfolio_config.balance + proceeds);
+  addLedger("paper_sell", proceeds, {
+    positionId:pos.id, mint:pos.mint, qty, price:exitPrice, fee,
+    realizedPnl:realized, slippageCost:round(slippageCost), source
+  });
+  saveDb();
+  recordEvent(pos.status === "closed" ? "paper_position_closed" : "paper_position_reduced", {
+    positionId:pos.id, mint:pos.mint, qty, proceeds, realizedPnl:realized, source
+  });
+  createSnapshot();
+  broadcast({ type:"position_update", payload:{ position:publicPosition(pos), action:"close_or_reduce", source }, timestamp:now() });
+  broadcastPnLUpdate();
+  return {
+    ok:true, positionId:pos.id, qty, exitPrice, proceeds, fee,
+    realizedPnl:round(realized), remainingQty:pos.qty, status:pos.status,
+    balance:db.portfolio_config.balance, source
+  };
+}
+
+function evaluateRiskExits() {
+  const cfg = db.portfolio_config;
+  const stopLoss = Math.abs(num(cfg.stop_loss, 0.15));
+  const takeProfit = Math.abs(num(cfg.take_profit, 0.30));
+  const results = [];
+  for (const pos of openPositions().slice()) {
+    const token = findToken(pos.mint);
+    const marketPrice = num(token?.priceSol);
+    if (!(marketPrice > 0)) continue; // Never trigger an exit from stale or missing market data.
+    const cost = num(pos.sol_invested) * (num(pos.qty) / (num(pos.original_qty) || num(pos.qty) || 1));
+    if (!(cost > 0)) continue;
+    const marketValue = num(pos.qty) * marketPrice;
+    const pnlPct = (marketValue - cost) / cost;
+    let reason = null;
+    if (stopLoss > 0 && pnlPct <= -stopLoss) reason = "stop_loss";
+    else if (takeProfit > 0 && pnlPct >= takeProfit) reason = "take_profit";
+    if (!reason) continue;
+
+    const result = executePaperExit(pos, pos.qty, reason);
+    results.push({ ...result, trigger:reason, pnlPct:round(pnlPct * 100, 4) });
+    if (result.ok) {
+      logAgentChat("Risk Manager", `Automatic paper exit: ${reason.replace("_", " ")} triggered for ${pos.symbol || pos.mint.slice(0,8)} at ${round(pnlPct * 100, 2)}% mark-to-cost.`, "risk", pos.mint);
+    }
+  }
+  return results;
 }
 
 function analyseToken(token) {
@@ -788,31 +870,12 @@ app.post("/paper-trade", (req,res) => {
   res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
 });
 app.post("/partial-exit", (req,res) => {
-  const positionId=num(req.body?.positionId,-1), qty=num(req.body?.qty,-1);
-  const pos=db.positions.find(p=>p.id===positionId && p.status==="open");
-  if(!pos) return res.status(404).json({error:"Open position not found"});
-  if(!Number.isFinite(qty) || qty<=0 || qty>pos.qty+1e-12) return res.status(400).json({error:"Exit quantity must be greater than zero and no larger than remaining position quantity"});
-  const token=findToken(pos.mint), marketPrice=num(token?.priceSol);
-  if(!(marketPrice>0)) return res.status(409).json({error:"No valid SOL-denominated market price available for this token"});
-  const slippageRate=0.005, feeRate=0.0025, exitPrice=marketPrice*(1-slippageRate);
-  const gross=qty*exitPrice, fee=gross*feeRate, proceeds=gross-fee;
-  const slippageCost=qty*(marketPrice-exitPrice);
-  const allocatedEntry=pos.sol_invested*(qty/(pos.original_qty || pos.qty));
-  const realized=proceeds-allocatedEntry;
-  pos.qty=round(Math.max(0,pos.qty-qty));
-  pos.exit_qty=round(num(pos.exit_qty)+qty);
-  pos.realized_pnl=round(num(pos.realized_pnl)+realized);
-  pos.exit_price=exitPrice;
-  pos.exit_fee=round(num(pos.exit_fee)+fee);
-  pos.updated_at=now();
-  if(pos.qty<=1e-12) { pos.qty=0; pos.status="closed"; pos.closed_at=now(); }
-  db.portfolio_config.balance=round(db.portfolio_config.balance+proceeds);
-  addLedger("paper_sell",proceeds,{positionId,mint:pos.mint,qty,price:exitPrice,fee,realizedPnl:realized,slippageCost:round(slippageCost)});
-  saveDb();
-  recordEvent("paper_position_reduced",{positionId,qty,proceeds,realizedPnl:realized});
-  createSnapshot();
-  broadcast({type:"position_update",payload:{position:publicPosition(pos)},timestamp:now()});
-  res.json({ok:true,positionId,qty,exitPrice,proceeds,fee,realizedPnl:round(realized),remainingQty:pos.qty,status:pos.status,balance:db.portfolio_config.balance});
+  const positionId = num(req.body?.positionId, -1);
+  const pos = db.positions.find(p => p.id === positionId && p.status === "open");
+  if (!pos) return res.status(404).json({error:"Open position not found"});
+  const result = executePaperExit(pos, req.body?.qty, "manual");
+  if (!result.ok) return res.status(400).json({error:result.reason});
+  res.json(result);
 });
 app.post("/risk-veto", (req,res) => { const mint=String(req.body?.mint||""); const decision={id:Date.now(),mint,agent:"Risk Manager",findings:String(req.body?.reason||"Manual risk veto"),confidence:100,recommendation:"REJECT",created_at:now()}; db.decisions.push(decision); saveDb(); res.json({vetoed:true,mint}); });
 
