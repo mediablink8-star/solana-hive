@@ -11,7 +11,6 @@ import {
   GlowRing,
   StatusBadge 
 } from '@/components/UI';
-import { AlertCircle } from 'lucide-react';
 
 export default function TokenScannerClient() {
   const { tokens, refetch, error: tokensError, lastUpdate } = useTokens();
