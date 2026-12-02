@@ -35,11 +35,12 @@ Do not put OPENBOT_BRIDGE_SECRET in Vercel/frontend variables. Do not reuse the 
 
 1. Download or clone this repository branch.
 2. Open PowerShell in bridge\windows.
-3. Copy the example:
+3. Run the secure setup helper:
 
-       Copy-Item .env.example .env
+       powershell -ExecutionPolicy Bypass -File .\\setup.ps1
 
-4. Open .env in Notepad and set SOLANA_HIVE_BRIDGE_SECRET to the exact secret configured on Render. Do not paste it into chat.
+   It creates .env if needed, generates a strong secret locally, stores it only in the git-ignored .env, and copies it to the clipboard. It does not print the secret.
+4. In the Render backend service, paste the clipboard value into OPENBOT_BRIDGE_SECRET. Also set OPENBOT_COORDINATOR_ID to the exact Jarvis UUID shown above. Keep the existing API_SECRET unchanged.
 5. Confirm OpenBot is running and all ten agents are exposed by Local scripts.
 
 Default automation directory: %APPDATA%\OpenBot\automation. If different, set OPENBOT_AUTOMATION_DIR in .env.
