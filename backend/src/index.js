@@ -858,47 +858,6 @@ function broadcast(message) {
 
 
 
-// Broadcast agent status changes
-function broadcastAgentStatus(agentId, status, currentTask = null) {
-  const agent = db.agents.find(a => a.id === agentId);
-  if (agent) {
-    broadcast({ type: "agent_status", payload: { agentId, name: agent.name, status, currentTask }, timestamp: now() });
-  }
-}
-
-// Broadcast new decision
-function broadcastDecision(decision) {
-  broadcast({ type: "agent_decision", payload: decision, timestamp: now() });
-}
-
-// Broadcast trade execution
-function broadcastTrade(trade) {
-  broadcast({ type: "trade_executed", payload: trade, timestamp: now() });
-}
-
-// Broadcast P&L update
-function broadcastPnLUpdate() {
-  const positions = openPositions();
-  const unrealized = positions.reduce((s, p) => s + publicPosition(p).unrealized_pnl, 0);
-  const realized = db.positions.reduce((s, p) => s + num(p.realized_pnl), 0);
-  broadcast({ 
-    type: "pnl_update", 
-    payload: { 
-      unrealized: round(unrealized), 
-      realized: round(realized), 
-      total: round(unrealized + realized),
-      positions: positions.map(publicPosition),
-      balance: db.portfolio_config.balance
-    }, 
-    timestamp: now() 
-  });
-}
-
-// Broadcast position update
-function broadcastPositionUpdate(position) {
-  broadcast({ type: "position_update", payload: publicPosition(position), timestamp: now() });
-}
-
 // Initialize agent_chats array if not exists
 if (!db.agent_chats) db.agent_chats = [];
 let scanInProgress=false;
