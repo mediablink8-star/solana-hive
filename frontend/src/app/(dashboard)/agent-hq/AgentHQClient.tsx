@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Play, Square, RefreshCw, Zap, Activity, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useAgents, useDecisions, useTokens, useAnalysisCycle, useAgentChats } from '@/hooks/useApi';
 import type { Agent } from '@/types';
+import { api } from '@/lib/api';
 
 const roleColors: Record<string, string> = {
   'Token Scout': 'text-green', 'Rug Detector': 'text-red', 'Technical Analyst': 'text-purple',
@@ -29,8 +30,8 @@ function ControlButton({ children, onClick, disabled, tone = 'cyan' }: {
   </button>;
 }
 
-function AgentCard({ agent, decisions, busy, onToggle }: {
-  agent: Agent; decisions: ReturnType<typeof useDecisions>['decisions']; busy: boolean; onToggle: (agent: Agent) => void;
+function AgentCard({ agent, decisions }: {
+  agent: Agent; decisions: ReturnType<typeof useDecisions>['decisions'];
 }) {
   const rows = decisions.filter(d => d.agent === agent.name);
   const running = agent.status !== 'idle';
@@ -53,23 +54,21 @@ function AgentCard({ agent, decisions, busy, onToggle }: {
         <p className="text-[10px] uppercase tracking-wider text-hive-textDim">Current activity</p>
         <p className="mt-1 break-words text-xs text-hive-text">{agent.currentTask || agent.latestFindings || 'Waiting for assignment'}</p>
       </div>
-      <div className="flex items-center justify-between gap-2"><span className="text-[10px] text-hive-textDim">{running ? 'Agent running' : 'Agent stopped'}</span>
-        <ControlButton tone={running ? 'red' : 'green'} disabled={busy} onClick={() => onToggle(agent)}>
-          {busy ? <RefreshCw size={14} className="animate-spin"/> : running ? <Square size={14}/> : <Play size={14}/>}
-          {busy ? 'PLEASE WAIT' : running ? 'STOP AGENT' : 'START AGENT'}
-        </ControlButton>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] text-hive-textDim">{running ? 'Managed by OpenBot coordinator' : 'Waiting for OpenBot dispatch'}</span>
+        <span className="text-[10px] font-mono text-cyan">OPENBOT ROLE</span>
       </div>
     </div>
   </article>;
 }
 
 export default function AgentHQClient() {
-  const { agents, error: agentsError, refetch: refreshAgents, startAllAgents, stopAllAgents, startAgent, stopAgent } = useAgents();
+  const { agents, error: agentsError, refetch: refreshAgents, startAllAgents, stopAllAgents } = useAgents();
   const { decisions, error: decisionsError, refetch: refreshDecisions } = useDecisions();
   const { tokens, refetch: refreshTokens } = useTokens();
   const { runAnalysis } = useAnalysisCycle();
   const { agentChats, refetch: refreshChats, error: chatsError } = useAgentChats();
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [openBotStatus, setOpenBotStatus] = useState<Awaited<ReturnType<typeof api.getOpenBotStatus>> | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [mint, setMint] = useState('');
@@ -77,24 +76,26 @@ export default function AgentHQClient() {
   const [error, setError] = useState('');
   const active = agents.filter(a => a.status !== 'idle').length;
 
+  const refreshOpenBot = async () => {
+    try { setOpenBotStatus(await api.getOpenBotStatus()); }
+    catch { setOpenBotStatus(null); }
+  };
+  useEffect(() => {
+    void refreshOpenBot();
+    const interval = window.setInterval(() => void refreshOpenBot(), 10000);
+    return () => window.clearInterval(interval);
+  }, []);
+
   const refresh = async () => {
     setRefreshing(true);
-    try { await Promise.all([refreshAgents(), refreshDecisions(), refreshTokens(), refreshChats()]); }
+    try { await Promise.all([refreshAgents(), refreshDecisions(), refreshTokens(), refreshChats(), refreshOpenBot()]); }
     finally { setRefreshing(false); }
-  };
-  const toggle = async (agent: Agent) => {
-    setBusyId(agent.id); setError(''); setMessage('');
-    try {
-      if (agent.status === 'idle') await startAgent(agent.id); else await stopAgent(agent.id);
-      setMessage(`${agent.name}: command completed.`);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Agent command failed'); }
-    finally { setBusyId(null); }
   };
   const bulk = async (start: boolean) => {
     setBulkBusy(true); setError(''); setMessage('');
     try {
       if (start) await startAllAgents(); else await stopAllAgents();
-      setMessage(start ? 'Start all command completed.' : 'Stop all command completed.');
+      setMessage(start ? 'OpenBot dispatch enabled. Waiting for the local coordinator heartbeat.' : 'OpenBot dispatch paused.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Bulk command failed'); }
     finally { setBulkBusy(false); }
   };
@@ -103,7 +104,7 @@ export default function AgentHQClient() {
     setBulkBusy(true); setError(''); setMessage('');
     try {
       const result = await runAnalysis(mint);
-      setMessage(`Analysis dispatched. ${result.agents} backend agents queued for this token.`);
+      setMessage(result.queued ? `Task ${result.taskId} queued for OpenBot coordinator ${result.assignedTo}.` : `Task ${result.taskId} was already processed recently.`);
       await refreshDecisions();
     } catch (e) { setError(e instanceof Error ? e.message : 'Analysis dispatch failed'); }
     finally { setBulkBusy(false); }
@@ -113,7 +114,7 @@ export default function AgentHQClient() {
     <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
       <div><div className="mb-2 flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-cyan"><Activity size={14}/> Hive operations</div>
         <h1 className="text-gradient-cyan font-display text-3xl font-bold lg:text-4xl">Agent Control</h1>
-        <p className="mt-1 text-sm text-hive-textDim">Start, stop, dispatch analysis, and monitor backend agent activity.</p></div>
+        <p className="mt-1 text-sm text-hive-textDim">OpenBot owns analysis and decisions. Hive provides task dispatch, risk enforcement, paper execution, and telemetry.</p></div>
       <ControlButton disabled={refreshing} onClick={refresh}><RefreshCw size={15} className={refreshing ? 'animate-spin' : ''}/> REFRESH DATA</ControlButton>
     </header>
 
@@ -125,15 +126,20 @@ export default function AgentHQClient() {
           <div><p className="text-[10px] text-hive-textDim">DECISIONS</p><b className="font-mono text-2xl text-cyan">{decisions.length}</b></div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <ControlButton tone="green" disabled={bulkBusy || !agents.length || active === agents.length} onClick={() => bulk(true)}><Play size={14}/> START ALL</ControlButton>
-          <ControlButton tone="red" disabled={bulkBusy || active === 0} onClick={() => bulk(false)}><Square size={14}/> STOP ALL</ControlButton>
+          <ControlButton tone="green" disabled={bulkBusy || openBotStatus?.enabled === true} onClick={() => bulk(true)}><Play size={14}/> ENABLE DISPATCH</ControlButton>
+          <ControlButton tone="red" disabled={bulkBusy || openBotStatus?.enabled !== true} onClick={() => bulk(false)}><Square size={14}/> PAUSE DISPATCH</ControlButton>
         </div>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-hive-border/40 pt-3 text-xs">
+        <div><span className="text-hive-textDim">OPENBOT LINK: </span><b className={openBotStatus?.status === 'connected' ? 'text-green' : 'text-yellow'}>{(openBotStatus?.status || 'UNKNOWN').toUpperCase()}</b>
+          <span className="ml-3 text-hive-textDim">Coordinator: </span><b className="font-mono">{openBotStatus?.coordinatorId || '—'}</b></div>
+        <div className="font-mono text-hive-textDim">QUEUE {openBotStatus?.pendingTasks ?? '—'} PENDING · {openBotStatus?.claimedTasks ?? '—'} CLAIMED · {openBotStatus?.completedTasks ?? '—'} DONE</div>
       </div>
     </section>
 
     <section className="glass rounded-2xl border border-cyan/30 p-4">
       <div className="mb-3 flex items-center gap-2"><Zap size={16} className="text-cyan"/><h2 className="font-semibold">Dispatch token analysis</h2></div>
-      <p className="mb-3 text-xs text-hive-textDim">Select a token from the scanner and trigger a real backend analysis cycle.</p>
+      <p className="mb-3 text-xs text-hive-textDim">Select a token and send it to your local OpenBot Jarvis coordinator. Its eight specialists must return evidence-backed votes before Hive considers a paper order.</p>
       <div className="flex flex-col gap-2 sm:flex-row">
         <select aria-label="Select token for analysis" value={mint} onChange={e => setMint(e.target.value)}
           className="min-h-11 min-w-0 flex-1 rounded-xl border border-hive-border bg-hive-bg px-3 text-sm text-hive-text">
@@ -150,9 +156,9 @@ export default function AgentHQClient() {
       <span>{error || agentsError || decisionsError || chatsError || message}</span>
     </div>}
 
-    <div><h2 className="font-semibold">Specialist agents</h2><p className="text-xs text-hive-textDim">Individual start/stop controls · status refreshes every 10 seconds</p></div>
+    <div><h2 className="font-semibold">Specialist agents</h2><p className="text-xs text-hive-textDim">Role activity reported by the OpenBot decision pipeline · status refreshes every 10 seconds</p></div>
     {agents.length ? <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {agents.map(agent => <AgentCard key={agent.id} agent={agent} decisions={decisions} busy={bulkBusy || busyId === agent.id} onToggle={toggle}/>)}
+      {agents.map(agent => <AgentCard key={agent.id} agent={agent} decisions={decisions}/>)}
     </div> : <div className="glass rounded-2xl border border-hive-border p-8 text-center text-sm text-hive-textDim">No agents returned by the backend. Check the API connection and refresh.</div>}
 
     <section className="glass overflow-hidden rounded-2xl border border-hive-border/60">
@@ -164,7 +170,7 @@ export default function AgentHQClient() {
       </div>
     </section>
     <p className="rounded-xl border border-yellow/20 bg-yellow/5 p-3 text-[11px] leading-relaxed text-hive-textDim">
-      These controls operate the Solana Hive backend analysis roles. They do not control separate Windows OpenBot processes; that requires the local OpenBot bridge. Trading remains paper-only.
+      The backend bridge is prepared, but the Windows OpenBot runtime is not connected until it sends authenticated heartbeats and polls tasks. No simulated agent decisions are generated. All resulting orders remain paper-only.
     </p>
   </div>;
 }
