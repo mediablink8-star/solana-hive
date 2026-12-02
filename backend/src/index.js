@@ -42,7 +42,7 @@ const defaultAgents = [
 function freshDb() {
   return {
     agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
-    portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.1, stop_loss:0.15, take_profit:0.3 },
+    portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.5, max_trade_sol:0.5, stop_loss:0.15, take_profit:0.3 },
     ledger: [], heartbeat: [], downtime: [], snapshots: [],
     experiment: { id:1, start_time:now() }
   };
@@ -60,7 +60,7 @@ function loadDb() {
       ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
       heartbeat: Array.isArray(saved.heartbeat) ? saved.heartbeat : [],
       snapshots: Array.isArray(saved.snapshots) ? saved.snapshots : [],
-      portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}) }
+      portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}), max_alloc:0.5, max_trade_sol:0.5 }
     };
   } catch (error) {
     console.error("Database file is invalid; refusing to overwrite it:", error.message);
@@ -260,7 +260,7 @@ async function runAgentCycle(agent, token) {
         // Simulate trade execution
         await new Promise(resolve => setTimeout(resolve, 500));
         
-        const amount = Math.min(db.portfolio_config.balance * db.portfolio_config.max_alloc, db.portfolio_config.balance * 0.1);
+        const amount = Math.min(db.portfolio_config.balance, db.portfolio_config.initial_balance * db.portfolio_config.max_alloc, db.portfolio_config.max_trade_sol || 0.5);
         const slippageRate = 0.005, feeRate = 0.0025;
         const execPrice = token.priceSol * (1 + slippageRate);
         const fee = amount * feeRate;
@@ -516,7 +516,7 @@ function normalizePair(p, solUsd) {
   return {
     mint:p.baseToken.address, symbol:p.baseToken.symbol || "UNKNOWN", name:p.baseToken.name || p.baseToken.symbol || "Unknown",
     price, priceSol:price/solUsd, solUsd, liquidity, volume24h:num(p.volume?.h24), priceChange24h:num(p.priceChange?.h24),
-    marketCap:num(p.marketCap || p.fdv), fdv:num(p.fdv), pairAddress:p.pairAddress || null,
+    marketCap:num(p.marketCap || p.fdv), fdv:num(p.fdv), pairAddress:p.pairAddress || null, pairCreatedAt:p.pairCreatedAt || null,
     dexId:p.dexId || null, txns24h:{ buys:num(p.txns?.h24?.buys), sells:num(p.txns?.h24?.sells) },
     updated_at:now(), source:"DexScreener"
   };
@@ -527,7 +527,7 @@ async function scanDexScreener() {
     getSolUsdDex()
   ]);
   const pairs = Array.isArray(data.pairs) ? data.pairs : [];
-  return pairs.map(p => normalizePair(p, solUsd)).filter(Boolean);
+  return pairs.map(p => normalizePair(p, solUsd)).filter(Boolean).filter(isNewPair);
 }
 async function scanJupiter() {
   const tokens = await fetchJupiter("https://api.jup.ag/tokens/v2/toptraded/24h?limit=100");
@@ -551,9 +551,14 @@ async function scanJupiter() {
     };
   }).filter(Boolean);
 }
+function isNewPair(token) {
+  const createdAt = Date.parse(token.poolCreatedAt || (token.pairCreatedAt ? new Date(Number(token.pairCreatedAt)).toISOString() : ""));
+  const age = Date.now() - createdAt;
+  return Number.isFinite(createdAt) && age >= 0 && age <= 24 * 60 * 60 * 1000;
+}
 async function scanGeckoTerminal() {
   const [data, solUsd] = await Promise.all([
-    fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?include=base_token&duration=24h&page=1", "GeckoTerminal"),
+    fetchDex("https://api.geckoterminal.com/api/v2/networks/solana/new_pools?include=base_token&page=1", "GeckoTerminal"),
     getSolUsdGecko()
   ]);
   const tokens = new Map((data.included || []).filter(item => item.type === "token").map(item => [item.id, item.attributes || {}]));
@@ -570,37 +575,29 @@ async function scanGeckoTerminal() {
       price, priceSol:price/solUsd, solUsd, liquidity:num(attrs.reserve_in_usd), volume24h:num(attrs.volume_usd?.h24),
       priceChange24h:num(attrs.price_change_percentage?.h24),
       marketCap:num(attrs.market_cap_usd || attrs.fdv_usd), fdv:num(attrs.fdv_usd),
-      pairAddress:attrs.address || null, dexId:pool.relationships?.dex?.data?.id || "GeckoTerminal",
+      pairAddress:attrs.address || null, poolCreatedAt:attrs.pool_created_at || null, dexId:pool.relationships?.dex?.data?.id || "GeckoTerminal",
       txns24h:{buys:num(attrs.transactions?.h24?.buys),sells:num(attrs.transactions?.h24?.sells)},
       updated_at:now(), source:"GeckoTerminal"
     };
-  }).filter(Boolean);
+  }).filter(Boolean).filter(isNewPair);
 }
 async function scanTokens() {
   scannerStatus.status = "scanning";
   scannerStatus.lastStartedAt = now();
   scannerStatus.lastError = null;
-  let pairs = [], source = "Jupiter", primaryError = null, secondaryError = null;
+  let pairs = [], source = "GeckoTerminal", primaryError = null;
   try {
-    pairs = await scanJupiter();
-    if (!pairs.length) throw new Error("Jupiter returned no usable Solana tokens");
+    pairs = await scanGeckoTerminal();
+    if (!pairs.length) throw new Error("No Solana pools created in the last 24 hours were returned by GeckoTerminal");
   } catch (error) {
     primaryError = error;
-    console.warn("Jupiter unavailable; trying DexScreener:", error.message);
+    console.warn("GeckoTerminal new-pair feed unavailable; trying DexScreener recent pairs:", error.message);
     source = "DexScreener";
     try {
       pairs = await scanDexScreener();
-      if (!pairs.length) throw new Error("DexScreener returned no usable Solana pairs");
-    } catch (dexError) {
-      secondaryError = dexError;
-      console.warn("DexScreener unavailable; trying GeckoTerminal:", dexError.message);
-      source = "GeckoTerminal";
-      try {
-        pairs = await scanGeckoTerminal();
-        if (!pairs.length) throw new Error("GeckoTerminal returned no usable Solana pools");
-      } catch (fallbackError) {
-        throw new Error(`Market data providers unavailable. Jupiter: ${primaryError.message}. DexScreener: ${secondaryError.message}. GeckoTerminal: ${fallbackError.message}`);
-      }
+      if (!pairs.length) throw new Error("DexScreener returned no pairs created in the last 24 hours");
+    } catch (fallbackError) {
+      throw new Error(`No fresh Solana pairs available. GeckoTerminal: ${primaryError.message}. DexScreener: ${fallbackError.message}`);
     }
   }
   const best = new Map();
@@ -649,7 +646,7 @@ function executePaperTrade(token, source = "analysis") {
   if (openPositions().some(position => position.mint === token.mint)) return reject("An open paper position already exists for this token");
   if (openPositions().length >= num(cfg.max_positions)) return reject("Maximum open positions reached");
 
-  const amount = Math.min(num(cfg.balance), num(cfg.initial_balance) * num(cfg.max_alloc));
+  const amount = Math.min(num(cfg.balance), num(cfg.initial_balance) * num(cfg.max_alloc), num(cfg.max_trade_sol, 0.5));
   if (!(amount > 0)) return reject("Insufficient paper SOL balance");
 
   const slippageRate = 0.005;
@@ -893,7 +890,7 @@ app.post("/paper-trade", (req,res) => {
   if(openPositions().length>=cfg.max_positions) return res.status(400).json({error:"Maximum open positions reached"});
   const risk=analyseToken(token);
   if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by risk checks",risk});
-  const maxAmount=Math.min(cfg.balance,cfg.initial_balance*cfg.max_alloc);
+  const maxAmount=Math.min(cfg.balance,cfg.initial_balance*cfg.max_alloc,num(cfg.max_trade_sol,0.5));
   const amount=Math.min(requested,maxAmount);
   if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
   const feeRate=0.0025, slippageRate=0.005, execPrice=token.priceSol*(1+slippageRate);
