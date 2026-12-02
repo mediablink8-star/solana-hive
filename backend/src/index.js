@@ -485,8 +485,103 @@ const scannerStatus = {
   lastError: null,
   source: null,
   scanned: 0,
-  intervalMs: 180000
+  intervalMs: 180000,
+  pumpPortal: { status:"connecting", connectedAt:null, lastEventAt:null, events:0, lastError:null }
 };
+const pumpDiscoveries = [];
+const PUMP_DISCOVERY_TTL_MS = 30 * 60 * 1000;
+function recordPumpDiscovery(event) {
+  const mint = String(event.mint || event.tokenMint || event.ca || "").trim();
+  if (!mint || mint.length < 32 || mint.length > 50) return;
+  const createdAt = now();
+  const existing = pumpDiscoveries.findIndex(token => token.mint === mint);
+  const solUsd = cachedSolUsd();
+  const virtualSol = num(event.vSolInBondingCurve);
+  const virtualTokens = num(event.vTokensInBondingCurve);
+  const estimatedPriceSol = virtualSol > 0 && virtualTokens > 0 ? virtualSol / virtualTokens : 0;
+  const token = {
+    mint,
+    name:String(event.name || event.tokenName || event.symbol || "Unknown").slice(0,100),
+    symbol:String(event.symbol || "UNKNOWN").slice(0,24),
+    price:estimatedPriceSol > 0 && solUsd > 0 ? estimatedPriceSol * solUsd : 0,
+    priceSol:estimatedPriceSol,
+    solUsd,
+    liquidity:0,
+    volume24h:0,
+    volume1h:0,
+    marketCap:num(event.marketCapSol) > 0 && solUsd > 0 ? num(event.marketCapSol) * solUsd : 0,
+    marketCapSol:num(event.marketCapSol),
+    pairAddress:null,
+    pairCreatedAt:Date.parse(event.timestamp) || Date.now(),
+    updated_at:createdAt,
+    source:"PumpPortal",
+    discoveryStatus:"awaiting_market_data",
+    marketDataStatus:"unverified",
+    uri:event.uri || null,
+    signature:event.signature || null,
+    txns1h:{buys:0,sells:0},
+    txns24h:{buys:0,sells:0}
+  };
+  if (existing >= 0) pumpDiscoveries[existing] = { ...pumpDiscoveries[existing], ...token };
+  else pumpDiscoveries.unshift(token);
+  const cutoff = Date.now() - PUMP_DISCOVERY_TTL_MS;
+  for (let i=pumpDiscoveries.length-1;i>=0;i--) {
+    if (Date.now() - Date.parse(pumpDiscoveries[i].updated_at) > PUMP_DISCOVERY_TTL_MS) pumpDiscoveries.splice(i,1);
+  }
+  if (pumpDiscoveries.length > 500) pumpDiscoveries.length = 500;
+  scannerStatus.pumpPortal.lastEventAt = createdAt;
+  scannerStatus.pumpPortal.events += 1;
+  broadcast({ type:"token_discovered", payload:{ token, source:"PumpPortal" }, timestamp:createdAt });
+  broadcast({ type:"market_update", payload:{ tokens:[token], source:"PumpPortal", discoveryOnly:true }, timestamp:createdAt });
+}
+let pumpPortalSocket = null;
+let pumpPortalReconnectTimer = null;
+let pumpPortalReconnectDelay = 3000;
+function connectPumpPortal() {
+  if (process.env.DISABLE_PUMPPORTAL === "1") {
+    scannerStatus.pumpPortal.status = "disabled";
+    return;
+  }
+  if (pumpPortalSocket && (pumpPortalSocket.readyState === WebSocket.OPEN || pumpPortalSocket.readyState === WebSocket.CONNECTING)) return;
+  scannerStatus.pumpPortal.status = "connecting";
+  const socket = new WebSocket("wss://pumpportal.fun/api/data");
+  pumpPortalSocket = socket;
+  socket.on("open", () => {
+    pumpPortalReconnectDelay = 3000;
+    scannerStatus.pumpPortal.status = "connected";
+    scannerStatus.pumpPortal.connectedAt = now();
+    scannerStatus.pumpPortal.lastError = null;
+    socket.send(JSON.stringify({ method:"subscribeNewToken" }));
+    socket.send(JSON.stringify({ method:"subscribeMigration" }));
+    console.log("PumpPortal discovery stream connected (new-token and migration subscriptions)");
+  });
+  socket.on("message", raw => {
+    try {
+      const event = JSON.parse(raw.toString());
+      if (event && (event.mint || event.tokenMint || event.ca)) recordPumpDiscovery(event);
+    } catch (error) {
+      console.warn("PumpPortal event parse failed:", error.message);
+    }
+  });
+  socket.on("error", error => {
+    scannerStatus.pumpPortal.lastError = error.message;
+    console.warn("PumpPortal websocket error:", error.message);
+  });
+  socket.on("close", (code, reason) => {
+    if (pumpPortalSocket === socket) pumpPortalSocket = null;
+    scannerStatus.pumpPortal.status = "disconnected";
+    scannerStatus.pumpPortal.lastError = `WebSocket closed (${code}): ${reason.toString().slice(0,120)}`;
+    if (!pumpPortalReconnectTimer) {
+      const delay = pumpPortalReconnectDelay;
+      pumpPortalReconnectDelay = Math.min(60000, pumpPortalReconnectDelay * 2);
+      pumpPortalReconnectTimer = setTimeout(() => {
+        pumpPortalReconnectTimer = null;
+        connectPumpPortal();
+      }, delay);
+      pumpPortalReconnectTimer.unref?.();
+    }
+  });
+}
 // Reuse the last known SOL/USD quote stored with market data. Avoid spending
 // two extra provider requests on every pool scan (a major source of HTTP 429s).
 let solUsdCache = {
@@ -921,9 +1016,13 @@ app.post("/agents/:id/stop", (req,res) => { const agent = db.agents.find(a => a.
 // Agent chat history
 app.get("/agents/chat", (req,res) => { const limit = Math.min(500, Math.max(1, num(req.query.limit, 200))); res.json((db.agent_chats || []).slice().reverse().slice(0, limit)); });
 
-app.get("/tokens", (_req,res) => res.json(
-  freshTokens().sort((a,b) => num(b.liquidity)-num(a.liquidity))
-));
+app.get("/tokens", (_req,res) => {
+  const marketTokens = freshTokens().sort((a,b) => num(b.liquidity)-num(a.liquidity));
+  const seen = new Set(marketTokens.map(token => token.mint));
+  const discoveries = pumpDiscoveries.filter(token => !seen.has(token.mint));
+  res.json([...marketTokens, ...discoveries].slice(0, 500));
+});
+app.get("/scanner/discoveries", (_req,res) => res.json(pumpDiscoveries));
 app.get("/scanner/status", (_req,res) => res.json({
   ...scannerStatus,
   inProgress: scanInProgress
@@ -1037,6 +1136,7 @@ const server=app.listen(PORT,()=>{
 });
 // WebSocket server for real-time agent/frontend communication
 const wss = new WebSocketServer({ server, path: "/ws" });
+connectPumpPortal();
 
 const wsClients = new Set();
 
