@@ -257,8 +257,8 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
     const host = hostRef.current;
     if (!host) return;
     let renderer: THREE.WebGLRenderer;
+    const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
     try {
-      const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
       renderer = new THREE.WebGLRenderer({ antialias: !coarsePointer, alpha: true, powerPreference: 'high-performance', stencil: false });
     } catch (error) {
       console.error('[SpiderHive] WebGL initialization failed', error);
@@ -431,7 +431,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       // Refresh only the data map; preserve all GPU objects and their state.
       nodesRef.current.forEach((node) => nodeById.set(node.id, node));
       if (!reducedMotion) {
-      controls.update(); coreGroup.rotation.y += dt * 0.07; coreGroup.rotation.x += dt * 0.025;
+      coreGroup.rotation.y += dt * 0.07; coreGroup.rotation.x += dt * 0.025;
       coreMat.emissiveIntensity = 0.48 + (Math.sin(t * 2) + 1) * 0.16;
       scanRing.rotation.z += dt * 0.16; scanRingOuter.rotation.z -= dt * 0.1;
       starField.rotation.z = Math.sin(t * 0.025) * 0.012;
