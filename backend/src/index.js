@@ -2,6 +2,7 @@ import express from "express";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { WebSocket, WebSocketServer } from "ws";
 
 const app = express();
 app.disable("x-powered-by");
@@ -804,8 +805,7 @@ const server=app.listen(PORT,()=>{
   console.log("API authentication configured:",Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32));
 });
 // WebSocket server for real-time agent/frontend communication
-const WebSocket = require("ws");
-const wss = new WebSocket.Server({ server, path: "/ws" });
+const wss = new WebSocketServer({ server, path: "/ws" });
 
 const wsClients = new Set();
 
