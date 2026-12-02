@@ -125,6 +125,32 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
     (Array.isArray(grid.material) ? grid.material : [grid.material]).forEach((m) => { m.transparent = true; m.opacity = 0.16; });
     scene.add(grid);
 
+    // Deep-space particle field: deterministic so the scene stays visually stable between renders.
+    const starPositions = new Float32Array(720 * 3);
+    const starColors = new Float32Array(720 * 3);
+    for (let i = 0; i < 720; i++) {
+      const radius = 48 + ((i * 37) % 150);
+      const angle = i * 2.399963229728653;
+      starPositions[i * 3] = Math.cos(angle) * radius;
+      starPositions[i * 3 + 1] = Math.sin(angle * 1.17) * radius * 0.68;
+      starPositions[i * 3 + 2] = -35 - ((i * 19) % 110);
+      const cyan = i % 5 === 0;
+      starColors[i * 3] = cyan ? 0.22 : 0.56;
+      starColors[i * 3 + 1] = cyan ? 0.86 : 0.38;
+      starColors[i * 3 + 2] = 1;
+    }
+    const starGeometry = new THREE.BufferGeometry();
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+    const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({ size: 0.42, vertexColors: true, transparent: true, opacity: 0.62, sizeAttenuation: true, depthWrite: false }));
+    scene.add(starField);
+
+    // Soft scanning plane and orbital energy traces around the central intelligence.
+    const scanRing = new THREE.Mesh(new THREE.TorusGeometry(15.5, 0.035, 6, 160), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+    scanRing.rotation.x = Math.PI / 2.4; scanRing.position.z = -1.5; scene.add(scanRing);
+    const scanRingOuter = new THREE.Mesh(new THREE.TorusGeometry(21, 0.025, 6, 160), new THREE.MeshBasicMaterial({ color: 0x9b59d0, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
+    scanRingOuter.rotation.x = Math.PI / 2.1; scanRingOuter.position.z = -3; scene.add(scanRingOuter);
+
     const web = new THREE.Group();
     const webMat = new THREE.LineBasicMaterial({ color: 0x9b65d8, transparent: true, opacity: 0.17, depthWrite: false });
     [9, 18, 27, 36].forEach((radius) => {
@@ -170,7 +196,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       mesh.userData.nodeId = node.id; group.add(mesh);
       const halo = new THREE.Mesh(new THREE.SphereGeometry(3.3, 20, 20), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
       group.add(halo);
-      const spider = makeDigitalSpider(color); spider.position.set(0, -1.65, 0.25); spider.scale.setScalar(0.78); group.add(spider);
+      const spider = makeDigitalSpider(color); spider.position.set(0, -1.65, 0.25); spider.scale.setScalar(0.9); group.add(spider);
       const label = makeLabel(node); label.position.set(0, 5.2, 0); group.add(label);
       group.userData = { nodeId: node.id, mesh, material, halo, label, spider };
       scene.add(group); nodeGroups.push(group); clickable.push(mesh);
@@ -184,7 +210,9 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       const mid = start.clone().add(end).multiplyScalar(0.5); mid.y += start.distanceTo(end) * 0.12;
       const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
       const active = edge.intensity > 0.15 || a.state !== 'idle' || b.state !== 'idle';
-      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(48)), new THREE.LineBasicMaterial({ color: active ? 0xb87dff : 0x5c4a79, transparent: true, opacity: active ? 0.55 : 0.2 })));
+      const pathGeometry = new THREE.BufferGeometry().setFromPoints(curve.getPoints(64));
+      scene.add(new THREE.Line(pathGeometry, new THREE.LineBasicMaterial({ color: active ? 0xb87dff : 0x5c4a79, transparent: true, opacity: active ? 0.62 : 0.24 })));
+      if (active) scene.add(new THREE.Line(pathGeometry.clone(), new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false })));
       const particle = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: active ? 0.95 : 0.35 }));
       scene.add(particle);
       edgeAnimations.push({ particle, curve, t: (index * 0.173) % 1, speed: 0.08 + (index % 5) * 0.025 });
@@ -221,6 +249,9 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
       controls.update(); coreGroup.rotation.y += dt * 0.07; coreGroup.rotation.x += dt * 0.025;
       coreMat.emissiveIntensity = 0.48 + (Math.sin(t * 2) + 1) * 0.16;
+      scanRing.rotation.z += dt * 0.16; scanRingOuter.rotation.z -= dt * 0.1;
+      starField.rotation.z = Math.sin(t * 0.025) * 0.012;
+      starField.material.opacity = 0.5 + (Math.sin(t * 0.45) + 1) * 0.08;
       nodeGroups.forEach((g, i) => {
         const d = g.userData, node = nodeById.get(d.nodeId);
         if (!node) return;
