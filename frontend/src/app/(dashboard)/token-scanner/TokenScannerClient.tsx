@@ -91,7 +91,7 @@ export default function TokenScannerClient() {
   };
 
   const handlePaperTrade = async () => {
-    if (!selectedToken || paperTradeState.loading || selectedToken.marketDataStatus === 'awaiting_market_data' || selectedToken.liquidity == null || !(selectedToken.priceSol > 0)) return;
+    if (!selectedToken || paperTradeState.loading || selectedToken.marketDataStatus === 'awaiting_market_data' || selectedToken.liquidity == null || !(Number(selectedToken.priceSol) > 0)) return;
     
     setPaperTradeState({ loading: true, error: undefined, success: undefined });
     
@@ -110,7 +110,7 @@ export default function TokenScannerClient() {
   };
 
   const handleRunScreening = async () => {
-    if (!selectedToken || screeningState.loading || selectedToken.marketDataStatus === 'awaiting_market_data' || selectedToken.liquidity == null || !(selectedToken.priceSol > 0)) return;
+    if (!selectedToken || screeningState.loading || selectedToken.marketDataStatus === 'awaiting_market_data' || selectedToken.liquidity == null || !(Number(selectedToken.priceSol) > 0)) return;
     setScreeningState({ loading: true });
     try {
       await runAnalysis(selectedToken.mint);
