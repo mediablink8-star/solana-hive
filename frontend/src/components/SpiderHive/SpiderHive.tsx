@@ -1,201 +1,232 @@
 'use client';
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { SpiderNode } from '@/types';
 import { useSpiderStore, useDataStore } from '@/store';
-import { GlassPanel } from '@/components/UI';
 
-const NODE_COLORS: Record<string, string> = {
-  '#00e5ff': '#00d9f5',
-  '#b87dff': '#b87dff',
-  '#00ff88': '#54e6a5',
-  '#ff3366': '#ff718d',
-  '#ff8800': '#e5a0ff',
+const STATE_COLORS: Record<string, number> = {
+  idle: 0x4a5d73, active: 0xc084fc, thinking: 0xa78bfa,
+  communicating: 0x9b7bff, approving: 0x65e8ba,
+  rejecting: 0xff718d, executing: 0xc084fc,
 };
 
-const STATE_COLORS: Record<string, string> = {
-  idle: '#64748b',
-  active: '#22d3ee',
-  thinking: '#b87dff',
-  communicating: '#22d3ee',
-  approving: '#54e6a5',
-  rejecting: '#fb7185',
-  executing: '#fbbf24',
-};
-
-const STATE_LABELS: Record<string, string> = {
-  idle: 'IDLE',
-  active: 'ACTIVE',
-  thinking: 'THINKING',
-  communicating: 'COMM',
-  approving: 'APPROVED',
-  rejecting: 'REJECTED',
-  executing: 'EXECUTING',
-};
-
-function getPoint(node: SpiderNode) {
-  return {
-    x: 500 + node.position[0] * 8.4,
-    y: 320 - node.position[1] * 6.4,
-  };
+function makeLabel(node: SpiderNode) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512; canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.textAlign = 'center';
+  ctx.font = '600 30px Inter, Arial, sans-serif';
+  ctx.fillStyle = '#e8e5f5'; ctx.shadowColor = '#a855f7'; ctx.shadowBlur = 12;
+  ctx.fillText(node.name, 256, 42);
+  ctx.shadowBlur = 0; ctx.font = '20px monospace'; ctx.fillStyle = '#8f8aa8';
+  ctx.fillText(node.role.toUpperCase(), 256, 75);
+  ctx.font = 'bold 17px monospace'; ctx.fillStyle = '#' + (STATE_COLORS[node.state] || 0x67e8f9).toString(16).padStart(6, '0');
+  ctx.fillText(node.state.toUpperCase(), 256, 105);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+  sprite.scale.set(15, 3.75, 1);
+  return sprite;
 }
 
 export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) => void }) {
-  const nodes = useSpiderStore((state) => state.nodes);
-  const edges = useSpiderStore((state) => state.edges);
-  const hoveredNode = useSpiderStore((state) => state.hoveredNode);
-  const setHoveredNode = useSpiderStore((state) => state.setHoveredNode);
-  const agents = useDataStore((state) => state.agents);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const onNodeClickRef = useRef(onNodeClick);
+  onNodeClickRef.current = onNodeClick;
+  const nodes = useSpiderStore((s) => s.nodes);
+  const edges = useSpiderStore((s) => s.edges);
+  const setHoveredNode = useSpiderStore((s) => s.setHoveredNode);
+  const agents = useDataStore((s) => s.agents);
 
   useEffect(() => {
     const store = useSpiderStore.getState();
-    const toNodeState = (status: string): SpiderNode['state'] => {
-      switch (status) {
-        case 'analyzing': return 'thinking';
-        case 'communicating': return 'communicating';
-        case 'approving': return 'approving';
-        case 'rejecting': return 'rejecting';
-        case 'executing': return 'executing';
-        default: return 'idle';
-      }
+    const map: Record<string, SpiderNode['state']> = {
+      analyzing: 'thinking', communicating: 'communicating', approving: 'approving',
+      rejecting: 'rejecting', executing: 'executing',
     };
-
     agents.forEach((agent) => {
-      const current = store.nodes.find((node) => node.id === agent.id);
-      const nextState = toNodeState(agent.status);
-      if (current && current.state !== nextState) {
-        store.updateNodeState(agent.id, nextState);
-      }
+      const current = store.nodes.find((n) => n.id === agent.id);
+      const next = map[agent.status] || 'idle';
+      if (current && current.state !== next) store.updateNodeState(agent.id, next);
     });
   }, [agents]);
 
-  const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    } catch (error) {
+      console.error('[SpiderHive] WebGL initialization failed', error);
+      host.innerHTML = '<div class="flex h-full min-h-[390px] items-center justify-center text-sm text-red-300">WebGL is unavailable on this device.</div>';
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(host.clientWidth || 800, host.clientHeight || 480);
+    renderer.setClearColor(0x080510, 1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.domElement.style.cssText = 'width:100%;height:100%;display:block;cursor:grab;';
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#080510');
+    scene.fog = new THREE.Fog('#080510', 115, 260);
+    const camera = new THREE.PerspectiveCamera(45, (host.clientWidth || 800) / (host.clientHeight || 480), 0.1, 500);
+    camera.position.set(0, 0, 95);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true; controls.dampingFactor = 0.05;
+    controls.minDistance = 35; controls.maxDistance = 250;
+
+    scene.add(new THREE.AmbientLight(0x1a2a4a, 1.1));
+    const keyLight = new THREE.DirectionalLight(0xa855f7, 1.8);
+    keyLight.position.set(40, 80, 40); scene.add(keyLight);
+    const fillLight = new THREE.PointLight(0xb87dff, 2.2, 180);
+    fillLight.position.set(0, 0, 18); scene.add(fillLight);
+    const cyanLight = new THREE.PointLight(0x22d3ee, 1.1, 160);
+    cyanLight.position.set(-35, 10, 5); scene.add(cyanLight);
+
+    const grid = new THREE.GridHelper(180, 45, 0x00e5ff, 0x7546b3);
+    grid.position.y = -43;
+    (Array.isArray(grid.material) ? grid.material : [grid.material]).forEach((m) => { m.transparent = true; m.opacity = 0.16; });
+    scene.add(grid);
+
+    const web = new THREE.Group();
+    const webMat = new THREE.LineBasicMaterial({ color: 0x9b65d8, transparent: true, opacity: 0.17, depthWrite: false });
+    [9, 18, 27, 36].forEach((radius) => {
+      const points: THREE.Vector3[] = [];
+      for (let i = 0; i <= 160; i++) {
+        const a = i / 160 * Math.PI * 2;
+        points.push(new THREE.Vector3(Math.cos(a) * radius, Math.sin(a) * radius, -9));
+      }
+      web.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), webMat));
+    });
+    const spokes: THREE.Vector3[] = [];
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2;
+      spokes.push(new THREE.Vector3(0, 0, -9), new THREE.Vector3(Math.cos(a) * 39, Math.sin(a) * 39, -9));
+      for (let ring = 1; ring < 4; ring++) {
+        const r = ring * 9, b = a + Math.PI * 2 / 24;
+        spokes.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, -9), new THREE.Vector3(Math.cos(b) * r, Math.sin(b) * r, -9));
+      }
+    }
+    web.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(spokes), new THREE.LineBasicMaterial({ color: 0x7546b3, transparent: true, opacity: 0.12 })));
+    scene.add(web);
+
+    const coreGroup = new THREE.Group(); scene.add(coreGroup);
+    const coreMat = new THREE.MeshPhysicalMaterial({ color: 0xb77af2, emissive: 0x8c45d0, emissiveIntensity: 0.65, metalness: 0.08, roughness: 0.18, clearcoat: 1, transmission: 0.2, transparent: true, opacity: 0.96 });
+    coreGroup.add(new THREE.Mesh(new THREE.IcosahedronGeometry(3.5, 3), coreMat));
+    coreGroup.add(new THREE.Mesh(new THREE.SphereGeometry(12, 32, 32), new THREE.MeshBasicMaterial({ color: 0x9b59d0, transparent: true, opacity: 0.075, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false })));
+    [5.2, 6.7, 8, 9.5].forEach((r, i) => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, i === 0 ? 0.045 : 0.025, 8, 96), new THREE.MeshBasicMaterial({ color: i % 2 ? 0x22d3ee : 0xb87dff, transparent: true, opacity: 0.25 - i * 0.035, blending: THREE.AdditiveBlending, depthWrite: false }));
+      ring.rotation.set(i * 0.6, i * 0.8, i * 0.35); coreGroup.add(ring);
+    });
+    const coreLabel = makeLabel({ id: 'jarvis', name: 'J.A.R.V.I.S.', role: 'CENTRAL INTELLIGENCE', state: 'active', color: '#b87dff', position: [0, 0, 0] } as SpiderNode);
+    coreLabel.position.set(0, 8, 0); coreLabel.scale.set(24, 6, 1); coreGroup.add(coreLabel);
+
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+    const nodeGroups: THREE.Group[] = [];
+    const clickable: THREE.Object3D[] = [];
+    nodes.filter((n) => n.id !== 'jarvis').forEach((node) => {
+      const group = new THREE.Group();
+      group.position.set(...node.position);
+      const color = new THREE.Color(node.color || '#00e5ff');
+      const material = new THREE.MeshPhysicalMaterial({ color, emissive: STATE_COLORS[node.state] || color, emissiveIntensity: 0.45, metalness: 0.22, roughness: 0.3, clearcoat: 0.8 });
+      const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(1.8, 1), material);
+      mesh.userData.nodeId = node.id; group.add(mesh);
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(3.3, 20, 20), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+      group.add(halo);
+      const label = makeLabel(node); label.position.set(0, 4.8, 0); group.add(label);
+      group.userData = { nodeId: node.id, mesh, material, halo, label };
+      scene.add(group); nodeGroups.push(group); clickable.push(mesh);
+    });
+
+    const edgeAnimations: { particle: THREE.Mesh; curve: THREE.QuadraticBezierCurve3; t: number; speed: number }[] = [];
+    edges.forEach((edge, index) => {
+      const a = nodeById.get(edge.source), b = nodeById.get(edge.target);
+      if (!a || !b) return;
+      const start = new THREE.Vector3(...a.position), end = new THREE.Vector3(...b.position);
+      const mid = start.clone().add(end).multiplyScalar(0.5); mid.y += start.distanceTo(end) * 0.12;
+      const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+      const active = edge.intensity > 0.15 || a.state !== 'idle' || b.state !== 'idle';
+      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(48)), new THREE.LineBasicMaterial({ color: active ? 0xb87dff : 0x5c4a79, transparent: true, opacity: active ? 0.55 : 0.2 })));
+      const particle = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: active ? 0.95 : 0.35 }));
+      scene.add(particle);
+      edgeAnimations.push({ particle, curve, t: (index * 0.173) % 1, speed: 0.08 + (index % 5) * 0.025 });
+    });
+
+    const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+    let hovered: string | null = null;
+    const pick = (event: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(pointer, camera);
+      return raycaster.intersectObjects(clickable, false)[0]?.object.userData.nodeId as string | undefined;
+    };
+    const onMove = (e: PointerEvent) => {
+      const id = pick(e) || null;
+      if (id !== hovered) { hovered = id; setHoveredNode(id); renderer.domElement.style.cursor = id ? 'pointer' : 'grab'; }
+    };
+    const onClick = (e: PointerEvent) => {
+      const id = pick(e); const node = id ? nodeById.get(id) : undefined;
+      if (node) onNodeClickRef.current(node);
+    };
+    renderer.domElement.addEventListener('pointermove', onMove);
+    renderer.domElement.addEventListener('click', onClick);
+
+    const resize = new ResizeObserver(() => {
+      const w = Math.max(1, host.clientWidth), h = Math.max(1, host.clientHeight);
+      camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h);
+    });
+    resize.observe(host);
+    const clock = new THREE.Clock();
+    let raf = 0;
+    const animate = () => {
+      raf = requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+      controls.update(); coreGroup.rotation.y += dt * 0.07; coreGroup.rotation.x += dt * 0.025;
+      coreMat.emissiveIntensity = 0.48 + (Math.sin(t * 2) + 1) * 0.16;
+      nodeGroups.forEach((g, i) => {
+        const d = g.userData, node = nodeById.get(d.nodeId);
+        if (!node) return;
+        d.mesh.rotation.y += dt * 0.12; d.mesh.rotation.x += dt * 0.04;
+        d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
+        d.material.emissiveIntensity = hovered === node.id ? 0.95 : (node.state === 'idle' ? 0.28 : 0.7);
+        d.halo.material.opacity = hovered === node.id ? 0.2 : 0.07;
+      });
+      edgeAnimations.forEach((e) => { e.t = (e.t + dt * e.speed) % 1; e.particle.position.copy(e.curve.getPoint(e.t)); });
+      web.rotation.z = Math.sin(t * 0.08) * 0.025;
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      cancelAnimationFrame(raf); resize.disconnect(); controls.dispose();
+      renderer.domElement.removeEventListener('pointermove', onMove);
+      renderer.domElement.removeEventListener('click', onClick);
+      scene.traverse((obj) => {
+        const item = obj as THREE.Mesh;
+        item.geometry?.dispose();
+        const mat = item.material;
+        if (mat) (Array.isArray(mat) ? mat : [mat]).forEach((m) => { (m as THREE.MeshBasicMaterial).map?.dispose(); m.dispose(); });
+      });
+      renderer.dispose(); renderer.domElement.remove(); setHoveredNode(null);
+    };
+  }, [nodes, edges, setHoveredNode]);
 
   return (
     <div className="relative h-full min-h-[390px] w-full overflow-hidden rounded-xl border border-purple-400/15 bg-[#080510]">
-      <div className="pointer-events-none absolute inset-0 hive-grid-bg" />
-      <div className="pointer-events-none absolute inset-0 hive-vignette" />
-      <div className="absolute left-4 top-3 z-10 flex items-center gap-2">
+      <div ref={hostRef} className="absolute inset-0" />
+      <div className="pointer-events-none absolute left-4 top-3 z-10 flex items-center gap-2">
         <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 shadow-[0_0_10px_#22d3ee]" />
         <span className="font-mono text-[10px] tracking-[0.22em] text-cyan-100/70">HIVE NETWORK / LIVE TOPOLOGY</span>
       </div>
-      <div className="absolute right-4 top-3 z-10 font-mono text-[10px] tracking-wider text-white/35">
-        {nodes.length.toString().padStart(2, '0')} NODES · {edges.length.toString().padStart(2, '0')} LINKS
-      </div>
-
-      <svg
-        viewBox="0 0 1000 640"
-        role="img"
-        aria-label="Interactive Solana Hive agent network map"
-        className="relative z-[1] h-full min-h-[390px] w-full"
-        preserveAspectRatio="xMidYMid meet"
-      >
-        <defs>
-          <radialGradient id="jarvisGlow">
-            <stop offset="0%" stopColor="#b87dff" stopOpacity="0.35" />
-            <stop offset="65%" stopColor="#8b5cf6" stopOpacity="0.12" />
-            <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0" />
-          </radialGradient>
-          <linearGradient id="hiveLink" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="#b87dff" stopOpacity="0.5" />
-          </linearGradient>
-          <filter id="hiveGlow" x="-100%" y="-100%" width="300%" height="300%">
-            <feGaussianBlur stdDeviation="5" result="blur" />
-            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
-        </defs>
-
-        {[90, 150, 210, 270].map((radius) => (
-          <circle key={radius} cx="500" cy="320" r={radius} fill="none" stroke="#a78bfa" strokeOpacity="0.10" strokeDasharray="2 9" />
-        ))}
-        {Array.from({ length: 24 }, (_, index) => {
-          const angle = (index / 24) * Math.PI * 2;
-          return <line key={index} x1="500" y1="320" x2={500 + Math.cos(angle) * 295} y2={320 + Math.sin(angle) * 295} stroke="#8b5cf6" strokeOpacity="0.055" />;
-        })}
-
-        {edges.map((edge, index) => {
-          const source = nodeById.get(edge.source);
-          const target = nodeById.get(edge.target);
-          if (!source || !target) return null;
-          const a = getPoint(source);
-          const b = getPoint(target);
-          const active = edge.intensity > 0.15 || source.state !== 'idle' || target.state !== 'idle';
-          return (
-            <g key={`${edge.source}-${edge.target}-${index}`}>
-              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="url(#hiveLink)" strokeOpacity={active ? 0.65 : 0.22} strokeWidth={active ? 1.8 : 1} />
-              <line className="hive-link-flow" x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#67e8f9" strokeOpacity={active ? 0.85 : 0.35} strokeWidth="1.5" strokeDasharray="3 15" style={{ animationDelay: `${index * -0.37}s` }} />
-              {active && <circle r="3" fill="#67e8f9" filter="url(#hiveGlow)"><animateMotion dur={`${3 + index % 4}s`} repeatCount="indefinite" path={`M ${a.x} ${a.y} L ${b.x} ${b.y}`} /></circle>}
-            </g>
-          );
-        })}
-
-        <circle cx="500" cy="320" r="95" fill="url(#jarvisGlow)" />
-        <circle cx="500" cy="320" r="65" fill="none" stroke="#b87dff" strokeOpacity="0.38" strokeDasharray="4 7" className="hive-orbit" />
-        <circle cx="500" cy="320" r="48" fill="#100b20" stroke="#b87dff" strokeOpacity="0.8" strokeWidth="1.5" filter="url(#hiveGlow)" />
-        <circle cx="500" cy="320" r="39" fill="none" stroke="#67e8f9" strokeOpacity="0.35" />
-        <text x="500" y="316" textAnchor="middle" fill="#e9d5ff" fontSize="18" fontWeight="700" letterSpacing="2">J.A.R.V.I.S.</text>
-        <text x="500" y="338" textAnchor="middle" fill="#a78bfa" fontSize="9" letterSpacing="2">CORE</text>
-
-        {nodes.filter((node) => node.id !== 'jarvis').map((node) => {
-          const point = getPoint(node);
-          const color = NODE_COLORS[node.color] || '#67e8f9';
-          const stateColor = STATE_COLORS[node.state] || color;
-          const isHovered = hoveredNode === node.id;
-          return (
-            <g
-              key={node.id}
-              transform={`translate(${point.x} ${point.y})`}
-              role="button"
-              tabIndex={0}
-              aria-label={`${node.name}, ${STATE_LABELS[node.state] || node.state}`}
-              onClick={() => onNodeClick(node)}
-              onMouseEnter={() => setHoveredNode(node.id)}
-              onMouseLeave={() => setHoveredNode(null)}
-              onFocus={() => setHoveredNode(node.id)}
-              onBlur={() => setHoveredNode(null)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  onNodeClick(node);
-                }
-              }}
-              className="cursor-pointer outline-none"
-            >
-              <circle r={isHovered ? 36 : 31} fill={color} fillOpacity="0.08" stroke={color} strokeOpacity={isHovered ? 0.9 : 0.5} strokeWidth={isHovered ? 2 : 1.2} />
-              <circle r="5" fill={stateColor} filter="url(#hiveGlow)" />
-              {node.state !== 'idle' && <circle r="25" fill="none" stroke={stateColor} strokeOpacity="0.75" strokeDasharray="3 7" className="hive-orbit" />}
-              <text y="48" textAnchor="middle" fill={isHovered ? '#ffffff' : '#e2e8f0'} fontSize="13" fontWeight="600">{node.name}</text>
-              <text y="64" textAnchor="middle" fill="#94a3b8" fontSize="9" letterSpacing="1">{node.role.toUpperCase()}</text>
-              <text y="-42" textAnchor="middle" fill={stateColor} fontSize="9" letterSpacing="1.5">{STATE_LABELS[node.state] || node.state.toUpperCase()}</text>
-            </g>
-          );
-        })}
-      </svg>
-
       <div className="pointer-events-none absolute bottom-3 left-0 right-0 z-10 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 px-3 font-mono text-[9px] tracking-wider text-white/45">
-        <span className="flex items-center gap-1.5"><i className="h-1.5 w-1.5 rounded-full bg-slate-500" /> IDLE</span>
-        <span className="flex items-center gap-1.5"><i className="h-1.5 w-1.5 rounded-full bg-violet-400" /> ANALYZING</span>
-        <span className="flex items-center gap-1.5"><i className="h-1.5 w-1.5 rounded-full bg-cyan-300" /> COMMUNICATING</span>
-        <span className="flex items-center gap-1.5"><i className="h-1.5 w-1.5 rounded-full bg-emerald-300" /> APPROVED</span>
-        <span className="text-white/30">SELECT AN AGENT TO INSPECT</span>
+        <span>AGENTS: {nodes.length}</span><span className="text-slate-400">IDLE</span><span className="text-violet-300">ANALYZING</span><span className="text-cyan-300">COMMUNICATING</span><span className="text-emerald-300">APPROVED</span>
+        <span className="text-white/30">DRAG TO ORBIT · SCROLL TO ZOOM · SELECT AN AGENT</span>
       </div>
-
-      <style jsx>{`
-        .hive-grid-bg {
-          background-image: linear-gradient(rgba(139,92,246,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(139,92,246,.045) 1px, transparent 1px);
-          background-size: 34px 34px;
-          mask-image: radial-gradient(ellipse at center, black 20%, transparent 85%);
-        }
-        .hive-vignette { background: radial-gradient(ellipse at center, transparent 25%, rgba(3,2,8,.75) 100%); }
-        .hive-link-flow { animation: link-flow 5s linear infinite; }
-        .hive-orbit { transform-box: fill-box; transform-origin: center; animation: orbit 18s linear infinite; }
-        @keyframes link-flow { to { stroke-dashoffset: -72; } }
-        @keyframes orbit { to { transform: rotate(360deg); } }
-        @media (prefers-reduced-motion: reduce) {
-          .hive-link-flow, .hive-orbit { animation: none; }
-        }
-      `}</style>
     </div>
   );
 }
