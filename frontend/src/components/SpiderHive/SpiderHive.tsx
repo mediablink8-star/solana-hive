@@ -236,6 +236,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
   const edgesRef = useRef(edges);
   nodesRef.current = nodes;
   edgesRef.current = edges;
+  const topologyKey = `${nodes.map((node) => node.id).join('|')}::${edges.map((edge) => `${edge.source}-${edge.target}`).join('|')}`;
   const setHoveredNode = useSpiderStore((s) => s.setHoveredNode);
   const agents = useDataStore((s) => s.agents);
 
@@ -365,9 +366,12 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       mesh.userData.nodeId = node.id; group.add(mesh);
       const halo = new THREE.Mesh(new THREE.SphereGeometry(3.3, 20, 20), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
       group.add(halo);
+      const orbit = new THREE.Mesh(new THREE.TorusGeometry(3.65, 0.026, 5, 72), new THREE.MeshBasicMaterial({ color: 0xb87dff, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
+      orbit.rotation.x = Math.PI / 2.15;
+      group.add(orbit);
       const spider = makeDigitalSpider(color); spider.position.set(0, -2.15, 0.45); spider.scale.setScalar(2.15); group.add(spider);
       const label = makeLabel(node); label.position.set(0, 5.2, 0); group.add(label);
-      group.userData = { nodeId: node.id, mesh, material, halo, label, spider };
+      group.userData = { nodeId: node.id, mesh, material, halo, orbit, label, spider };
       scene.add(group); nodeGroups.push(group); clickable.push(mesh);
     });
 
@@ -437,6 +441,8 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
         if (!node) return;
         d.mesh.rotation.y += dt * 0.12; d.mesh.rotation.x += dt * 0.04;
         d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
+        d.orbit.rotation.z += dt * (node.state === 'idle' ? 0.08 : 0.24);
+        d.orbit.material.opacity = node.state === 'idle' ? 0.14 : 0.32 + (Math.sin(t * 2.4 + i) + 1) * 0.08;
         d.spider.rotation.z = Math.sin(t * 0.55 + i) * 0.045;
         d.spider.position.y = -2.15 + Math.sin(t * 2.1 + i) * 0.18;
         d.spider.userData.legs.forEach((leg: { coxa: THREE.Group; femur: THREE.Group; tibia: THREE.Group; phase: number; side: number; pair: number }) => {
@@ -483,7 +489,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       });
       renderer.dispose(); renderer.domElement.remove(); setHoveredNode(null);
     };
-  }, [setHoveredNode]);
+  }, [topologyKey, setHoveredNode]);
 
   return (
     <div className="relative h-full min-h-[390px] w-full overflow-hidden rounded-xl border border-purple-400/15 bg-[#080510]">
