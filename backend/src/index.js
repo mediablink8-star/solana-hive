@@ -377,7 +377,7 @@ function addLedger(type, amount, reference = {}) {
   db.ledger.push(entry);
   return entry;
 }
-const MARKET_DATA_MAX_AGE_MS = 3 * 60 * 1000;
+const MARKET_DATA_MAX_AGE_MS = 8 * 60 * 1000;
 
 function freshTokens() {
   const nowMs = Date.now();
@@ -485,29 +485,48 @@ const scannerStatus = {
   lastError: null,
   source: null,
   scanned: 0,
-  intervalMs: 60000
+  intervalMs: 180000
 };
+// Reuse the last known SOL/USD quote stored with market data. Avoid spending
+// two extra provider requests on every pool scan (a major source of HTTP 429s).
+let solUsdCache = {
+  price: num(db.tokens.find(token => num(token.solUsd) > 0)?.solUsd),
+  updatedAt: Date.now()
+};
+const SOL_USD_CACHE_MAX_AGE_MS = 30 * 60 * 1000;
+function cachedSolUsd() {
+  return solUsdCache.price > 0 && Date.now() - solUsdCache.updatedAt <= SOL_USD_CACHE_MAX_AGE_MS
+    ? solUsdCache.price : 0;
+}
+function rememberSolUsd(price) {
+  if (num(price) > 0) solUsdCache = { price:num(price), updatedAt:Date.now() };
+  return num(price);
+}
 async function getSolUsdDex() {
+  const cached = cachedSolUsd();
+  if (cached > 0) return cached;
   const data = await fetchDex(`https://api.dexscreener.com/latest/dex/tokens/${WRAPPED_SOL_MINT}`);
   const pairs = (data.pairs || []).filter(p => p.chainId === "solana" && p.baseToken?.address === WRAPPED_SOL_MINT && num(p.priceUsd) > 0);
   pairs.sort((a,b) => num(b.liquidity?.usd)-num(a.liquidity?.usd));
   const price = num(pairs[0]?.priceUsd);
   if (!(price > 0)) throw new Error("Unable to resolve SOL/USD price from DexScreener");
-  return price;
+  return rememberSolUsd(price);
 }
 async function getSolUsdGecko() {
+  const cached = cachedSolUsd();
+  if (cached > 0) return cached;
   try {
     const data = await fetchDex(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${WRAPPED_SOL_MINT}`, "GeckoTerminal");
     const attrs = data.data?.attributes || {};
     const price = num(attrs.price_usd || attrs.base_token_price_usd);
-    if (price > 0) return price;
+    if (price > 0) return rememberSolUsd(price);
   } catch (error) {
     console.warn("GeckoTerminal SOL price lookup failed:", error.message);
   }
   const fallback = await fetchDex("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd", "CoinGecko");
   const price = num(fallback.solana?.usd);
   if (!(price > 0)) throw new Error("Unable to resolve SOL/USD reference price");
-  return price;
+  return rememberSolUsd(price);
 }
 function normalizePair(p, solUsd) {
   const price = num(p.priceUsd);
@@ -525,7 +544,7 @@ function normalizePair(p, solUsd) {
 }
 async function scanDexScreener() {
   const [data, solUsd] = await Promise.all([
-    fetchDex("https://api.dexscreener.com/latest/dex/search?q=solana"),
+    fetchDex("https://api.dexscreener.com/latest/dex/search?q=SOL"),
     getSolUsdDex()
   ]);
   const pairs = Array.isArray(data.pairs) ? data.pairs : [];
@@ -1090,6 +1109,6 @@ async function scheduledScan() {
 }
 if (process.env.DISABLE_SCHEDULED_SCAN !== "1") {
   setTimeout(scheduledScan,5000);
-  setInterval(scheduledScan,60000);
+  setInterval(scheduledScan,180000);
 }
 export { db, broadcast };
