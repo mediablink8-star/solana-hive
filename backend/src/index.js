@@ -167,7 +167,7 @@ function startAgentAutoRun(agentId) {
   db.openbot.status = isOpenBotConnected() ? "connected" : "awaiting_connection";
   update("agents", item => item.id === agentId, { status:"communicating", autoRun:true, currentTask:null, lastActivity:now() });
   saveDb();
-  broadcastAgentStatus(agentId, "waiting_for_openbot", "Waiting for OpenBot runtime");
+  broadcastAgentStatus(agentId, "communicating", "Waiting for OpenBot runtime");
   return true;
 }
 function stopAgentAutoRun(agentId) {
@@ -1212,10 +1212,17 @@ app.get("/risk/status", (_req,res) => {
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
 app.get("/trade-history", (_req,res) => res.json(db.positions.slice().reverse()));
 app.get("/portfolio/reconciliation", (_req,res) => {
-  const openCost=openPositions().reduce((s,p)=>s+num(p.sol_invested)*(num(p.qty)/(num(p.original_qty)||num(p.qty)||1)),0);
-  const openValue=openPositions().reduce((s,p)=>s+num(p.qty)*num(findToken(p.mint)?.price,p.entry_price),0);
-  const ledgerNet=db.ledger.reduce((s,e)=>s+num(e.amount),0);
-  res.json({balance:db.portfolio_config.balance,ledger:db.ledger,openCost:round(openCost),openMarketValue:round(openValue),ledgerNet:round(ledgerNet),reconciled:Math.abs(db.portfolio_config.balance-(db.portfolio_config.initial_balance+ledgerNet))<1e-7});
+  const open=openPositions();
+  const openCost=open.reduce((sum,p)=>sum+num(p.sol_invested)*(num(p.qty)/(num(p.original_qty)||num(p.qty)||1)),0);
+  const marks=open.map(p=>({position:p,token:findToken(p.mint)}));
+  const unpricedPositions=marks.filter(item=>!(num(item.token?.priceSol)>0)).length;
+  const openValue=unpricedPositions ? null : marks.reduce((sum,item)=>sum+num(item.position.qty)*num(item.token.priceSol),0);
+  const ledgerNet=db.ledger.reduce((sum,entry)=>sum+num(entry.amount),0);
+  res.json({
+    balance:db.portfolio_config.balance,ledger:db.ledger,openCost:round(openCost),
+    openMarketValue:openValue===null?null:round(openValue),unpricedPositions,ledgerNet:round(ledgerNet),
+    reconciled:Math.abs(db.portfolio_config.balance-(db.portfolio_config.initial_balance+ledgerNet))<1e-7
+  });
 });
 app.get("/performance", (_req,res) => {
   const closed=db.positions.filter(p=>p.status==="closed");
