@@ -31,6 +31,38 @@ function makeLabel(node: SpiderNode) {
   return sprite;
 }
 
+
+function makeDigitalSpider(color: THREE.Color) {
+  const spider = new THREE.Group();
+  const energy = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
+  const shell = new THREE.MeshPhysicalMaterial({ color: 0x10182b, emissive: color, emissiveIntensity: 0.75, metalness: 0.55, roughness: 0.2, transparent: true, opacity: 0.88, wireframe: true });
+  const abdomen = new THREE.Mesh(new THREE.IcosahedronGeometry(0.82, 2), shell);
+  abdomen.scale.set(1.05, 0.78, 1.2); abdomen.position.set(0, -0.05, -0.48); spider.add(abdomen);
+  const thorax = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 1), shell); thorax.position.set(0, 0, 0.55); spider.add(thorax);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), new THREE.MeshBasicMaterial({ color: 0xd8fbff }));
+  core.position.set(0, 0, 0.72); spider.add(core);
+  const aura = new THREE.Mesh(new THREE.SphereGeometry(1.35, 18, 18), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.075, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false })); spider.add(aura);
+  const legs: THREE.Group[] = [];
+  for (let side = -1; side <= 1; side += 2) {
+    for (let i = 0; i < 4; i++) {
+      const leg = new THREE.Group();
+      const spread = 0.48 + i * 0.12;
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, 0.9, 6), energy);
+      upper.position.set(side * 0.43, spread * 0.35, 0); upper.rotation.z = side * -0.58; leg.add(upper);
+      const joint = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), energy);
+      joint.position.set(side * 0.78, spread * 0.68, 0); leg.add(joint);
+      const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.035, 0.88, 6), energy);
+      lower.position.set(side * 1.02, spread * 1.05, 0); lower.rotation.z = side * 0.32; leg.add(lower);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), energy);
+      tip.position.set(side * 1.2, spread * 1.48, 0); leg.add(tip);
+      leg.userData.phase = i * 0.9 + (side > 0 ? 0 : Math.PI);
+      spider.add(leg); legs.push(leg);
+    }
+  }
+  spider.userData.legs = legs; spider.userData.core = core; spider.userData.aura = aura;
+  return spider;
+}
+
 export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) => void }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onNodeClickRef = useRef(onNodeClick);
@@ -138,8 +170,9 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       mesh.userData.nodeId = node.id; group.add(mesh);
       const halo = new THREE.Mesh(new THREE.SphereGeometry(3.3, 20, 20), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
       group.add(halo);
-      const label = makeLabel(node); label.position.set(0, 4.8, 0); group.add(label);
-      group.userData = { nodeId: node.id, mesh, material, halo, label };
+      const spider = makeDigitalSpider(color); spider.position.set(0, -1.65, 0.25); spider.scale.setScalar(0.78); group.add(spider);
+      const label = makeLabel(node); label.position.set(0, 5.2, 0); group.add(label);
+      group.userData = { nodeId: node.id, mesh, material, halo, label, spider };
       scene.add(group); nodeGroups.push(group); clickable.push(mesh);
     });
 
@@ -193,6 +226,11 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
         if (!node) return;
         d.mesh.rotation.y += dt * 0.12; d.mesh.rotation.x += dt * 0.04;
         d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
+        d.spider.rotation.z = Math.sin(t * 0.55 + i) * 0.08;
+        d.spider.position.y = -1.65 + Math.sin(t * 2.1 + i) * 0.12;
+        d.spider.userData.legs.forEach((leg: THREE.Group) => { const p = leg.userData.phase as number; leg.rotation.z = Math.sin(t * (node.state === 'idle' ? 1.1 : 3.2) + p) * (node.state === 'idle' ? 0.055 : 0.22); });
+        d.spider.userData.core.material.opacity = 0.65 + (Math.sin(t * 4 + i) + 1) * 0.17;
+        d.spider.userData.aura.material.opacity = node.state === 'idle' ? 0.045 : 0.12 + (Math.sin(t * 3 + i) + 1) * 0.035;
         d.material.emissiveIntensity = hovered === node.id ? 0.95 : (node.state === 'idle' ? 0.28 : 0.7);
         d.halo.material.opacity = hovered === node.id ? 0.2 : 0.07;
       });
