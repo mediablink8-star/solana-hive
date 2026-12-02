@@ -128,19 +128,21 @@ function broadcastTrade(trade) {
 
 // Broadcast P&L update
 function broadcastPnLUpdate() {
-  const positions = openPositions();
-  const unrealized = positions.reduce((s, p) => s + publicPosition(p).unrealized_pnl, 0);
-  const realized = db.positions.reduce((s, p) => s + num(p.realized_pnl), 0);
-  broadcast({ 
-    type: "pnl_update", 
-    payload: { 
-      unrealized: round(unrealized), 
-      realized: round(realized), 
-      total: round(unrealized + realized),
-      positions: positions.map(publicPosition),
-      balance: db.portfolio_config.balance
-    }, 
-    timestamp: now() 
+  const mark = portfolioMark();
+  broadcast({
+    type:"pnl_update",
+    payload:{
+      unrealized:mark.unrealizedPnl,
+      realized:mark.realizedPnl,
+      total:mark.totalPnl,
+      balance:mark.availableBalance,
+      marketValue:mark.marketValue,
+      equity:mark.totalEquity,
+      unpricedPositions:mark.unpricedPositions,
+      marketDataUpdatedAt:mark.marketDataUpdatedAt,
+      positions:mark.openPositions
+    },
+    timestamp:now()
   });
 }
 
