@@ -165,7 +165,7 @@ function startAgentAutoRun(agentId) {
   if (!agent) return false;
   db.openbot.enabled = true;
   db.openbot.status = isOpenBotConnected() ? "connected" : "awaiting_connection";
-  update("agents", item => item.id === agentId, { status:"waiting_for_openbot", autoRun:true, currentTask:null, lastActivity:now() });
+  update("agents", item => item.id === agentId, { status:"communicating", autoRun:true, currentTask:null, lastActivity:now() });
   saveDb();
   broadcastAgentStatus(agentId, "waiting_for_openbot", "Waiting for OpenBot runtime");
   return true;
@@ -181,7 +181,7 @@ function stopAgentAutoRun(agentId) {
 function startAllAgents() {
   db.openbot.enabled = true;
   db.openbot.status = isOpenBotConnected() ? "connected" : "awaiting_connection";
-  db.agents = db.agents.map(agent => ({ ...agent, status:"waiting_for_openbot", autoRun:true, currentTask:null, lastActivity:now() }));
+  db.agents = db.agents.map(agent => ({ ...agent, status:"communicating", autoRun:true, currentTask:null, lastActivity:now() }));
   saveDb();
   logAgentChat("SYSTEM", "OpenBot control enabled. Waiting for the connected OpenBot coordinator; no local agent simulations are running.", "info");
   broadcast({ type:"hive_status", payload:{ status:db.openbot.status, runtime:"OPENBOT" }, timestamp:now() });
@@ -207,7 +207,7 @@ function queueOpenBotAnalysis(mint) {
     (["pending","claimed"].includes(task.status) && Date.now() - Date.parse(task.createdAt) < 120000) ||
     (task.status==="completed" && Date.now() - Date.parse(task.completedAt || task.createdAt) < 30*60*1000)
   ));
-  if (existing) return { ok:true, queued:true, duplicate:true, taskId:existing.id, status:existing.status, assignedTo:existing.assignedTo };
+  if (existing) return { ok:true, queued:existing.status!=="completed", duplicate:true, taskId:existing.id, status:existing.status, assignedTo:existing.assignedTo };
   const id = crypto.randomUUID();
   const task = {
     id, type:"analyze_token", status:"pending",
