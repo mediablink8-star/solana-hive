@@ -23,6 +23,12 @@ Base URL: `https://solana-hive-api.onrender.com`
 
    ```json
    { "agentId": "jarvis" }
+
+   While processing a task, include its ID to renew the two-minute task lease:
+
+   ```json
+   { "agentId": "jarvis", "taskId": "<claimed-task-id>" }
+   ```
    ```
 
 3. The bridge polls `GET /openbot/tasks/next?agentId=jarvis`. A returned task contains the verified market snapshot, backend risk-screen output, and portfolio constraints. Claimed tasks have a two-minute lease and become available again if the bridge disappears.
