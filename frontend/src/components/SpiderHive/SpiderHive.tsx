@@ -31,6 +31,199 @@ function makeLabel(node: SpiderNode) {
   return sprite;
 }
 
+
+function makeDigitalSpider(color: THREE.Color) {
+  // Reference-led holographic arachnid: glassy raised abdomen, intricate
+  // cephalothorax, eight long three-joint limbs and hairline energy filaments.
+  const spider = new THREE.Group();
+  const violet = new THREE.Color(0xa34cff);
+  const cyan = new THREE.Color(0x43eaff);
+  const shell = new THREE.MeshPhysicalMaterial({
+    color: 0x11152b, emissive: color, emissiveIntensity: 0.22,
+    metalness: 0.18, roughness: 0.14, transparent: true, opacity: 0.42,
+    transmission: 0.28, thickness: 0.7, clearcoat: 1, clearcoatRoughness: 0.06,
+    side: THREE.DoubleSide,
+  });
+  const wireMat = new THREE.MeshBasicMaterial({
+    color: violet, wireframe: true, transparent: true, opacity: 0.34,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const filamentMat = new THREE.MeshBasicMaterial({
+    color: 0xb9f8ff, transparent: true, opacity: 0.82,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const cyanMat = new THREE.MeshBasicMaterial({
+    color: cyan, transparent: true, opacity: 0.96,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const violetMat = new THREE.MeshBasicMaterial({
+    color: violet, transparent: true, opacity: 0.94,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const makeCurve = (points: THREE.Vector3[], material: THREE.Material, radius = 0.008) => {
+    const curve = new THREE.CatmullRomCurve3(points);
+    return new THREE.Mesh(new THREE.TubeGeometry(curve, 18, radius, 4, false), material);
+  };
+  const makeSegment = (parent: THREE.Object3D, length: number, radius: number) => {
+    const pivot = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.22, radius, length, 6, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x9caaff, transparent: true, opacity: 0.18,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false,
+      }),
+    );
+    core.position.y = length * 0.5;
+    pivot.add(core);
+    // Paired fine rails are the visible silhouette; the center is mostly empty.
+    for (const side of [-1, 1]) {
+      pivot.add(makeCurve([
+        new THREE.Vector3(side * radius * 0.55, 0.03, 0.015),
+        new THREE.Vector3(side * radius * 0.9, length * 0.48, 0.035),
+        new THREE.Vector3(side * radius * 0.3, length - 0.025, 0.015),
+      ], filamentMat, 0.006));
+    }
+    parent.add(pivot);
+    return pivot;
+  };
+  const addJoint = (parent: THREE.Object3D, size: number) => {
+    const joint = new THREE.Mesh(new THREE.IcosahedronGeometry(size, 1), violetMat);
+    parent.add(joint);
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(size * 1.65, size * 0.11, 5, 16),
+      cyanMat,
+    );
+    ring.rotation.x = Math.PI / 2;
+    parent.add(ring);
+  };
+
+  // Raised glass abdomen: elongated, egg-shaped, with longitude/latitude
+  // filaments and five luminous contour bands like the supplied concept.
+  const abdomen = new THREE.Group();
+  abdomen.position.set(0, 0.55, -0.2);
+  const abdomenShape = new THREE.Mesh(new THREE.SphereGeometry(0.88, 40, 32), shell);
+  abdomenShape.scale.set(0.82, 1.28, 0.78);
+  abdomen.add(abdomenShape);
+  const abdomenWire = new THREE.Mesh(new THREE.SphereGeometry(0.895, 32, 24), wireMat);
+  abdomenWire.scale.copy(abdomenShape.scale);
+  abdomen.add(abdomenWire);
+  for (let i = 0; i < 7; i++) {
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(0.48 + Math.sin((i / 6) * Math.PI) * 0.12, 0.009, 5, 56),
+      i % 2 ? cyanMat : violetMat,
+    );
+    band.position.y = 0.68 - i * 0.22;
+    band.scale.set(0.78, 1.18, 0.72);
+    abdomen.add(band);
+  }
+  for (let i = 0; i < 14; i++) {
+    const angle = (i / 14) * Math.PI * 2;
+    abdomen.add(makeCurve([
+      new THREE.Vector3(Math.cos(angle) * 0.08, 0.88, 0.015),
+      new THREE.Vector3(Math.cos(angle) * 0.38, 0.45, 0.12),
+      new THREE.Vector3(Math.cos(angle) * 0.59, -0.12, 0.1),
+      new THREE.Vector3(Math.cos(angle) * 0.26, -0.83, 0.02),
+    ], filamentMat, 0.006));
+  }
+  spider.add(abdomen);
+
+  // Thorax and head are small compared with the abdomen, with visible
+  // circuitry, paired optics, palps, fangs and delicate sensory hairs.
+  const thorax = new THREE.Mesh(new THREE.IcosahedronGeometry(0.39, 2), shell);
+  thorax.position.set(0, -0.06, 0.03);
+  thorax.scale.set(0.94, 0.78, 0.76);
+  spider.add(thorax);
+  const thoraxWire = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 1), wireMat);
+  thoraxWire.position.copy(thorax.position);
+  thoraxWire.scale.copy(thorax.scale);
+  spider.add(thoraxWire);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 16), shell);
+  head.position.set(0, -0.48, 0.13);
+  head.scale.set(1, 0.72, 0.85);
+  spider.add(head);
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), cyanMat);
+    eye.position.set(side * 0.13, -0.43, 0.37);
+    spider.add(eye);
+    const eyeGlow = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), new THREE.MeshBasicMaterial({
+      color: cyan, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    eyeGlow.position.copy(eye.position);
+    spider.add(eyeGlow);
+    const fang = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.2, 8), filamentMat);
+    fang.position.set(side * 0.105, -0.69, 0.32);
+    fang.rotation.x = Math.PI;
+    fang.rotation.z = side * 0.22;
+    spider.add(fang);
+    for (let hair = 0; hair < 5; hair++) {
+      spider.add(makeCurve([
+        new THREE.Vector3(side * 0.11, -0.52, 0.28),
+        new THREE.Vector3(side * (0.2 + hair * 0.025), -0.62 - hair * 0.035, 0.35),
+        new THREE.Vector3(side * (0.3 + hair * 0.035), -0.72 - hair * 0.045, 0.29),
+      ], filamentMat, 0.0045));
+    }
+  }
+  const dorsalCircuit = new THREE.Mesh(new THREE.TorusKnotGeometry(0.16, 0.012, 72, 6, 2, 5), cyanMat);
+  dorsalCircuit.position.set(0, -0.12, 0.42);
+  dorsalCircuit.rotation.x = Math.PI / 2;
+  spider.add(dorsalCircuit);
+
+  // Four leg pairs, each with a short coxa, raised femur, long descending
+  // tibia and hooked tarsus. The fine rails, not solid rods, define the legs.
+  const legs: Array<{
+    coxa: THREE.Group; femur: THREE.Group; tibia: THREE.Group;
+    phase: number; side: number; pair: number;
+  }> = [];
+  for (const side of [-1, 1]) {
+    for (let pair = 0; pair < 4; pair++) {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * 0.27, -0.04 - pair * 0.08, pair < 2 ? 0.13 : -0.1);
+      spider.add(shoulder);
+      const coxa = makeSegment(shoulder, 0.34, 0.035);
+      coxa.rotation.z = -side * (0.9 + pair * 0.06);
+      const femur = makeSegment(coxa, 0.82 + (pair % 2) * 0.08, 0.03);
+      femur.position.y = 0.34;
+      femur.rotation.z = -side * 0.22;
+      addJoint(coxa, 0.065);
+      const knee = new THREE.Group();
+      knee.position.y = 0.82 + (pair % 2) * 0.08;
+      femur.add(knee);
+      addJoint(knee, 0.068);
+      const tibia = makeSegment(knee, 1.12 + (pair % 2) * 0.12, 0.022);
+      tibia.rotation.z = -side * 1.16;
+      const foot = new THREE.Group();
+      foot.position.y = 1.12 + (pair % 2) * 0.12;
+      tibia.add(foot);
+      foot.add(makeCurve([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(side * 0.025, -0.12, 0.025),
+        new THREE.Vector3(side * 0.1, -0.23, 0.04),
+        new THREE.Vector3(side * 0.08, -0.3, 0.02),
+      ], cyanMat, 0.009));
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), cyanMat);
+      toe.position.set(side * 0.08, -0.3, 0.02);
+      foot.add(toe);
+      legs.push({
+        coxa, femur, tibia,
+        phase: pair * Math.PI * 0.5 + (side > 0 ? 0 : Math.PI),
+        side, pair,
+      });
+    }
+  }
+
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 12), cyanMat);
+  core.position.set(0, -0.12, 0.48);
+  spider.add(core);
+  const aura = new THREE.Mesh(new THREE.SphereGeometry(1.7, 18, 14), new THREE.MeshBasicMaterial({
+    color: violet, transparent: true, opacity: 0.035, side: THREE.BackSide,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  spider.add(aura);
+  spider.userData.legs = legs;
+  spider.userData.core = core;
+  spider.userData.aura = aura;
+  return spider;
+}
 export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) => void }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onNodeClickRef = useRef(onNodeClick);
@@ -93,6 +286,32 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
     (Array.isArray(grid.material) ? grid.material : [grid.material]).forEach((m) => { m.transparent = true; m.opacity = 0.16; });
     scene.add(grid);
 
+    // Deep-space particle field: deterministic so the scene stays visually stable between renders.
+    const starPositions = new Float32Array(720 * 3);
+    const starColors = new Float32Array(720 * 3);
+    for (let i = 0; i < 720; i++) {
+      const radius = 48 + ((i * 37) % 150);
+      const angle = i * 2.399963229728653;
+      starPositions[i * 3] = Math.cos(angle) * radius;
+      starPositions[i * 3 + 1] = Math.sin(angle * 1.17) * radius * 0.68;
+      starPositions[i * 3 + 2] = -35 - ((i * 19) % 110);
+      const cyan = i % 5 === 0;
+      starColors[i * 3] = cyan ? 0.22 : 0.56;
+      starColors[i * 3 + 1] = cyan ? 0.86 : 0.38;
+      starColors[i * 3 + 2] = 1;
+    }
+    const starGeometry = new THREE.BufferGeometry();
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+    const starField = new THREE.Points(starGeometry, new THREE.PointsMaterial({ size: 0.42, vertexColors: true, transparent: true, opacity: 0.62, sizeAttenuation: true, depthWrite: false }));
+    scene.add(starField);
+
+    // Soft scanning plane and orbital energy traces around the central intelligence.
+    const scanRing = new THREE.Mesh(new THREE.TorusGeometry(15.5, 0.035, 6, 160), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+    scanRing.rotation.x = Math.PI / 2.4; scanRing.position.z = -1.5; scene.add(scanRing);
+    const scanRingOuter = new THREE.Mesh(new THREE.TorusGeometry(21, 0.025, 6, 160), new THREE.MeshBasicMaterial({ color: 0x9b59d0, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
+    scanRingOuter.rotation.x = Math.PI / 2.1; scanRingOuter.position.z = -3; scene.add(scanRingOuter);
+
     const web = new THREE.Group();
     const webMat = new THREE.LineBasicMaterial({ color: 0x9b65d8, transparent: true, opacity: 0.17, depthWrite: false });
     [9, 18, 27, 36].forEach((radius) => {
@@ -138,8 +357,9 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       mesh.userData.nodeId = node.id; group.add(mesh);
       const halo = new THREE.Mesh(new THREE.SphereGeometry(3.3, 20, 20), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
       group.add(halo);
-      const label = makeLabel(node); label.position.set(0, 4.8, 0); group.add(label);
-      group.userData = { nodeId: node.id, mesh, material, halo, label };
+      const spider = makeDigitalSpider(color); spider.position.set(0, -2.15, 0.45); spider.scale.setScalar(2.15); group.add(spider);
+      const label = makeLabel(node); label.position.set(0, 5.2, 0); group.add(label);
+      group.userData = { nodeId: node.id, mesh, material, halo, label, spider };
       scene.add(group); nodeGroups.push(group); clickable.push(mesh);
     });
 
@@ -151,7 +371,9 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       const mid = start.clone().add(end).multiplyScalar(0.5); mid.y += start.distanceTo(end) * 0.12;
       const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
       const active = edge.intensity > 0.15 || a.state !== 'idle' || b.state !== 'idle';
-      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(48)), new THREE.LineBasicMaterial({ color: active ? 0xb87dff : 0x5c4a79, transparent: true, opacity: active ? 0.55 : 0.2 })));
+      const pathGeometry = new THREE.BufferGeometry().setFromPoints(curve.getPoints(64));
+      scene.add(new THREE.Line(pathGeometry, new THREE.LineBasicMaterial({ color: active ? 0xb87dff : 0x5c4a79, transparent: true, opacity: active ? 0.62 : 0.24 })));
+      if (active) scene.add(new THREE.Line(pathGeometry.clone(), new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false })));
       const particle = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: active ? 0.95 : 0.35 }));
       scene.add(particle);
       edgeAnimations.push({ particle, curve, t: (index * 0.173) % 1, speed: 0.08 + (index % 5) * 0.025 });
@@ -188,11 +410,29 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
       controls.update(); coreGroup.rotation.y += dt * 0.07; coreGroup.rotation.x += dt * 0.025;
       coreMat.emissiveIntensity = 0.48 + (Math.sin(t * 2) + 1) * 0.16;
+      scanRing.rotation.z += dt * 0.16; scanRingOuter.rotation.z -= dt * 0.1;
+      starField.rotation.z = Math.sin(t * 0.025) * 0.012;
+      starField.material.opacity = 0.5 + (Math.sin(t * 0.45) + 1) * 0.08;
       nodeGroups.forEach((g, i) => {
         const d = g.userData, node = nodeById.get(d.nodeId);
         if (!node) return;
         d.mesh.rotation.y += dt * 0.12; d.mesh.rotation.x += dt * 0.04;
         d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
+        d.spider.rotation.z = Math.sin(t * 0.55 + i) * 0.045;
+        d.spider.position.y = -2.15 + Math.sin(t * 2.1 + i) * 0.18;
+        d.spider.userData.legs.forEach((leg: { coxa: THREE.Group; femur: THREE.Group; tibia: THREE.Group; phase: number; side: number; pair: number }) => {
+          const speed = node.state === 'idle' ? 1.65 : 4.2;
+          const stride = node.state === 'idle' ? 0.055 : 0.17;
+          // Alternating tripod-style gait: opposite legs reach while the
+          // recovery legs fold and lift, giving the creature a real crawl.
+          const gait = Math.sin(t * speed + leg.phase);
+          const lift = Math.max(0, Math.cos(t * speed + leg.phase));
+          leg.coxa.rotation.z = -leg.side * (0.9 + leg.pair * 0.06) + gait * stride;
+          leg.femur.rotation.z = -leg.side * 0.22 + gait * stride * 0.55;
+          leg.tibia.rotation.z = -leg.side * 1.16 - lift * (node.state === 'idle' ? 0.08 : 0.2);
+        });
+        d.spider.userData.core.material.opacity = 0.65 + (Math.sin(t * 4 + i) + 1) * 0.17;
+        d.spider.userData.aura.material.opacity = node.state === 'idle' ? 0.045 : 0.12 + (Math.sin(t * 3 + i) + 1) * 0.035;
         d.material.emissiveIntensity = hovered === node.id ? 0.95 : (node.state === 'idle' ? 0.28 : 0.7);
         d.halo.material.opacity = hovered === node.id ? 0.2 : 0.07;
       });
