@@ -253,9 +253,18 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
     const store = useSpiderStore.getState();
     const stateByStatus: Record<string, SpiderNode['state']> = {
       active: 'thinking',
+      busy: 'thinking',
+      working: 'thinking',
+      running: 'thinking',
+      processing: 'thinking',
+      researching: 'thinking',
+      scanning: 'thinking',
+      evaluating: 'thinking',
+      monitoring: 'thinking',
       analyzing: 'thinking',
       thinking: 'thinking',
       communicating: 'communicating',
+      sending: 'communicating',
       approving: 'approving',
       approved: 'approving',
       rejecting: 'rejecting',
@@ -264,6 +273,8 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       trading: 'executing',
       idle: 'idle',
       waiting: 'idle',
+      queued: 'idle',
+      sleeping: 'idle',
     };
     // Backend agent IDs are database UUIDs; the visual topology uses stable
     // role slugs. Match by role/name so real runtime state reaches each spider.
@@ -406,7 +417,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       const orbit = new THREE.Mesh(new THREE.TorusGeometry(3.65, 0.026, 5, 72), new THREE.MeshBasicMaterial({ color: 0xb87dff, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
       orbit.rotation.x = Math.PI / 2.15;
       group.add(orbit);
-      const spider = makeDigitalSpider(color); spider.position.set(0, -2.15, 0.45); spider.scale.setScalar(2.15); group.add(spider);
+      const spider = makeDigitalSpider(color); spider.position.set(0, -2.15, 0.45); spider.scale.setScalar(0.001); spider.userData.motionPhase = (node.position[0] * 0.17 + node.position[1] * 0.11) % (Math.PI * 2); spider.userData.baseScale = 2.15; group.add(spider);
       const label = makeLabel(node); label.position.set(0, 5.2, 0); group.add(label);
       group.userData = { nodeId: node.id, mesh, material, halo, orbit, label, spider };
       scene.add(group); nodeGroups.push(group); clickable.push(mesh);
@@ -481,18 +492,46 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
         d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
         d.orbit.rotation.z += dt * (node.state === 'idle' ? 0.08 : 0.24);
         d.orbit.material.opacity = node.state === 'idle' ? 0.14 : 0.32 + (Math.sin(t * 2.4 + i) + 1) * 0.08;
-        d.spider.rotation.z = Math.sin(t * 0.55 + i) * 0.045;
-        d.spider.position.y = -2.15 + Math.sin(t * 2.1 + i) * 0.18;
+        const working = node.state !== 'idle';
+        const targetScale = working ? d.spider.userData.baseScale : 0.001;
+        const currentScale = d.spider.scale.x;
+        const nextScale = THREE.MathUtils.damp(currentScale, targetScale, working ? 3.8 : 5.5, dt);
+        d.spider.scale.setScalar(nextScale);
+        d.spider.visible = nextScale > 0.012;
+        // Grounded crawl: the creature follows a compact, stop-start route.
+        // Body translation and heading are derived from the route tangent;
+        // the legs cycle in alternating diagonal tripods while it advances.
+        const crawlSpeed = node.state === 'executing' ? 1.35 : node.state === 'communicating' ? 0.82 : 0.62;
+        const routePhase = t * crawlSpeed + d.spider.userData.motionPhase;
+        const routeX = Math.sin(routePhase) * 0.58 + Math.sin(routePhase * 0.47) * 0.16;
+        const routeY = Math.sin(routePhase * 0.72) * 0.34;
+        const routeVX = Math.cos(routePhase) * 0.58 * crawlSpeed + Math.cos(routePhase * 0.47) * 0.16 * crawlSpeed * 0.47;
+        const routeVY = Math.cos(routePhase * 0.72) * 0.34 * crawlSpeed * 0.72;
+        const moving = Math.abs(Math.sin(routePhase * 0.5)) > 0.12;
+        const heading = Math.atan2(routeVX, routeVY);
+        d.spider.rotation.z = THREE.MathUtils.damp(d.spider.rotation.z, heading, 7, dt);
+        d.spider.rotation.y = THREE.MathUtils.damp(d.spider.rotation.y, Math.sin(t * 0.8 + i) * 0.025, 4, dt);
+        d.spider.position.x = THREE.MathUtils.damp(d.spider.position.x, routeX, 9, dt);
+        d.spider.position.y = -2.15 + routeY + (moving ? Math.abs(Math.sin(t * crawlSpeed * 3 + i)) * 0.018 : 0);
+        d.spider.position.z = 0.45;
+        const abdomen = d.spider.children[0] as THREE.Group;
+        abdomen.rotation.z = moving ? Math.sin(t * crawlSpeed * 2 + i) * 0.025 : 0;
+        abdomen.rotation.x = -0.16 + (moving ? Math.sin(t * crawlSpeed * 3 + i) * 0.018 : 0);
         d.spider.userData.legs.forEach((leg: { coxa: THREE.Group; femur: THREE.Group; tibia: THREE.Group; phase: number; side: number; pair: number }) => {
-          const speed = node.state === 'idle' ? 1.65 : 4.2;
-          const stride = node.state === 'idle' ? 0.055 : 0.17;
-          // Alternating tripod-style gait: opposite legs reach while the
-          // recovery legs fold and lift, giving the creature a real crawl.
-          const gait = Math.sin(t * speed + leg.phase);
-          const lift = Math.max(0, Math.cos(t * speed + leg.phase));
-          leg.coxa.rotation.z = -leg.side * (0.9 + leg.pair * 0.06) + gait * stride;
-          leg.femur.rotation.z = -leg.side * 0.22 + gait * stride * 0.55;
-          leg.tibia.rotation.z = -leg.side * 1.16 - lift * (node.state === 'idle' ? 0.08 : 0.2);
+          const gaitRate = crawlSpeed * (node.state === 'executing' ? 2.15 : 1.65);
+          const stride = moving ? (node.state === 'executing' ? 0.34 : 0.27) : 0.025;
+          // Four diagonal tripods alternate stance and swing. Swing legs lift
+          // and fold; stance legs extend back to push the body forward.
+          const phase = t * gaitRate + leg.phase + (leg.pair % 2) * Math.PI;
+          const cycle = ((phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+          const swingPhase = cycle < Math.PI ? cycle / Math.PI : 0;
+          const swingLift = Math.sin(swingPhase * Math.PI);
+          const stancePush = cycle < Math.PI ? -Math.cos(cycle) : Math.cos(cycle);
+          leg.coxa.rotation.z = -leg.side * (0.9 + leg.pair * 0.06) + stancePush * stride;
+          leg.coxa.rotation.x = leg.side * swingLift * 0.16;
+          leg.femur.rotation.z = -leg.side * 0.22 + stancePush * stride * 0.62 - swingLift * 0.2;
+          leg.femur.rotation.x = leg.side * swingLift * 0.24;
+          leg.tibia.rotation.z = -leg.side * 1.16 - swingLift * 0.48 + Math.max(0, stancePush) * 0.1;
         });
         d.spider.userData.core.material.opacity = 0.65 + (Math.sin(t * 4 + i) + 1) * 0.17;
         d.spider.userData.aura.material.opacity = node.state === 'idle' ? 0.045 : 0.12 + (Math.sin(t * 3 + i) + 1) * 0.035;
