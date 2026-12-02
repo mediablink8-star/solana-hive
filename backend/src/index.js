@@ -565,6 +565,12 @@ function connectPumpPortal() {
   });
   socket.on("error", error => {
     scannerStatus.pumpPortal.lastError = error.message;
+    if (/403|forbidden/i.test(error.message)) {
+      // PumpPortal temporarily blocks clients that reconnect too aggressively.
+      // Pause for an hour instead of hammering the endpoint every few seconds.
+      pumpPortalReconnectDelay = 60 * 60 * 1000;
+      scannerStatus.pumpPortal.status = "rate_limited";
+    }
     console.warn("PumpPortal websocket error:", error.message);
   });
   socket.on("close", (code, reason) => {
@@ -573,7 +579,7 @@ function connectPumpPortal() {
     scannerStatus.pumpPortal.lastError = `WebSocket closed (${code}): ${reason.toString().slice(0,120)}`;
     if (!pumpPortalReconnectTimer) {
       const delay = pumpPortalReconnectDelay;
-      pumpPortalReconnectDelay = Math.min(60000, pumpPortalReconnectDelay * 2);
+      pumpPortalReconnectDelay = Math.min(60 * 60 * 1000, pumpPortalReconnectDelay * 2);
       pumpPortalReconnectTimer = setTimeout(() => {
         pumpPortalReconnectTimer = null;
         connectPumpPortal();
