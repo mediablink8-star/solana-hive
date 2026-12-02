@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { useTokens, useWebSocket, usePortfolio, useAnalysisCycle } from '@/hooks/useApi';
+import { useTokens, useWebSocket, useAnalysisCycle } from '@/hooks/useApi';
 import { clsx } from 'clsx';
 import type { Token } from '@/types';
 import { 
@@ -11,18 +11,16 @@ import {
   GlowRing,
   StatusBadge 
 } from '@/components/UI';
-import { AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 
 export default function TokenScannerClient() {
   const { tokens, refetch, error: tokensError, lastUpdate } = useTokens();
   const { wsConnected, connectionMode, lastHeartbeat } = useWebSocket();
-  const { paperTrade } = usePortfolio();
   const { runAnalysis } = useAnalysisCycle();
   const [search, setSearch] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof Token; direction: 'asc' | 'desc' } | null>(null);
   const [selectedToken, setSelectedToken] = useState<Token | null>(null);
   const [showUnknown, setShowUnknown] = useState(false);
-  const [paperTradeState, setPaperTradeState] = useState<{ loading: boolean; error?: string; success?: boolean }>({ loading: false });
   const [screeningState, setScreeningState] = useState<{ loading: boolean; error?: string; success?: boolean }>({ loading: false });
 
   const filteredTokens = useMemo(() => {
@@ -88,25 +86,6 @@ export default function TokenScannerClient() {
     if (liquidity >= 1e5) return { label: 'MED', color: 'yellow' as const };
     if (liquidity >= 1e4) return { label: 'LOW', color: 'orange' as const };
     return { label: 'VERY LOW', color: 'red' as const };
-  };
-
-  const handlePaperTrade = async () => {
-    if (!selectedToken || paperTradeState.loading || selectedToken.marketDataStatus === 'awaiting_market_data' || selectedToken.liquidity == null || !(Number(selectedToken.priceSol) > 0)) return;
-    
-    setPaperTradeState({ loading: true, error: undefined, success: undefined });
-    
-    try {
-      const result = await paperTrade(selectedToken.mint, 0.1); // Default 0.1 SOL
-      if (result?.ok) {
-        setPaperTradeState({ loading: false, success: true });
-        setTimeout(() => setPaperTradeState({ loading: false, success: undefined }), 3000);
-        setSelectedToken(null); // Close modal on success
-      } else {
-        setPaperTradeState({ loading: false, error: 'Trade failed' });
-      }
-    } catch (error) {
-      setPaperTradeState({ loading: false, error: error instanceof Error ? error.message : 'Trade failed' });
-    }
   };
 
   const handleRunScreening = async () => {
@@ -479,38 +458,11 @@ export default function TokenScannerClient() {
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
-                  {screeningState.loading ? 'Screening…' : screeningState.success ? 'Screening queued' : screeningState.error ? 'Retry screening' : 'Run screening'}
+                  {screeningState.loading ? 'Sending to OpenBot…' : screeningState.success ? 'Sent to OpenBot' : screeningState.error ? 'Retry OpenBot dispatch' : 'Send to OpenBot'}
                 </button>
-                <button 
-                  onClick={handlePaperTrade}
-                  disabled={paperTradeState.loading}
-                  className={clsx(
-                    'flex-1 px-4 py-3 rounded-xl flex items-center justify-center gap-2 text-hive-bg font-medium transition-all',
-                    paperTradeState.loading 
-                      ? 'opacity-50 cursor-not-allowed' 
-                      : 'bg-gradient-to-r from-cyan to-purple hover:opacity-90',
-                    paperTradeState.success && 'bg-gradient-to-r from-green to-emerald',
-                    paperTradeState.error && 'bg-gradient-to-r from-red to-orange'
-                  )}>
-                  {paperTradeState.loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {paperTradeState.success && <CheckCircle className="w-4 h-4" />}
-                  {paperTradeState.error && <AlertCircle className="w-4 h-4" />}
-                  {!paperTradeState.loading && !paperTradeState.success && !paperTradeState.error && (
-                    <>
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                        <path d="M3 5v14a2 2 0 0 0 2 2h16v-4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                        <path d="M3 11h18" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                      Paper Trade
-                    </>
-                  )}
-                  {paperTradeState.success && 'Trade Executed!'}
-                  {paperTradeState.error && 'Failed'}
-                  {paperTradeState.loading && 'Processing...'}
-                </button>
+
               </div>
-              <p className="px-1 pt-2 text-[10px] text-hive-textDim">Runs the current backend screening rules. The OpenBot agent team is not connected yet.</p>
+              <p className="px-1 pt-2 text-[10px] text-hive-textDim">OpenBot’s eight specialists make the analysis and trading decision. Hive only executes an approved paper order after backend risk checks.</p>
             </div>
           </div>
         </div>
