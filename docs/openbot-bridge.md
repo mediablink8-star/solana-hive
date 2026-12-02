@@ -9,6 +9,8 @@ Set these variables on the Render backend:
 - `API_SECRET`: existing dashboard/backend API secret (at least 32 characters).
 - `OPENBOT_BRIDGE_SECRET`: a separate random secret of at least 32 characters. Use this only in the local Windows bridge; never put it in browser code.
 - `OPENBOT_COORDINATOR_ID`: exact OpenBot coordinator ID. Defaults to `jarvis`.
+- `DATA_DIR`: path to the Render persistent-disk mount used for the JSON database.
+- `DURABLE_STORAGE_CONFIRMED=1`: set only after the Render disk is mounted at `DATA_DIR`; otherwise the readiness API correctly reports durable storage as unconfirmed.
 
 The OpenBot endpoints accept `OPENBOT_BRIDGE_SECRET` as a Bearer token. Dashboard endpoints continue to use `API_SECRET`.
 
