@@ -177,12 +177,14 @@ async function runAgent(agent, prompt) {
 async function collectVotes(task) {
   const votes = new Array(AGENTS.length);
   let next = 0;
+  let workerFailure = null;
   async function worker() {
-    while (true) {
+    while (!workerFailure) {
       const index = next++;
       if (index >= AGENTS.length) return;
       const agent = AGENTS[index];
-      votes[index] = await runAgent(agent, specialistPrompt(task, agent));
+      try { votes[index] = await runAgent(agent, specialistPrompt(task, agent)); }
+      catch (error) { workerFailure = error; throw error; }
     }
   }
   const outcomes = await Promise.allSettled(Array.from({ length:Math.min(CONFIG.specialistConcurrency, AGENTS.length) }, () => worker()));
