@@ -322,7 +322,7 @@ class ApiClient {
   }> {
     try {
       const [health, openbot] = await Promise.all([
-        this.request<{ status: string; authConfigured?: boolean }>('/health'),
+        this.request<{ status: string; authConfigured?: boolean; durableStorageConfigured?: boolean }>('/health'),
         this.getOpenBotStatus(),
       ]);
       return {
@@ -330,7 +330,7 @@ class ApiClient {
         liveExecutionEnabled: false,
         agentRuntime: openbot.status === 'connected' ? 'OPENBOT_CONNECTED' : 'OPENBOT_DISCONNECTED',
         externalAgentBridgeConfigured: openbot.bridgeSecretConfigured,
-        durableStorageConfirmed: health.status === 'ok',
+        durableStorageConfirmed: health.durableStorageConfigured === true,
       };
     } catch {
       return {
