@@ -3,7 +3,7 @@ export interface Token {
   symbol: string;
   name: string;
   price: number;
-  liquidity: number;
+  liquidity: number | null;
   updated_at: string;
   volume24h?: number;
   priceChange24h?: number;
@@ -16,6 +16,8 @@ export interface Token {
   organicScore?: number;
   isVerified?: boolean;
   source?: string;
+  marketDataStatus?: 'verified' | 'unverified' | 'awaiting_market_data';
+  discoveryStatus?: string;
   dexId?: string;
   pairAddress?: string | null;
   txns24h?: { buys?: number; sells?: number };
