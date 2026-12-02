@@ -83,7 +83,7 @@ function makeDigitalSpider(color: THREE.Color) {
   // Large oval abdomen with visible translucent shell, latitude/longitude mesh
   // and luminous transverse bands, matching the reference creature's silhouette.
   const abdomen = new THREE.Group();
-  abdomen.position.set(0, -0.5, -0.16);
+  abdomen.position.set(0, 0.48, -0.16);
   const abdomenShell = new THREE.Mesh(new THREE.SphereGeometry(0.78, 28, 22), shell);
   abdomenShell.scale.set(0.82, 1.18, 0.72);
   abdomen.add(abdomenShell);
@@ -115,7 +115,7 @@ function makeDigitalSpider(color: THREE.Color) {
 
   // Compact front body: layered thorax, luminous dorsal circuitry and head.
   const thorax = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 2), shell);
-  thorax.position.set(0, 0.22, 0.04);
+  thorax.position.set(0, -0.08, 0.04);
   thorax.scale.set(0.92, 0.82, 0.72);
   spider.add(thorax);
   const thoraxWire = new THREE.Mesh(new THREE.IcosahedronGeometry(0.435, 1), wireMat);
@@ -123,29 +123,29 @@ function makeDigitalSpider(color: THREE.Color) {
   thoraxWire.scale.copy(thorax.scale);
   spider.add(thoraxWire);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.29, 18, 14), shell);
-  head.position.set(0, 0.62, 0.02);
+  head.position.set(0, -0.53, 0.02);
   head.scale.set(0.92, 0.72, 0.8);
   spider.add(head);
   const brain = new THREE.Mesh(new THREE.TorusKnotGeometry(0.13, 0.018, 48, 6, 2, 5), energyMat);
-  brain.position.set(0, 0.31, 0.43);
+  brain.position.set(0, -0.13, 0.43);
   brain.rotation.x = Math.PI / 2;
   spider.add(brain);
 
   // Multiple tiny optics, mandibles and sensory whiskers.
   for (const side of [-1, 1]) {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), energyMat);
-    eye.position.set(side * 0.13, 0.68, 0.25);
+    eye.position.set(side * 0.13, -0.48, 0.25);
     spider.add(eye);
     const fang = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.22, 7), filamentMat);
-    fang.position.set(side * 0.11, 0.39, 0.25);
+    fang.position.set(side * 0.11, -0.73, 0.25);
     fang.rotation.x = Math.PI;
     fang.rotation.z = side * 0.18;
     spider.add(fang);
     for (let whisker = 0; whisker < 3; whisker++) {
       const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(side * 0.12, 0.48, 0.22),
-        new THREE.Vector3(side * (0.25 + whisker * 0.04), 0.36 - whisker * 0.07, 0.28),
-        new THREE.Vector3(side * (0.32 + whisker * 0.07), 0.22 - whisker * 0.1, 0.22),
+        new THREE.Vector3(side * 0.12, -0.58, 0.22),
+        new THREE.Vector3(side * (0.25 + whisker * 0.04), -0.68 - whisker * 0.07, 0.28),
+        new THREE.Vector3(side * (0.32 + whisker * 0.07), -0.82 - whisker * 0.1, 0.22),
       ]);
       spider.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.008, 4, false), filamentMat));
     }
@@ -157,12 +157,12 @@ function makeDigitalSpider(color: THREE.Color) {
   for (const side of [-1, 1]) {
     for (let pair = 0; pair < 4; pair++) {
       const anchor = new THREE.Group();
-      anchor.position.set(side * 0.28, 0.18 - pair * 0.13, pair < 2 ? 0.12 : -0.08);
+      anchor.position.set(side * 0.3, -0.08 - pair * 0.08, pair < 2 ? 0.12 : -0.08);
       spider.add(anchor);
 
       const upperLength = 0.9 + (pair % 2) * 0.12;
       const upper = makeBone(anchor, upperLength, 0.043, shell);
-      upper.rotation.z = side * (0.68 + pair * 0.12);
+      upper.rotation.z = -side * (0.78 + pair * 0.1);
       const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), jointMat);
       shoulder.position.set(0, 0, 0.025);
       anchor.add(shoulder);
@@ -183,7 +183,7 @@ function makeDigitalSpider(color: THREE.Color) {
 
       const lowerLength = 1.28 + (pair % 2) * 0.16;
       const lower = makeBone(knee, lowerLength, 0.028, filamentMat);
-      lower.rotation.z = side * (0.48 + pair * 0.08) + 0.18;
+      lower.rotation.z = -side * (2.28 + pair * 0.055);
       const foot = new THREE.Group();
       foot.position.y = lowerLength;
       lower.add(foot);
@@ -208,7 +208,7 @@ function makeDigitalSpider(color: THREE.Color) {
 
   // A subtle halo, not a bulky glowing ball.
   const core = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), energyMat);
-  core.position.set(0, 0.24, 0.49);
+  core.position.set(0, -0.1, 0.49);
   spider.add(core);
   const aura = new THREE.Mesh(new THREE.SphereGeometry(1.55, 16, 12), new THREE.MeshBasicMaterial({
     color: violet, transparent: true, opacity: 0.055, side: THREE.BackSide,
@@ -353,7 +353,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       mesh.userData.nodeId = node.id; group.add(mesh);
       const halo = new THREE.Mesh(new THREE.SphereGeometry(3.3, 20, 20), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
       group.add(halo);
-      const spider = makeDigitalSpider(color); spider.position.set(0, -1.65, 0.25); spider.scale.setScalar(1.12); group.add(spider);
+      const spider = makeDigitalSpider(color); spider.position.set(0, -1.65, 0.25); spider.scale.setScalar(1.38); group.add(spider);
       const label = makeLabel(node); label.position.set(0, 5.2, 0); group.add(label);
       group.userData = { nodeId: node.id, mesh, material, halo, label, spider };
       scene.add(group); nodeGroups.push(group); clickable.push(mesh);
@@ -422,8 +422,8 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
           // Opposing leg pairs alternate; the tibia folds on the recovery stroke.
           const gait = Math.sin(t * speed + leg.phase);
           const lift = Math.max(0, Math.cos(t * speed + leg.phase));
-          leg.upper.rotation.z = leg.side * (0.68 + leg.pair * 0.12) + gait * stride;
-          leg.lower.rotation.z = leg.side * (0.48 + leg.pair * 0.08) + 0.18 - lift * (node.state === 'idle' ? 0.035 : 0.16);
+          leg.upper.rotation.z = -leg.side * (0.78 + leg.pair * 0.1) + gait * stride;
+          leg.lower.rotation.z = -leg.side * (2.28 + leg.pair * 0.055) + lift * (node.state === 'idle' ? 0.035 : 0.16);
         });
         d.spider.userData.core.material.opacity = 0.65 + (Math.sin(t * 4 + i) + 1) * 0.17;
         d.spider.userData.aura.material.opacity = node.state === 'idle' ? 0.045 : 0.12 + (Math.sin(t * 3 + i) + 1) * 0.035;
