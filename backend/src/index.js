@@ -392,21 +392,59 @@ function findToken(mint) {
 function openPositions() { return db.positions.filter(p => p.status === "open" && p.qty > 0); }
 function publicPosition(p) {
   const token = findToken(p.mint);
-  const price = num(token?.priceSol, p.entry_price);
-  const value = p.qty * price;
-  const cost = num(p.sol_invested) * (p.qty / (p.original_qty || p.qty || 1));
-  const pnl = value - cost;
-  return { ...p, symbol:token?.symbol || p.symbol || "UNKNOWN", current_price:price, market_value:round(value), unrealized_pnl:round(pnl), unrealized_pnl_pct:cost ? round(pnl/cost*100,4) : 0 };
+  const hasFreshMark = Boolean(token && num(token.priceSol) > 0);
+  const price = hasFreshMark ? num(token.priceSol) : null;
+  const value = hasFreshMark ? num(p.qty) * price : null;
+  const cost = num(p.sol_invested) * (num(p.qty) / (num(p.original_qty) || num(p.qty) || 1));
+  const pnl = hasFreshMark ? value - cost : null;
+  return {
+    ...p,
+    symbol:token?.symbol || p.symbol || "UNKNOWN",
+    current_price:price,
+    market_value:value === null ? null : round(value),
+    unrealized_pnl:pnl === null ? null : round(pnl),
+    unrealized_pnl_pct:pnl === null || !cost ? null : round(pnl/cost*100,4),
+    mark_status:hasFreshMark ? "available" : "unavailable",
+    mark_updated_at:token?.updated_at || null,
+    mark_source:token?.source || null
+  };
+}
+function portfolioMark() {
+  const open = openPositions().map(publicPosition);
+  const priced = open.filter(p => p.mark_status === "available");
+  const marketValue = priced.reduce((sum,p) => sum + num(p.market_value), 0);
+  const unrealized = priced.reduce((sum,p) => sum + num(p.unrealized_pnl), 0);
+  const unpricedPositions = open.length - priced.length;
+  const realizedPnl = db.positions.reduce((sum,p) => sum + num(p.realized_pnl),0);
+  return {
+    openPositions:open,
+    availableBalance:round(num(db.portfolio_config.balance)),
+    marketValue:unpricedPositions ? null : round(marketValue),
+    totalEquity:unpricedPositions ? null : round(num(db.portfolio_config.balance) + marketValue),
+    unrealizedPnl:unpricedPositions ? null : round(unrealized),
+    realizedPnl:round(realizedPnl),
+    totalPnl:unpricedPositions ? null : round(realizedPnl + unrealized),
+    unpricedPositions,
+    pricedPositions:priced.length,
+    marketDataUpdatedAt:freshTokens().reduce((latest,t) => !latest || Date.parse(t.updated_at)>Date.parse(latest) ? t.updated_at : latest,null),
+    scanner:{ ...scannerStatus }
+  };
 }
 function createSnapshot() {
   const cfg = db.portfolio_config;
+  const mark = portfolioMark();
   const open = openPositions();
-  const marketValue = open.reduce((sum,p) => sum + num(p.qty) * num(findToken(p.mint)?.priceSol, p.entry_price), 0);
-  const cost = open.reduce((sum,p) => sum + num(p.sol_invested) * (num(p.qty)/(num(p.original_qty)||num(p.qty)||1)), 0);
-  const equity = round(num(cfg.balance) + marketValue);
-  const previousPeak = db.snapshots.reduce((peak,s) => Math.max(peak,num(s.equity,num(s.balance))), num(cfg.initial_balance,1));
-  const peak = Math.max(previousPeak,equity);
-  const snapshot = { id:Date.now(), ts:now(), balance:round(cfg.balance), equity, unrealizedPnl:round(marketValue-cost), pnl:round(equity-num(cfg.initial_balance,1)), drawdown:peak>0?round((peak-equity)/peak,6):0, tokens:freshTokens().length, positions:open.length };
+  const equity = mark.totalEquity;
+  const previousPeak = db.snapshots.reduce((peak,s) => s.equity === null || s.equity === undefined ? peak : Math.max(peak,num(s.equity)), num(cfg.initial_balance,1));
+  const peak = equity === null ? previousPeak : Math.max(previousPeak,equity);
+  const snapshot = {
+    id:Date.now(), ts:now(), balance:round(cfg.balance), equity,
+    unrealizedPnl:mark.unrealizedPnl,
+    pnl:equity === null ? null : round(equity-num(cfg.initial_balance,1)),
+    drawdown:equity === null || !(peak>0) ? null : round((peak-equity)/peak,6),
+    tokens:freshTokens().length, positions:open.length,
+    unpricedPositions:mark.unpricedPositions
+  };
   db.snapshots.push(snapshot);
   db.snapshots = db.snapshots.slice(-1000);
   saveDb();
@@ -586,10 +624,12 @@ async function scanTokens() {
   scannerStatus.scanned = scanned.length;
   console.log("Market scan completed:", { scanned:scanned.length, source });
   recordEvent("scan_completed", { scanned:scanned.length, source });
-  broadcast({ type:"scan", payload:{ scanned:scanned.length, source }, timestamp:now() });
+  broadcast({ type:"scan", payload:{ scanned:scanned.length, source, updatedAt:scannerStatus.lastSuccessAt }, timestamp:now() });
+  broadcast({ type:"market_update", payload:{ tokens:scanned, scanner:{ ...scannerStatus } }, timestamp:now() });
   const riskExits = evaluateRiskExits();
   if (riskExits.length) console.log("Automatic paper risk exits:", riskExits);
   createSnapshot();
+  broadcastPnLUpdate();
   return scanned.length;
 }
 
@@ -879,7 +919,7 @@ app.post("/partial-exit", (req,res) => {
 });
 app.post("/risk-veto", (req,res) => { const mint=String(req.body?.mint||""); const decision={id:Date.now(),mint,agent:"Risk Manager",findings:String(req.body?.reason||"Manual risk veto"),confidence:100,recommendation:"REJECT",created_at:now()}; db.decisions.push(decision); saveDb(); res.json({vetoed:true,mint}); });
 
-app.get("/portfolio", (_req,res) => res.json({config:db.portfolio_config,openPositions:openPositions().map(publicPosition)}));
+app.get("/portfolio", (_req,res) => res.json({ config:db.portfolio_config, ...portfolioMark() }));
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
 app.get("/trade-history", (_req,res) => res.json(db.positions.slice().reverse()));
 app.get("/portfolio/reconciliation", (_req,res) => {
@@ -892,13 +932,15 @@ app.get("/performance", (_req,res) => {
   const closed=db.positions.filter(p=>p.status==="closed");
   const wins=closed.filter(p=>num(p.realized_pnl)>0), losses=closed.filter(p=>num(p.realized_pnl)<0);
   const realized=db.positions.reduce((s,p)=>s+num(p.realized_pnl),0);
-  const unrealized=openPositions().reduce((s,p)=>s+publicPosition(p).unrealized_pnl,0);
+  const marks=openPositions().map(publicPosition);
+  const unrealizedComplete=marks.every(p=>p.mark_status==="available");
+  const unrealized=unrealizedComplete?marks.reduce((s,p)=>s+num(p.unrealized_pnl),0):null;
   const grossWins=wins.reduce((s,p)=>s+num(p.realized_pnl),0), grossLoss=Math.abs(losses.reduce((s,p)=>s+num(p.realized_pnl),0));
   const fees=db.positions.reduce((s,p)=>s+num(p.entry_fee)+num(p.exit_fee),0);
   const slippageCost=db.ledger.reduce((s,e)=>s+num(e.reference?.slippageCost),0);
   const maxDrawdown=db.snapshots.reduce((m,s)=>Math.max(m,num(s.drawdown)),0)*100;
   const totalTrades=db.positions.length;
-  res.json({totalRealizedPnl:round(realized),totalUnrealizedPnl:round(unrealized),netROI:db.portfolio_config.initial_balance?round((realized+unrealized)/db.portfolio_config.initial_balance*100,3):0,winRate:closed.length?round(wins.length/closed.length*100,2):0,avgProfit:wins.length?round(grossWins/wins.length):0,avgLoss:losses.length?round(-grossLoss/losses.length):0,maxDrawdown:round(maxDrawdown,3),profitFactor:grossLoss?round(grossWins/grossLoss,3):grossWins?null:0,totalTrades,winningTrades:wins.length,losingTrades:losses.length,feesPaid:round(fees),slippageCost:round(slippageCost)});
+  res.json({totalRealizedPnl:round(realized),totalUnrealizedPnl:unrealized===null?null:round(unrealized),unrealizedComplete,netROI:unrealizedComplete&&db.portfolio_config.initial_balance?round((realized+unrealized)/db.portfolio_config.initial_balance*100,3):null,winRate:closed.length?round(wins.length/closed.length*100,2):0,avgProfit:wins.length?round(grossWins/wins.length):0,avgLoss:losses.length?round(-grossLoss/losses.length):0,maxDrawdown:round(maxDrawdown,3),profitFactor:grossLoss?round(grossWins/grossLoss,3):grossWins?null:0,totalTrades,winningTrades:wins.length,losingTrades:losses.length,feesPaid:round(fees),slippageCost:round(slippageCost)});
 });
 app.get("/performance/agents", (_req,res) => {
   const names=[...new Set(db.decisions.map(d=>d.agent))];
