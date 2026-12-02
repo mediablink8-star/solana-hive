@@ -28,6 +28,15 @@ function makeLabel(node: SpiderNode) {
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
   sprite.scale.set(15, 3.75, 1);
+  sprite.userData.currentState = node.state;
+  sprite.userData.setState = (state: SpiderNode['state']) => {
+    ctx.clearRect(150, 84, 212, 34);
+    ctx.font = 'bold 17px monospace';
+    ctx.fillStyle = '#' + (STATE_COLORS[state] || 0x67e8f9).toString(16).padStart(6, '0');
+    ctx.fillText(state.toUpperCase(), 256, 105);
+    texture.needsUpdate = true;
+    sprite.userData.currentState = state;
+  };
   return sprite;
 }
 
@@ -467,6 +476,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       nodeGroups.forEach((g, i) => {
         const d = g.userData, node = nodeById.get(d.nodeId);
         if (!node) return;
+        if (d.label.userData.currentState !== node.state) d.label.userData.setState(node.state);
         d.mesh.rotation.y += dt * 0.12; d.mesh.rotation.x += dt * 0.04;
         d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
         d.orbit.rotation.z += dt * (node.state === 'idle' ? 0.08 : 0.24);
