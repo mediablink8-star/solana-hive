@@ -242,14 +242,42 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
 
   useEffect(() => {
     const store = useSpiderStore.getState();
-    const map: Record<string, SpiderNode['state']> = {
-      analyzing: 'thinking', communicating: 'communicating', approving: 'approving',
-      rejecting: 'rejecting', executing: 'executing',
+    const stateByStatus: Record<string, SpiderNode['state']> = {
+      active: 'thinking',
+      analyzing: 'thinking',
+      thinking: 'thinking',
+      communicating: 'communicating',
+      approving: 'approving',
+      approved: 'approving',
+      rejecting: 'rejecting',
+      rejected: 'rejecting',
+      executing: 'executing',
+      trading: 'executing',
+      idle: 'idle',
+      waiting: 'idle',
+    };
+    // Backend agent IDs are database UUIDs; the visual topology uses stable
+    // role slugs. Match by role/name so real runtime state reaches each spider.
+    const nodeByRole: Record<string, string> = {
+      token_scout: 'token-scout',
+      rug_detector: 'rug-detector',
+      technical_analyst: 'technical-analyst',
+      social_intelligence: 'social-intelligence',
+      strategy_analyst: 'strategy-analyst',
+      risk_manager: 'risk-manager',
+      execution_trader: 'execution-trader',
+      portfolio_manager: 'portfolio-manager',
     };
     agents.forEach((agent) => {
-      const current = store.nodes.find((n) => n.id === agent.id);
-      const next = map[agent.status] || 'idle';
-      if (current && current.state !== next) store.updateNodeState(agent.id, next);
+      const role = (agent.role || agent.name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\s-]+/g, '_');
+      const nodeId = nodeByRole[role];
+      if (!nodeId) return;
+      const next = stateByStatus[String(agent.status || '').toLowerCase()] || 'idle';
+      const current = store.nodes.find((node) => node.id === nodeId);
+      if (current && current.state !== next) store.updateNodeState(nodeId, next);
     });
   }, [agents]);
 
