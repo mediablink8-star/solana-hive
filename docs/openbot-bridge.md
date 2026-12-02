@@ -38,19 +38,19 @@ Example result:
   "rationale": "Wait for stronger buy pressure and verified holder distribution.",
   "proposedTradeSol": 0,
   "votes": [
-    { "agent": "Token Scout", "role": "token_scout", "recommendation": "HOLD", "confidence": 70, "findings": "..." },
-    { "agent": "Rug Detector", "role": "rug_detector", "recommendation": "HOLD", "confidence": 80, "findings": "..." },
-    { "agent": "Technical Analyst", "role": "technical_analyst", "recommendation": "HOLD", "confidence": 65, "findings": "..." },
-    { "agent": "Social Intelligence", "role": "social_intelligence", "recommendation": "HOLD", "confidence": 40, "findings": "..." },
-    { "agent": "Strategy Analyst", "role": "strategy_analyst", "recommendation": "HOLD", "confidence": 72, "findings": "..." },
-    { "agent": "Risk Manager", "role": "risk_manager", "recommendation": "HOLD", "confidence": 90, "findings": "..." },
-    { "agent": "Execution Trader", "role": "execution_trader", "recommendation": "HOLD", "confidence": 60, "findings": "..." },
-    { "agent": "Portfolio Manager", "role": "portfolio_manager", "recommendation": "HOLD", "confidence": 75, "findings": "..." }
+    { "agent": "Token Scout", "role": "token_scout", "evidence": ["Add source-specific observations or explicitly state which evidence is unavailable."], "recommendation": "HOLD", "confidence": 70, "findings": "..." },
+    { "agent": "Rug Detector", "role": "rug_detector", "evidence": ["Add source-specific observations or explicitly state which evidence is unavailable."], "recommendation": "HOLD", "confidence": 80, "findings": "..." },
+    { "agent": "Technical Analyst", "role": "technical_analyst", "evidence": ["Add source-specific observations or explicitly state which evidence is unavailable."], "recommendation": "HOLD", "confidence": 65, "findings": "..." },
+    { "agent": "Social Intelligence", "role": "social_intelligence", "evidence": ["Add source-specific observations or explicitly state which evidence is unavailable."], "recommendation": "HOLD", "confidence": 40, "findings": "..." },
+    { "agent": "Strategy Analyst", "role": "strategy_analyst", "evidence": ["Add source-specific observations or explicitly state which evidence is unavailable."], "recommendation": "HOLD", "confidence": 72, "findings": "..." },
+    { "agent": "Risk Manager", "role": "risk_manager", "evidence": ["Add source-specific observations or explicitly state which evidence is unavailable."], "recommendation": "HOLD", "confidence": 90, "findings": "..." },
+    { "agent": "Execution Trader", "role": "execution_trader", "evidence": ["Add source-specific observations or explicitly state which evidence is unavailable."], "recommendation": "HOLD", "confidence": 60, "findings": "..." },
+    { "agent": "Portfolio Manager", "role": "portfolio_manager", "evidence": ["Add source-specific observations or explicitly state which evidence is unavailable."], "recommendation": "HOLD", "confidence": 75, "findings": "..." }
   ]
 }
 ```
 
-The result must contain exactly one vote for each listed role. Each vote needs a non-empty `findings` field. Recommendations are `BUY`, `HOLD`, or `REJECT`.
+The result must contain exactly one vote for each listed role. Each vote needs non-empty `findings` and at least one `evidence` item; when a data source is unavailable, state that explicitly instead of inventing a signal. Recommendations are `BUY`, `HOLD`, or `REJECT`. A final BUY requires Jarvis confidence of at least 65, Risk Manager confidence of at least 60 without a REJECT, and Execution Trader confidence of at least 65 with a BUY.
 
 ## Order authorization
 
