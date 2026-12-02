@@ -413,7 +413,7 @@ export function useAnalysisCycle() {
   const runAnalysis = useCallback(async (mint: string) => {
     try {
       const result = await api.runAnalysisCycle(mint);
-      addNotification({ type: 'success', message: `Analysis cycle started for ${mint}` });
+      addNotification({ type: 'success', message: `Analysis task queued for OpenBot: ${mint}` });
       return result;
     } catch (error) {
       console.error('Failed to run analysis:', error);

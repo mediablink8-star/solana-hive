@@ -83,6 +83,18 @@ export interface SystemReadiness {
   durableStorageConfirmed: boolean;
 }
 
+export interface OpenBotStatus {
+  enabled: boolean;
+  status: 'connected' | 'awaiting_connection' | 'disconnected' | 'paused';
+  coordinatorId: string;
+  lastHeartbeatAt: string | null;
+  pendingTasks: number;
+  claimedTasks: number;
+  completedTasks: number;
+  bridgeSecretConfigured: boolean;
+  tradingPaused: boolean;
+}
+
 export interface RugCheckSecurityReport {
   status: 'ok' | 'stale' | 'unavailable';
   error?: string;
@@ -208,10 +220,14 @@ class ApiClient {
   }
 
   async runAnalysisCycle(mint: string) {
-    return this.request<{ ok: boolean; mint: string; agents: number }>('/analysis-cycle', {
+    return this.request<{ ok: boolean; queued: boolean; duplicate?: boolean; taskId: string; status: string; assignedTo: string }>('/analysis-cycle', {
       method: 'POST',
       body: JSON.stringify({ mint }),
     });
+  }
+
+  async getOpenBotStatus(): Promise<OpenBotStatus> {
+    return this.request<OpenBotStatus>('/openbot/status');
   }
 
   // Portfolio
@@ -305,16 +321,16 @@ class ApiClient {
     durableStorageConfirmed: boolean;
   }> {
     try {
-      const [health, agents] = await Promise.all([
-        this.request<{ status: string; time: string }>('/health'),
-        this.request<{ id: string; name: string; role: string; status: string }[]>('/agents'),
+      const [health, openbot] = await Promise.all([
+        this.request<{ status: string; authConfigured?: boolean; durableStorageConfigured?: boolean }>('/health'),
+        this.getOpenBotStatus(),
       ]);
       return {
         paperTradingOnly: true,
         liveExecutionEnabled: false,
-        agentRuntime: agents.length > 0 ? 'BACKEND_REGISTRY' : 'NOT_CONFIGURED',
-        externalAgentBridgeConfigured: false,
-        durableStorageConfirmed: health.status === 'ok',
+        agentRuntime: openbot.status === 'connected' ? 'OPENBOT_CONNECTED' : 'OPENBOT_DISCONNECTED',
+        externalAgentBridgeConfigured: openbot.bridgeSecretConfigured,
+        durableStorageConfirmed: health.durableStorageConfigured === true,
       };
     } catch {
       return {
@@ -328,60 +344,7 @@ class ApiClient {
   }
 
   async getRiskStatus(): Promise<RiskStatus> {
-    try {
-      const [portfolio, config] = await Promise.all([
-        this.request<{ config: { initial_balance: number; max_positions: number; max_alloc: number; stop_loss: number; take_profit: number }; openPositions: any[] }>('/portfolio'),
-        this.request<{ initial_balance: number; max_positions: number; max_alloc: number; stop_loss: number; take_profit: number }>('/portfolio/config'),
-      ]);
-      
-      const initialCapital = config.initial_balance || 0;
-      const deployed = portfolio.config.initial_balance * config.max_alloc; // approximate
-      const exposurePct = initialCapital > 0 ? deployed / initialCapital * 100 : 0;
-      const openExposure = deployed;
-      const maxExposure = initialCapital;
-      
-      return {
-        totalExposurePct: exposurePct,
-        positionCount: portfolio.openPositions.length,
-        maxPositions: config.max_positions,
-        maxAllocPct: config.max_alloc * 100,
-        stopLossPct: config.stop_loss * 100,
-        takeProfitPct: config.take_profit * 100,
-        breached: false,
-        breachedRules: [],
-        canOpenTrade: true,
-        tradingPaused: false,
-        maxRiskPerTrade: initialCapital * 0.005,
-        dailyLossLimitSol: initialCapital * 0.02,
-        dailyNetPnl: 0,
-        weeklyLossLimitSol: initialCapital * 0.05,
-        weeklyNetPnl: 0,
-        openExposure,
-        maxExposure,
-        blockedReasons: [],
-      };
-    } catch {
-      return {
-        totalExposurePct: 0,
-        positionCount: 0,
-        maxPositions: 5,
-        maxAllocPct: 10,
-        stopLossPct: 15,
-        takeProfitPct: 30,
-        breached: false,
-        breachedRules: [],
-        canOpenTrade: true,
-        tradingPaused: false,
-        maxRiskPerTrade: null,
-        dailyLossLimitSol: null,
-        dailyNetPnl: null,
-        weeklyLossLimitSol: null,
-        weeklyNetPnl: null,
-        openExposure: 0,
-        maxExposure: 0,
-        blockedReasons: [],
-      };
-    }
+    return this.request<RiskStatus>('/risk/status');
   }
 
   async resumePaperTrading(): Promise<{ ok: boolean }> {

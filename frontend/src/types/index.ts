@@ -123,12 +123,13 @@ export interface AgentPerformance {
   buyRecommendations: number;
   holdRecommendations: number;
   rejectRecommendations: number;
-  successfulPredictions: number;
-  failedPredictions: number;
-  avgReturn: number;
-  avgReturnAfterFees: number;
-  accuracyByCondition: Record<string, number>;
-  strategyPerformance: Record<string, number>;
+  successfulPredictions: number | null;
+  failedPredictions: number | null;
+  avgReturn: number | null;
+  avgReturnAfterFees: number | null;
+  accuracyByCondition: Record<string, number> | null;
+  strategyPerformance: Record<string, number> | null;
+  dataStatus?: 'measured' | 'not_measured';
 }
 
 export interface StrategyPerformance {
@@ -168,7 +169,8 @@ export interface PortfolioReconciliation {
   balance: number;
   ledger: LedgerEntry[];
   openCost?: number;
-  openMarketValue?: number;
+  openMarketValue?: number | null;
+  unpricedPositions?: number;
   ledgerNet?: number;
   reconciled?: boolean;
 }
