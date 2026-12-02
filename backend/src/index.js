@@ -200,7 +200,7 @@ async function runAgentCycle(agent, token) {
       case "execution_trader":
         // Check if we should execute a trade
         const openCount = openPositions().length;
-        const recentBuyDecisions = db.decisions.filter(d => d.recommendation === "BUY" && d.created_at > Date.now() - 300000).length;
+        const recentBuyDecisions = db.decisions.filter(d => d.mint === token.mint && d.recommendation === "BUY" && Number.isFinite(Date.parse(d.created_at)) && Date.now() - Date.parse(d.created_at) <= 300000).length;
         if (openCount < db.portfolio_config.max_positions && recentBuyDecisions >= 3 && token.liquidity > 20000) {
           recommendation = "BUY";
           findings = `Execution signal: ${recentBuyDecisions} recent BUY recommendations, ${openCount}/${db.portfolio_config.max_positions} positions open. Attempting paper trade entry for ${token.symbol}.`;
@@ -591,6 +591,51 @@ async function scanTokens() {
   return scanned.length;
 }
 
+function executePaperTrade(token, source = "analysis") {
+  const cfg = db.portfolio_config;
+  const risk = analyseToken(token);
+  const reject = reason => {
+    const result = { executed:false, status:"blocked", reason, mint:token.mint, source };
+    recordEvent("paper_trade_blocked", result);
+    return result;
+  };
+
+  if (risk.recommendation !== "BUY") return reject("Risk engine did not approve this token");
+  if (!(num(token.priceSol) > 0)) return reject("Missing valid SOL-denominated reference price");
+  if (openPositions().some(position => position.mint === token.mint)) return reject("An open paper position already exists for this token");
+  if (openPositions().length >= num(cfg.max_positions)) return reject("Maximum open positions reached");
+
+  const amount = Math.min(num(cfg.balance), num(cfg.initial_balance) * num(cfg.max_alloc));
+  if (!(amount > 0)) return reject("Insufficient paper SOL balance");
+
+  const slippageRate = 0.005;
+  const feeRate = 0.0025;
+  const execPrice = num(token.priceSol) * (1 + slippageRate);
+  const fee = amount * feeRate;
+  const qty = (amount - fee) / execPrice;
+  if (!Number.isFinite(qty) || qty <= 0) return reject("Calculated paper order quantity is invalid");
+
+  const id = Date.now() + Math.floor(Math.random() * 10000);
+  const position = {
+    id, mint:token.mint, symbol:token.symbol, qty, original_qty:qty,
+    entry_price:execPrice, sol_invested:amount, entry_fee:fee, exit_qty:0,
+    realized_pnl:0, status:"open", created_at:now()
+  };
+  cfg.balance = round(cfg.balance - amount);
+  db.positions.push(position);
+  addLedger("paper_buy", -amount, {
+    positionId:id, mint:token.mint, qty, price:execPrice, fee, slippageRate,
+    slippageCost:round(qty * (execPrice - num(token.priceSol)))
+  });
+  saveDb();
+  recordEvent("paper_trade_opened", { positionId:id, mint:token.mint, amount, qty, source });
+  createSnapshot();
+  const trade = { executed:true, status:"executed", mint:token.mint, positionId:id, amount, qty, source, position:publicPosition(position) };
+  broadcastTrade({ position:publicPosition(position), action:"open", agent:"Solana Hive Paper Executor", source });
+  broadcastPnLUpdate();
+  return trade;
+}
+
 function analyseToken(token) {
   const liq = num(token.liquidity), vol = num(token.volume24h), change = num(token.priceChange24h);
   const buys = num(token.txns24h?.buys), sells = num(token.txns24h?.sells), txns = buys+sells;
@@ -651,15 +696,18 @@ function runAnalysis(mint) {
     ["Social Intelligence", "Social sentiment and holder concentration are not available from the connected market-data feed; no sentiment claim is made.", "HOLD"],
     ["Strategy Analyst", `Deterministic liquidity-volume-momentum score ${a.score}/100.`, a.recommendation],
     ["Risk Manager", a.flags.length ? `Risk review: ${a.flags.join("; ")}.` : "Risk checks passed configured thresholds.", a.recommendation === "REJECT" ? "REJECT" : "HOLD"],
-    ["Execution Trader", "Execution is paper-only. No on-chain transaction or wallet signing is enabled.", "HOLD"],
+    ["Execution Trader", a.recommendation === "BUY" ? "Risk engine approved this BUY candidate; attempting a paper-only order." : "No qualifying BUY candidate; no paper order submitted.", a.recommendation === "BUY" ? "BUY" : "HOLD"],
     ["Portfolio Manager", `Portfolio limit: ${db.portfolio_config.max_positions} open positions; per-trade allocation cap ${Math.round(db.portfolio_config.max_alloc*100)}%.`, "HOLD"]
   ];
   const created = entries.map(([agent,findings,recommendation]) => addDecision(mint,agent,findings,a.confidence,recommendation,a));
   db.agents = db.agents.map(agent => ({ ...agent, status:"idle", lastActivity:now(), latestFindings:created.find(d=>d.agent===agent.name)?.findings || agent.latestFindings }));
   saveDb();
   recordEvent("analysis_completed", { mint, score:a.score, recommendation:a.recommendation });
-  broadcast({ type:"analysis_complete", payload:{ mint, ...a }, timestamp:now() });
-  return { ok:true, mint, ...a, agents:created.length, decisions:created };
+  const execution = a.recommendation === "BUY" ? executePaperTrade(token, "manual_analysis") : {
+    executed:false, status:"not_eligible", reason:"Analysis recommendation was not BUY", mint
+  };
+  broadcast({ type:"analysis_complete", payload:{ mint, ...a, execution }, timestamp:now() });
+  return { ok:true, mint, ...a, execution, agents:created.length, decisions:created };
 }
 
 function requireApiKey(req,res,next) {
