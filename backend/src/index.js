@@ -971,7 +971,9 @@ app.post("/openbot/tasks/:id/result", requireOpenBotKey, (req,res) => {
   if (missingRoles.length || normalizedVotes.length!==requiredRoles.length || presentRoles.size!==requiredRoles.length) {
     return res.status(400).json({error:"OpenBot result must contain exactly one vote from each of the eight specialist roles.",missingRoles});
   }
-  if (normalizedVotes.some(v=>!v.agent || !allowed.includes(v.recommendation) || !v.findings)) return res.status(400).json({error:"Each agent vote needs a name, valid recommendation, and findings."});
+  if (normalizedVotes.some(v=>!v.agent || !allowed.includes(v.recommendation) || !v.findings || !v.evidence.length)) {
+    return res.status(400).json({error:"Each agent vote needs a name, valid recommendation, findings, and at least one evidence item (including an explicit unavailable-data note when applicable)."});
+  }
   const riskVote=normalizedVotes.find(v=>v.role==="risk_manager");
   const executionVote=normalizedVotes.find(v=>v.role==="execution_trader");
   const token=findToken(task.mint);
@@ -994,13 +996,15 @@ app.post("/openbot/tasks/:id/result", requireOpenBotKey, (req,res) => {
   const cfg=db.portfolio_config;
   const maxAmount=Math.min(num(cfg.balance),num(cfg.initial_balance)*num(cfg.max_alloc),num(cfg.max_trade_sol,0.5));
   const hardVeto=backendRisk.recommendation==="REJECT";
-  const specialistApproval=riskVote.recommendation!=="REJECT" && executionVote.recommendation==="BUY";
+  const finalConfidence=Math.max(0,Math.min(100,num(req.body?.confidence)));
+  const specialistApproval=riskVote.recommendation!=="REJECT" && riskVote.confidence>=60 && executionVote.recommendation==="BUY" && executionVote.confidence>=65;
   if (recommendation==="BUY") {
     const reasons=[];
     if (!db.openbot.enabled) reasons.push("OpenBot dispatch is paused");
     if (db.trading_paused) reasons.push("Trading kill switch is active");
     if (hardVeto) reasons.push("Backend hard-risk veto: "+backendRisk.flags.join("; "));
-    if (!specialistApproval) reasons.push("Risk Manager must not veto and Execution Trader must approve");
+    if (!specialistApproval) reasons.push("Risk Manager must not veto (confidence >= 60) and Execution Trader must approve (confidence >= 65)");
+    if (finalConfidence<65) reasons.push("Jarvis final confidence must be at least 65");
     if (!(requestedAmount>0) || requestedAmount>maxAmount+1e-12) reasons.push("proposedTradeSol must be positive and within backend position limits");
     if (reasons.length) {
       decision.status="blocked";
