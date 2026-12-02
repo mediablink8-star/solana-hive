@@ -1133,3 +1133,92 @@ button, a, [role="button"] { -webkit-tap-highlight-color: transparent; }
   .hive-data-table tbody tr { transition: none !important; }
   .hive-crawler { display: none !important; }
 }
+
+
+/* Crawling agents — articulated eight-leg gait and holographic shell detail */
+.hive-crawler { isolation: isolate; }
+.hive-crawler::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  z-index: -2;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(168,85,247,.16), rgba(70,231,245,.045) 42%, transparent 72%);
+  filter: blur(2px);
+  animation: crawler-aura 3.8s ease-in-out infinite;
+}
+.hive-crawler .crawler-trail {
+  position: absolute;
+  left: -13px;
+  top: 14px;
+  width: 15px;
+  height: 2px;
+  border-radius: 50%;
+  background: linear-gradient(90deg, transparent, rgba(70,231,245,.42), rgba(192,132,252,.5));
+  filter: blur(1px);
+  opacity: .8;
+}
+.hive-crawler .crawler-body { z-index: 2; overflow: visible; }
+.hive-crawler .crawler-core {
+  position: absolute;
+  left: 5px;
+  top: 6px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #e8d5ff;
+  box-shadow: 0 0 7px 2px rgba(70,231,245,.82), 0 0 13px rgba(168,85,247,.75);
+  animation: crawler-core-pulse 1.8s ease-in-out infinite;
+}
+.hive-crawler .crawler-shell-line {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 5px;
+  height: 4px;
+  border-top: 1px solid rgba(226,205,255,.55);
+  border-radius: 50%;
+  transform: rotate(-12deg);
+  opacity: .8;
+}
+.hive-crawler .crawler-head { z-index: 3; }
+.hive-crawler .crawler-eye { z-index: 4; }
+.hive-crawler .crawler-leg {
+  z-index: 1;
+  --leg-angle: 0deg;
+  transform: rotate(var(--leg-angle));
+  transform-origin: 0 50%;
+  height: 1.35px;
+  background: linear-gradient(90deg, rgba(192,132,252,.95), rgba(70,231,245,.72));
+  box-shadow: 0 0 5px rgba(168,85,247,.65);
+  animation: leg-step .46s ease-in-out infinite alternate;
+}
+.hive-crawler .leg-1 { --leg-angle: 205deg; animation-delay: 0s; }
+.hive-crawler .leg-2 { --leg-angle: 235deg; animation-delay: .11s; }
+.hive-crawler .leg-3 { --leg-angle: 145deg; animation-delay: .23s; }
+.hive-crawler .leg-4 { --leg-angle: 115deg; animation-delay: .34s; }
+.hive-crawler .leg-5 { --leg-angle: -25deg; animation-delay: .17s; }
+.hive-crawler .leg-6 { --leg-angle: -55deg; animation-delay: .28s; }
+.hive-crawler .leg-7 { --leg-angle: 25deg; animation-delay: .06s; }
+.hive-crawler .leg-8 { --leg-angle: 55deg; animation-delay: .39s; }
+@keyframes leg-step {
+  from { transform: rotate(var(--leg-angle)) scaleX(.9); }
+  to { transform: rotate(calc(var(--leg-angle) + 11deg)) scaleX(.72); }
+}
+@keyframes crawler-aura {
+  0%, 100% { opacity: .55; transform: scale(.92); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+@keyframes crawler-core-pulse {
+  0%, 100% { opacity: .7; transform: scale(.8); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+.crawler-state-idle .crawler-core { background: #c7b5dc; box-shadow: 0 0 6px rgba(192,132,252,.55); }
+.crawler-state-executing .crawler-core,
+.crawler-state-approving .crawler-core { background: #d7fff0; box-shadow: 0 0 8px 2px rgba(57,230,163,.85); }
+.crawler-state-rejecting .crawler-core { background: #ffe0e8; box-shadow: 0 0 8px 2px rgba(255,113,141,.8); }
+.crawler-tag { border-color: rgba(192,132,252,.34); background: rgba(8,5,16,.92); box-shadow: 0 0 18px rgba(168,85,247,.08); }
+@media (prefers-reduced-motion: reduce) {
+  .hive-crawler::before, .hive-crawler .crawler-core { animation: none !important; }
+  .hive-crawler .crawler-leg { animation: none !important; }
+}
