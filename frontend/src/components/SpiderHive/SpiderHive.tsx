@@ -253,9 +253,18 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
     const store = useSpiderStore.getState();
     const stateByStatus: Record<string, SpiderNode['state']> = {
       active: 'thinking',
+      busy: 'thinking',
+      working: 'thinking',
+      running: 'thinking',
+      processing: 'thinking',
+      researching: 'thinking',
+      scanning: 'thinking',
+      evaluating: 'thinking',
+      monitoring: 'thinking',
       analyzing: 'thinking',
       thinking: 'thinking',
       communicating: 'communicating',
+      sending: 'communicating',
       approving: 'approving',
       approved: 'approving',
       rejecting: 'rejecting',
@@ -264,6 +273,8 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       trading: 'executing',
       idle: 'idle',
       waiting: 'idle',
+      queued: 'idle',
+      sleeping: 'idle',
     };
     // Backend agent IDs are database UUIDs; the visual topology uses stable
     // role slugs. Match by role/name so real runtime state reaches each spider.
