@@ -916,12 +916,18 @@ app.get("/openbot/status", (_req,res) => res.json({
 app.post("/openbot/heartbeat", requireOpenBotKey, (req,res) => {
   const agentId=String(req.body?.agentId || "").trim();
   if (!agentId || agentId !== String(db.openbot.coordinatorId || "jarvis")) return res.status(403).json({error:"Heartbeat agent does not match configured OpenBot coordinator."});
+  const taskId=String(req.body?.taskId || "");
+  if (taskId) {
+    const activeTask=db.openbot_tasks.find(item=>item.id===taskId && item.assignedTo===agentId && item.status==="claimed");
+    if (!activeTask) return res.status(409).json({error:"Heartbeat taskId is not an active task claimed by this coordinator."});
+    activeTask.leaseExpiresAt=new Date(Date.now()+120000).toISOString();
+  }
   db.openbot.lastHeartbeatAt=now();
   db.openbot.status="connected";
   db.openbot.lastError=null;
   saveDb();
-  broadcast({type:"openbot_status",payload:{status:"connected",agentId,lastHeartbeatAt:db.openbot.lastHeartbeatAt},timestamp:now()});
-  res.json({ok:true,status:"connected",serverTime:now()});
+  broadcast({type:"openbot_status",payload:{status:"connected",agentId,lastHeartbeatAt:db.openbot.lastHeartbeatAt,taskId:taskId||null},timestamp:now()});
+  res.json({ok:true,status:"connected",serverTime:now(),leaseExtended:Boolean(taskId)});
 });
 app.get("/openbot/tasks/next", requireOpenBotKey, (req,res) => {
   const agentId=String(req.query.agentId || "").trim();
