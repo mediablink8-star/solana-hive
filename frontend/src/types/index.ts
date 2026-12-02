@@ -5,8 +5,6 @@ export interface Token {
   price: number;
   liquidity: number;
   updated_at: string;
-  first_seen_at?: string;
-  detected_at?: string;
   volume24h?: number;
   priceChange24h?: number;
   holders?: number;
@@ -21,6 +19,8 @@ export interface Token {
   dexId?: string;
   pairAddress?: string | null;
   txns24h?: { buys?: number; sells?: number };
+  first_seen_at?: string;
+  detected_at?: string;
   audit?: {
     mintAuthorityDisabled?: boolean;
     freezeAuthorityDisabled?: boolean;
@@ -51,6 +51,15 @@ export interface AgentDecision {
   created_at: string;
 }
 
+export interface AgentChat {
+  id: number;
+  agent: string;
+  message: string;
+  type: 'info' | 'warning' | 'error' | 'decision' | 'trade' | 'analysis';
+  relatedMint: string | null;
+  timestamp: string;
+}
+
 export interface Position {
   id: number;
   mint: string;
@@ -62,16 +71,16 @@ export interface Position {
   created_at: string;
   exit_price?: number;
   exit_qty?: number;
-  current_price?: number | null;
-  unrealized_pnl?: number | null;
-  unrealized_pnl_pct?: number | null;
-  mark_status?: 'fresh' | 'unavailable';
+  current_price?: number;
+  unrealized_pnl?: number;
+  unrealized_pnl_pct?: number;
   realized_pnl?: number;
-  market_value?: number | null;
+  market_value?: number;
   original_qty?: number;
   entry_fee?: number;
   exit_fee?: number;
   closed_at?: string;
+  mark_status?: 'available' | 'unavailable' | 'stale';
 }
 
 export interface PortfolioConfig {
@@ -91,10 +100,8 @@ export interface Portfolio {
 
 export interface PerformanceMetrics {
   totalRealizedPnl: number;
-  totalUnrealizedPnl: number | null;
-  netROI: number | null;
-  unrealizedComplete?: boolean;
-  unpricedPositions?: number;
+  totalUnrealizedPnl: number;
+  netROI: number;
   winRate: number;
   avgProfit: number;
   avgLoss: number;
@@ -105,6 +112,7 @@ export interface PerformanceMetrics {
   losingTrades: number;
   feesPaid: number;
   slippageCost: number;
+  unrealizedComplete?: boolean;
 }
 
 export interface AgentPerformance {
@@ -158,8 +166,7 @@ export interface PortfolioReconciliation {
   balance: number;
   ledger: LedgerEntry[];
   openCost?: number;
-  openMarketValue?: number | null;
-  unpricedPositions?: number;
+  openMarketValue?: number;
   ledgerNet?: number;
   reconciled?: boolean;
 }
@@ -176,13 +183,13 @@ export interface Snapshot {
   id: number;
   ts: string;
   balance: number;
-  equity?: number | null;
-  drawdown?: number | null;
-  pnl?: number | null;
-  unrealizedPnl?: number | null;
-  unpricedPositions?: number;
+  equity?: number;
+  drawdown?: number;
+  pnl?: number;
+  unrealizedPnl?: number;
   tokens: number;
   positions: number;
+  unpricedPositions?: number;
 }
 
 export interface WebSocketMessage {

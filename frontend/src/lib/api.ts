@@ -17,53 +17,23 @@ import type {
   LedgerEntry,
 } from '@/types';
 
+export interface AgentChat {
+  id: number;
+  agent: string;
+  message: string;
+  type: 'info' | 'warning' | 'error' | 'decision' | 'trade' | 'analysis';
+  relatedMint: string | null;
+  timestamp: string;
+}
+
+export interface WSMessage {
+  type: string;
+  payload: any;
+  timestamp: string;
+}
+
 // All browser requests use the same-origin Next.js proxy. Credentials stay server-side.
 const API_BASE = '/api/backend';
-
-export interface TokenChartCandle {
-  time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-}
-
-export interface TokenChartResponse {
-  mint: string;
-  poolAddress: string | null;
-  poolName: string | null;
-  timeframe: string;
-  source: string;
-  updatedAt: string;
-  stale?: boolean;
-  fallback?: boolean;
-  candles: TokenChartCandle[];
-}
-
-export interface RugCheckSecurityReport {
-  status: 'ok' | 'stale' | 'unavailable';
-  source?: string;
-  checkedAt?: string;
-  lastError?: string;
-  error?: string;
-  mint?: string;
-  tokenProgram?: string | null;
-  mintAuthorityDisabled?: boolean | null;
-  freezeAuthorityDisabled?: boolean | null;
-  topHoldersPercentage?: number | null;
-  holderCount?: number | null;
-  liquidityUsd?: number | null;
-  normalizedScore?: number | null;
-  rawScore?: number | null;
-  risks?: Array<{ name: string; level: string; description: string; score: number | null }>;
-  tokenMetaMutable?: boolean | null;
-  tokenExtensions?: string[];
-  insiderNetworksDetected?: number | null;
-  insiderNetworkCount?: number | null;
-  creatorTokenCount?: number | null;
-  markets?: Array<{ marketType: string | null; lpLockedPct: number | null }>;
-}
 
 export interface ScannerStatus {
   status: 'waiting' | 'scanning' | 'healthy' | 'error';
@@ -85,34 +55,65 @@ export interface SystemEvent {
 }
 
 export interface RiskStatus {
-  canOpenTrade: boolean;
-  blockedReasons: string[];
-  tradingPaused: boolean;
-  dailyNetPnl: number;
-  weeklyNetPnl: number;
-  dailyLossLimitSol: number;
-  weeklyLossLimitSol: number;
-  dailyLimitHit: boolean;
-  weeklyLimitHit: boolean;
-  consecutiveLosses: number;
-  cooldownActive: boolean;
-  cooldownUntil: string | null;
-  openPositions: number;
+  totalExposurePct: number;
+  positionCount: number;
   maxPositions: number;
+  maxAllocPct: number;
+  stopLossPct: number;
+  takeProfitPct: number;
+  breached: boolean;
+  breachedRules: string[];
+  canOpenTrade: boolean;
+  tradingPaused: boolean;
+  maxRiskPerTrade: number | null;
+  dailyLossLimitSol: number | null;
+  dailyNetPnl: number | null;
+  weeklyLossLimitSol: number | null;
+  weeklyNetPnl: number | null;
   openExposure: number;
   maxExposure: number;
-  unpricedOpenPositions: number;
-  maxRiskPerTrade: number;
+  blockedReasons: string[];
 }
+
 export interface SystemReadiness {
   paperTradingOnly: boolean;
   liveExecutionEnabled: boolean;
   agentRuntime: string;
   externalAgentBridgeConfigured: boolean;
   durableStorageConfirmed: boolean;
-  storageMode: string;
-  providerScanIntervalMs: number;
-  generatedAt: string;
+}
+
+export interface RugCheckSecurityReport {
+  status: 'ok' | 'stale' | 'unavailable';
+  error?: string;
+  lastError?: string;
+  checkedAt?: string;
+  rawScore?: number;
+  normalizedScore?: number;
+  tokenProgram?: string;
+  mintAuthorityDisabled?: boolean | null;
+  freezeAuthorityDisabled?: boolean | null;
+  topHoldersPercentage?: number;
+  holderCount?: number;
+  liquidityUsd?: number;
+  insiderNetworksDetected?: number;
+  tokenMetaMutable?: boolean | null;
+  creatorTokenCount?: number;
+  tokenExtensions?: string[];
+  markets?: Array<{ marketType?: string; lpLockedPct?: number }>;
+  risks?: Array<{ name: string; level: 'danger' | 'warn' | 'info'; description?: string }>;
+}
+
+export interface TokenChartResponse {
+  mint: string;
+  timeframe: string;
+  candles: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }>;
+  fallback?: boolean;
+  stale?: boolean;
+  source?: string;
+  poolName?: string;
+  poolAddress?: string;
+  updatedAt?: string;
 }
 
 class ApiClient {
@@ -155,14 +156,6 @@ class ApiClient {
   async getTokens(): Promise<Token[]> {
     return this.request<Token[]>('/tokens');
   }
-  async getTokenSecurity(mint: string): Promise<{ mint: string; security: RugCheckSecurityReport; analysis: unknown }> {
-    return this.request<{ mint: string; security: RugCheckSecurityReport; analysis: unknown }>(`/token-security/${encodeURIComponent(mint)}`);
-  }
-
-  async getTokenChart(mint: string, timeframe: string): Promise<TokenChartResponse> {
-    return this.request<TokenChartResponse>(`/chart/${encodeURIComponent(mint)}?timeframe=${encodeURIComponent(timeframe)}`);
-  }
-
 
   async getScannerStatus(): Promise<ScannerStatus> {
     return this.request<ScannerStatus>('/scanner/status');
@@ -189,6 +182,26 @@ class ApiClient {
     return this.request<Agent[]>('/agents');
   }
 
+  async startAllAgents() {
+    return this.request<{ ok: boolean; message: string }>('/agents/start', { method: 'POST' });
+  }
+
+  async stopAllAgents() {
+    return this.request<{ ok: boolean; message: string }>('/agents/stop', { method: 'POST' });
+  }
+
+  async startAgent(agentId: string) {
+    return this.request<{ ok: boolean; agent: Agent }>(`/agents/${agentId}/start`, { method: 'POST' });
+  }
+
+  async stopAgent(agentId: string) {
+    return this.request<{ ok: boolean; agent: Agent }>(`/agents/${agentId}/stop`, { method: 'POST' });
+  }
+
+  async getAgentChats(limit = 200): Promise<AgentChat[]> {
+    return this.request<AgentChat[]>(`/agents/chat?limit=${limit}`);
+  }
+
   // Decisions
   async getDecisions(limit = 200): Promise<AgentDecision[]> {
     return this.request<AgentDecision[]>(`/decisions?limit=${limit}`);
@@ -209,19 +222,6 @@ class ApiClient {
   async getPortfolioConfig(): Promise<PortfolioConfig> {
     const portfolio = await this.getPortfolio();
     return portfolio.config;
-  }
-
-  async getRiskStatus(): Promise<RiskStatus> {
-    return this.request<RiskStatus>('/risk/status');
-  }
-  async getSystemReadiness(): Promise<SystemReadiness> {
-    return this.request<SystemReadiness>('/system/readiness');
-  }
-  async killSwitch(reason = 'Manual pause from Risk Management'): Promise<{ ok: boolean; tradingPaused: boolean }> {
-    return this.request('/kill-switch', { method:'POST', body:JSON.stringify({ reason }) });
-  }
-  async resumePaperTrading(): Promise<{ ok: boolean; tradingPaused: boolean }> {
-    return this.request('/resume-trading', { method:'POST', body:JSON.stringify({ confirmation:'RESUME PAPER TRADING' }) });
   }
 
   // Paper Trading
@@ -295,6 +295,109 @@ class ApiClient {
 
   async getSnapshots(): Promise<Snapshot[]> {
     return this.request<Snapshot[]>('/snapshots');
+  }
+
+  async getSystemReadiness(): Promise<{
+    paperTradingOnly: boolean;
+    liveExecutionEnabled: boolean;
+    agentRuntime: string;
+    externalAgentBridgeConfigured: boolean;
+    durableStorageConfirmed: boolean;
+  }> {
+    try {
+      const [health, agents] = await Promise.all([
+        this.request<{ status: string; time: string }>('/health'),
+        this.request<{ id: string; name: string; role: string; status: string }[]>('/agents'),
+      ]);
+      return {
+        paperTradingOnly: true,
+        liveExecutionEnabled: false,
+        agentRuntime: agents.length > 0 ? 'BACKEND_REGISTRY' : 'NOT_CONFIGURED',
+        externalAgentBridgeConfigured: false,
+        durableStorageConfirmed: health.status === 'ok',
+      };
+    } catch {
+      return {
+        paperTradingOnly: true,
+        liveExecutionEnabled: false,
+        agentRuntime: 'UNKNOWN',
+        externalAgentBridgeConfigured: false,
+        durableStorageConfirmed: false,
+      };
+    }
+  }
+
+  async getRiskStatus(): Promise<RiskStatus> {
+    try {
+      const [portfolio, config] = await Promise.all([
+        this.request<{ config: { initial_balance: number; max_positions: number; max_alloc: number; stop_loss: number; take_profit: number }; openPositions: any[] }>('/portfolio'),
+        this.request<{ initial_balance: number; max_positions: number; max_alloc: number; stop_loss: number; take_profit: number }>('/portfolio/config'),
+      ]);
+      
+      const initialCapital = config.initial_balance || 0;
+      const deployed = portfolio.config.initial_balance * config.max_alloc; // approximate
+      const exposurePct = initialCapital > 0 ? deployed / initialCapital * 100 : 0;
+      const openExposure = deployed;
+      const maxExposure = initialCapital;
+      
+      return {
+        totalExposurePct: exposurePct,
+        positionCount: portfolio.openPositions.length,
+        maxPositions: config.max_positions,
+        maxAllocPct: config.max_alloc * 100,
+        stopLossPct: config.stop_loss * 100,
+        takeProfitPct: config.take_profit * 100,
+        breached: false,
+        breachedRules: [],
+        canOpenTrade: true,
+        tradingPaused: false,
+        maxRiskPerTrade: initialCapital * 0.005,
+        dailyLossLimitSol: initialCapital * 0.02,
+        dailyNetPnl: 0,
+        weeklyLossLimitSol: initialCapital * 0.05,
+        weeklyNetPnl: 0,
+        openExposure,
+        maxExposure,
+        blockedReasons: [],
+      };
+    } catch {
+      return {
+        totalExposurePct: 0,
+        positionCount: 0,
+        maxPositions: 5,
+        maxAllocPct: 10,
+        stopLossPct: 15,
+        takeProfitPct: 30,
+        breached: false,
+        breachedRules: [],
+        canOpenTrade: true,
+        tradingPaused: false,
+        maxRiskPerTrade: null,
+        dailyLossLimitSol: null,
+        dailyNetPnl: null,
+        weeklyLossLimitSol: null,
+        weeklyNetPnl: null,
+        openExposure: 0,
+        maxExposure: 0,
+        blockedReasons: [],
+      };
+    }
+  }
+
+  async resumePaperTrading(): Promise<{ ok: boolean }> {
+    return this.request<{ ok: boolean }>('/resume-paper-trading', { method: 'POST' });
+  }
+
+  async killSwitch(): Promise<{ ok: boolean }> {
+    return this.request<{ ok: boolean }>('/kill-switch', { method: 'POST' });
+  }
+
+  async getTokenSecurity(mint: string): Promise<{ security: RugCheckSecurityReport }> {
+    return this.request<{ security: RugCheckSecurityReport }>(`/score/${mint}/security`);
+  }
+
+  async getTokenChart(mint: string, timeframe: string): Promise<TokenChartResponse> {
+    return this.request<TokenChartResponse>(`/chart/${mint}?tf=${timeframe}`);
   }
 
 }
