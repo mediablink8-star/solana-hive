@@ -619,6 +619,13 @@ async function scanTokens() {
   recordEvent("scan_completed", { scanned:scanned.length, source });
   broadcast({ type:"scan", payload:{ scanned:scanned.length, source, updatedAt:scannerStatus.lastSuccessAt }, timestamp:now() });
   broadcast({ type:"market_update", payload:{ tokens:scanned, scanner:{ ...scannerStatus } }, timestamp:now() });
+  if (db.openbot.enabled) {
+    const candidates=scanned.filter(isNewPair).sort((a,b)=>num(b.liquidity)-num(a.liquidity)).slice(0,5);
+    for (const candidate of candidates) {
+      try { queueOpenBotAnalysis(candidate.mint); }
+      catch (error) { console.warn("Could not queue OpenBot analysis:",error.message); }
+    }
+  }
   const riskExits = evaluateRiskExits();
   if (riskExits.length) console.log("Automatic paper risk exits:", riskExits);
   createSnapshot();
@@ -636,7 +643,15 @@ function executePaperTrade(token, source = "openbot", requestedAmount = null, de
   };
 
   if (risk.recommendation === "REJECT") return reject("Backend hard-risk veto rejected this token");
+  if (db.trading_paused) return reject("Trading kill switch is active");
   if (!(num(token.priceSol) > 0)) return reject("Missing valid SOL-denominated reference price");
+  const utcDay=new Date(); utcDay.setUTCHours(0,0,0,0);
+  const utcWeek=new Date(); utcWeek.setUTCHours(0,0,0,0); utcWeek.setUTCDate(utcWeek.getUTCDate()-6);
+  const realizedSince=since=>db.ledger.filter(entry=>entry.type==="paper_sell" && Date.parse(entry.created_at)>=since.getTime()).reduce((sum,entry)=>sum+num(entry.reference?.realizedPnl),0);
+  if (realizedSince(utcDay)<=-num(cfg.initial_balance,1)*0.02) return reject("Daily realized-loss limit reached");
+  if (realizedSince(utcWeek)<=-num(cfg.initial_balance,1)*0.05) return reject("Weekly realized-loss limit reached");
+  const currentExposure=openPositions().reduce((sum,p)=>sum+num(p.sol_invested)*(num(p.qty)/(num(p.original_qty)||num(p.qty)||1)),0);
+  if (currentExposure>=num(cfg.initial_balance,1)*num(cfg.max_alloc,0.5)) return reject("Portfolio maximum exposure reached");
   if (openPositions().some(position => position.mint === token.mint)) return reject("An open paper position already exists for this token");
   if (openPositions().length >= num(cfg.max_positions)) return reject("Maximum open positions reached");
 
@@ -864,11 +879,9 @@ function requireApiKey(req,res,next) {
   next();
 }
 function requireOpenBotKey(req,res,next) {
-  if (!bearerMatches(req, process.env.OPENBOT_BRIDGE_SECRET)) {
-    return res.status(503).json({ error:"OpenBot bridge authentication is not configured." });
-  }
-  const header = req.headers.authorization || "";
-  if (!bearerMatches(req, process.env.OPENBOT_BRIDGE_SECRET)) return res.status(401).json({ error:"Invalid OpenBot bridge credentials." });
+  const secret=process.env.OPENBOT_BRIDGE_SECRET;
+  if (!secret || secret.length<32) return res.status(503).json({error:"OpenBot bridge authentication is not configured."});
+  if (!bearerMatches(req,secret)) return res.status(401).json({error:"Invalid OpenBot bridge credentials."});
   next();
 }
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
@@ -901,6 +914,14 @@ app.post("/openbot/heartbeat", requireOpenBotKey, (req,res) => {
 app.get("/openbot/tasks/next", requireOpenBotKey, (req,res) => {
   const agentId=String(req.query.agentId || "").trim();
   if (!agentId || agentId !== String(db.openbot.coordinatorId || "jarvis")) return res.status(403).json({error:"Agent is not the configured OpenBot coordinator."});
+  if (!db.openbot.enabled) return res.status(423).json({error:"OpenBot dispatch is paused."});
+  for (const stale of db.openbot_tasks) {
+    if (stale.status==="claimed" && Date.parse(stale.leaseExpiresAt || "")<Date.now()) {
+      stale.status="pending";
+      stale.claimedAt=null;
+      stale.leaseExpiresAt=null;
+    }
+  }
   const task=db.openbot_tasks.find(item => item.assignedTo===agentId && item.status==="pending");
   if (!task) return res.json({task:null});
   task.status="claimed";
@@ -933,7 +954,9 @@ app.post("/openbot/tasks/:id/result", requireOpenBotKey, (req,res) => {
   }));
   const presentRoles=new Set(normalizedVotes.map(v=>v.role));
   const missingRoles=requiredRoles.filter(role=>!presentRoles.has(role));
-  if (missingRoles.length) return res.status(400).json({error:"OpenBot result is incomplete; all eight specialist roles must report.",missingRoles});
+  if (missingRoles.length || normalizedVotes.length!==requiredRoles.length || presentRoles.size!==requiredRoles.length) {
+    return res.status(400).json({error:"OpenBot result must contain exactly one vote from each of the eight specialist roles.",missingRoles});
+  }
   if (normalizedVotes.some(v=>!v.agent || !allowed.includes(v.recommendation) || !v.findings)) return res.status(400).json({error:"Each agent vote needs a name, valid recommendation, and findings."});
   const riskVote=normalizedVotes.find(v=>v.role==="risk_manager");
   const executionVote=normalizedVotes.find(v=>v.role==="execution_trader");
@@ -1084,39 +1107,8 @@ app.get("/score/:mint", (req,res) => {
   return res.status(404).json({error:"Token not found in the current market cache. Run a scan or wait for the discovery feed."});
 });
 
-app.post("/paper-trade", (req,res) => {
-  const decision=db.openbot_decisions.find(item=>item.id===req.body?.decisionId && item.status==="approved" && !item.manualExecutionAt);
-  if (!decision || decision.recommendation!=="BUY") return res.status(403).json({error:"A valid, unused OpenBot BUY decision is required to place a paper order."});
-  const mint=String(req.body?.mint || decision.mint), token=findToken(mint), cfg=db.portfolio_config;
-  if (mint!==decision.mint) return res.status(400).json({error:"Trade mint does not match the OpenBot decision."});
-  if (db.trading_paused) return res.status(423).json({error:"Trading kill switch is active."});
-  const requested=num(req.body?.solAmount, cfg.balance*cfg.max_alloc);
-  if(!token) return res.status(404).json({error:"Token not found"});
-  if(!(token.priceSol>0)) return res.status(400).json({error:"Token is missing a valid SOL-denominated reference price. Run a fresh market scan."});
-  if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
-  if(openPositions().length>=cfg.max_positions) return res.status(400).json({error:"Maximum open positions reached"});
-  const risk=analyseToken(token);
-  if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by backend hard-risk checks",risk});
-  const maxAmount=Math.min(cfg.balance,cfg.initial_balance*cfg.max_alloc,num(cfg.max_trade_sol,0.5));
-  const amount=Math.min(requested,maxAmount);
-  if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
-  const feeRate=0.0025, slippageRate=0.005, execPrice=token.priceSol*(1+slippageRate);
-  const fee=amount*feeRate, qty=(amount-fee)/execPrice;
-  const slippageCost=qty*(execPrice-token.priceSol);
-  if(!Number.isFinite(qty) || qty<=0) return res.status(400).json({error:"Invalid calculated order quantity"});
-  const id=Date.now()+Math.floor(Math.random()*10000);
-  const pos={id,mint,symbol:token.symbol,qty,original_qty:qty,entry_price:execPrice,sol_invested:amount,entry_fee:fee,exit_qty:0,realized_pnl:0,status:"open",created_at:now()};
-  cfg.balance=round(cfg.balance-amount);
-  db.positions.push(pos);
-  addLedger("paper_buy",-amount,{positionId:id,mint,qty,price:execPrice,fee,slippageRate,slippageCost:round(slippageCost)});
-  saveDb();
-  recordEvent("paper_trade_opened",{positionId:id,mint,amount,qty});
-  createSnapshot();
-  broadcast({type:"trade_executed",payload:{position:publicPosition(pos)},timestamp:now()});
-  decision.manualExecutionAt=now();
-  decision.status="executed";
-  saveDb();
-  res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
+app.post("/paper-trade", (_req,res) => {
+  res.status(403).json({error:"Direct paper orders are disabled. Trades can only be submitted by the authenticated OpenBot decision pipeline."});
 });
 app.post("/partial-exit", (req,res) => {
   const positionId = num(req.body?.positionId, -1);
