@@ -73,6 +73,19 @@ function saveDb() {
   writeFileSync(temp, JSON.stringify(db, null, 2), { mode: 0o600 });
   renameSync(temp, DB_FILE);
 }
+
+function update(collection, predicate, changes) {
+  const records = db[collection];
+  if (!Array.isArray(records)) {
+    throw new TypeError(`Cannot update "${collection}": expected an array`);
+  }
+  const index = records.findIndex(predicate);
+  if (index === -1) return false;
+  const current = records[index];
+  const patch = typeof changes === "function" ? changes(current) : changes;
+  records[index] = { ...current, ...patch };
+  return true;
+}
 // Agent auto-run state
 const agentIntervals = new Map();
 const AGENT_CYCLE_INTERVAL = 60000; // 60 seconds
