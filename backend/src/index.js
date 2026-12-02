@@ -65,7 +65,7 @@ function loadDb() {
       heartbeat: Array.isArray(saved.heartbeat) ? saved.heartbeat : [],
       snapshots: Array.isArray(saved.snapshots) ? saved.snapshots : [],
       portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}), max_alloc:0.5, max_trade_sol:0.5 },
-      openbot: { ...base.openbot, ...(saved.openbot || {}) },
+      openbot: { ...base.openbot, ...(saved.openbot || {}), coordinatorId:process.env.OPENBOT_COORDINATOR_ID || saved.openbot?.coordinatorId || "jarvis" },
       openbot_tasks: Array.isArray(saved.openbot_tasks) ? saved.openbot_tasks : [],
       openbot_decisions: Array.isArray(saved.openbot_decisions) ? saved.openbot_decisions : [],
       trading_paused: Boolean(saved.trading_paused)
@@ -658,6 +658,9 @@ function executePaperTrade(token, source = "openbot", requestedAmount = null, de
   const maximum = Math.min(num(cfg.balance), num(cfg.initial_balance) * num(cfg.max_alloc), num(cfg.max_trade_sol, 0.5));
   const amount = requestedAmount === null ? maximum : Math.min(num(requestedAmount), maximum);
   if (!(amount > 0)) return reject("Insufficient paper SOL balance");
+  if (currentExposure + amount > num(cfg.initial_balance,1) * num(cfg.max_alloc,0.5) + 1e-12) {
+    return reject("Requested order would exceed the portfolio exposure limit");
+  }
 
   const slippageRate = 0.005;
   const feeRate = 0.0025;
@@ -885,7 +888,13 @@ function requireOpenBotKey(req,res,next) {
   next();
 }
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
-app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), time:now() }));
+app.get("/health", (_req,res) => res.json({
+  status:"ok",
+  authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32),
+  durableStorageConfigured:process.env.DURABLE_STORAGE_CONFIRMED==="1",
+  openbotBridgeConfigured:Boolean(process.env.OPENBOT_BRIDGE_SECRET && process.env.OPENBOT_BRIDGE_SECRET.length>=32),
+  time:now()
+}));
 app.use(requireApiKey);
 
 app.get("/agents", (_req,res) => res.json(db.agents));
@@ -927,6 +936,7 @@ app.get("/openbot/tasks/next", requireOpenBotKey, (req,res) => {
   task.status="claimed";
   task.claimedAt=now();
   task.leaseExpiresAt=new Date(Date.now()+120000).toISOString();
+  db.agents=db.agents.map(agent=>({...agent,status:"analyzing",currentTask:`OpenBot coordinator analyzing ${task.mint.slice(0,8)}…`,lastActivity:now()}));
   db.openbot.lastHeartbeatAt=now();
   db.openbot.status="connected";
   saveDb();
@@ -1031,9 +1041,9 @@ app.post("/openbot/tasks/:id/fail", requireOpenBotKey, (req,res) => {
 });
 
 // Agent control endpoints
-app.post("/agents/start", (_req,res) => { startAllAgents(); res.json({ ok: true, message: "All agents started" }); });
+app.post("/agents/start", (_req,res) => { startAllAgents(); res.json({ ok:true, message:"OpenBot dispatch enabled; waiting for the local coordinator connection." }); });
 app.post("/agents/stop", (_req,res) => { stopAllAgents(); res.json({ ok: true, message: "All agents stopped" }); });
-app.post("/agents/:id/start", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error: "Agent not found" }); startAgentAutoRun(req.params.id); res.json({ ok: true, agent: { ...agent, status: "active", autoRun: true } }); });
+app.post("/agents/:id/start", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error:"Agent not found" }); startAgentAutoRun(req.params.id); res.json({ok:true,agent:db.agents.find(a=>a.id===req.params.id)}); });
 app.post("/agents/:id/stop", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error: "Agent not found" }); stopAgentAutoRun(req.params.id); res.json({ ok: true, agent: { ...agent, status: "idle", autoRun: false } }); });
 
 // Agent chat history
@@ -1092,6 +1102,37 @@ app.get("/score/:mint/security", (req,res) => {
     liquidityUsd:num(token.liquidity)||null,
     risks:[]
   }});
+});
+const chartCache=new Map();
+app.get("/chart/:mint", async (req,res,next) => {
+  try {
+    const token=findToken(req.params.mint);
+    if (!token) return res.status(404).json({error:"Token not found in the fresh market cache."});
+    const timeframe=String(req.query.tf || "15m");
+    const timeframes={"1m":["minute",1],"5m":["minute",5],"15m":["minute",15],"1h":["hour",1],"4h":["hour",4],"1d":["day",1]};
+    if (!timeframes[timeframe]) return res.status(400).json({error:"Unsupported timeframe. Use 1m, 5m, 15m, 1h, 4h, or 1d."});
+    const pool=String(token.pairAddress || "");
+    if (!pool) return res.status(409).json({error:"No verified pool address is available for this token yet."});
+    const key=req.params.mint+":"+timeframe;
+    const cached=chartCache.get(key);
+    if (cached && Date.now()-cached.cachedAt<30000) return res.json({...cached.payload,stale:false});
+    const [unit,aggregate]=timeframes[timeframe];
+    const url=`https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(pool)}/ohlcv/${unit}?aggregate=${aggregate}&limit=120`;
+    const data=await fetchDex(url,"GeckoTerminal OHLCV");
+    const rows=data?.data?.attributes?.ohlcv_list;
+    if (!Array.isArray(rows)) throw new Error("GeckoTerminal returned no OHLCV candle array.");
+    const candles=rows.map(row=>({time:num(row[0]),open:num(row[1]),high:num(row[2]),low:num(row[3]),close:num(row[4]),volume:num(row[5])}))
+      .filter(candle=>candle.time>0&&candle.open>0&&candle.high>0&&candle.low>0&&candle.close>0)
+      .sort((a,b)=>a.time-b.time);
+    const payload={mint:token.mint,timeframe,candles,source:"GeckoTerminal",poolAddress:pool,updatedAt:now(),fallback:false,stale:false};
+    chartCache.set(key,{cachedAt:Date.now(),payload});
+    return res.json(payload);
+  } catch(error) {
+    const key=req.params.mint+":"+String(req.query.tf || "15m");
+    const cached=chartCache.get(key);
+    if (cached) return res.json({...cached.payload,stale:true,fallback:true,error:error.message});
+    return next(error);
+  }
 });
 app.get("/score/:mint", (req,res) => {
   const token=findToken(req.params.mint);
@@ -1187,9 +1228,19 @@ app.get("/performance", (_req,res) => {
 });
 app.get("/performance/agents", (_req,res) => {
   const names=[...new Set(db.decisions.map(d=>d.agent))];
-  res.json(names.map(agent=>{const rows=db.decisions.filter(d=>d.agent===agent);return {agent,totalRecommendations:rows.length,buyRecommendations:rows.filter(d=>d.recommendation==="BUY").length,holdRecommendations:rows.filter(d=>d.recommendation==="HOLD").length,rejectRecommendations:rows.filter(d=>d.recommendation==="REJECT").length,successfulPredictions:0,failedPredictions:0,avgReturn:0,avgReturnAfterFees:0,accuracyByCondition:{},strategyPerformance:{}};}));
+  res.json(names.map(agent=>{
+    const rows=db.decisions.filter(d=>d.agent===agent);
+    return {
+      agent,totalRecommendations:rows.length,
+      buyRecommendations:rows.filter(d=>d.recommendation==="BUY").length,
+      holdRecommendations:rows.filter(d=>d.recommendation==="HOLD").length,
+      rejectRecommendations:rows.filter(d=>d.recommendation==="REJECT").length,
+      successfulPredictions:null,failedPredictions:null,avgReturn:null,avgReturnAfterFees:null,
+      accuracyByCondition:null,strategyPerformance:null,dataStatus:"not_measured"
+    };
+  }));
 });
-app.get("/performance/strategies", (_req,res) => res.json([]));
+app.get("/performance/strategies", (_req,res) => res.json({dataStatus:"not_measured",strategies:[]}));
 app.get("/validation/status", (_req,res) => res.json({
   start:db.experiment.start_time,
   tokens:freshTokens().length,
