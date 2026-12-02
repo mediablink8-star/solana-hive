@@ -101,10 +101,10 @@ function makeDigitalSpider(color: THREE.Color) {
   // filaments and five luminous contour bands like the supplied concept.
   const abdomen = new THREE.Group();
   abdomen.position.set(0, 0.55, -0.2);
-  const abdomenShape = new THREE.Mesh(new THREE.SphereGeometry(0.78, 32, 28), shell);
-  abdomenShape.scale.set(0.78, 1.2, 0.72);
+  const abdomenShape = new THREE.Mesh(new THREE.SphereGeometry(0.88, 40, 32), shell);
+  abdomenShape.scale.set(0.82, 1.28, 0.78);
   abdomen.add(abdomenShape);
-  const abdomenWire = new THREE.Mesh(new THREE.SphereGeometry(0.79, 24, 18), wireMat);
+  const abdomenWire = new THREE.Mesh(new THREE.SphereGeometry(0.895, 32, 24), wireMat);
   abdomenWire.scale.copy(abdomenShape.scale);
   abdomen.add(abdomenWire);
   for (let i = 0; i < 7; i++) {
@@ -357,7 +357,7 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
       mesh.userData.nodeId = node.id; group.add(mesh);
       const halo = new THREE.Mesh(new THREE.SphereGeometry(3.3, 20, 20), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.07, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
       group.add(halo);
-      const spider = makeDigitalSpider(color); spider.position.set(0, -1.65, 0.25); spider.scale.setScalar(1.38); group.add(spider);
+      const spider = makeDigitalSpider(color); spider.position.set(0, -2.15, 0.45); spider.scale.setScalar(2.15); group.add(spider);
       const label = makeLabel(node); label.position.set(0, 5.2, 0); group.add(label);
       group.userData = { nodeId: node.id, mesh, material, halo, label, spider };
       scene.add(group); nodeGroups.push(group); clickable.push(mesh);
@@ -419,17 +419,17 @@ export function SpiderHive({ onNodeClick }: { onNodeClick: (node: SpiderNode) =>
         d.mesh.rotation.y += dt * 0.12; d.mesh.rotation.x += dt * 0.04;
         d.mesh.position.y = Math.sin(t * 1.2 + i) * 0.12;
         d.spider.rotation.z = Math.sin(t * 0.55 + i) * 0.045;
-        d.spider.position.y = -1.65 + Math.sin(t * 2.1 + i) * 0.12;
+        d.spider.position.y = -2.15 + Math.sin(t * 2.1 + i) * 0.18;
         d.spider.userData.legs.forEach((leg: { coxa: THREE.Group; femur: THREE.Group; tibia: THREE.Group; phase: number; side: number; pair: number }) => {
-          const speed = node.state === 'idle' ? 1.05 : 3.6;
-          const stride = node.state === 'idle' ? 0.018 : 0.11;
+          const speed = node.state === 'idle' ? 1.65 : 4.2;
+          const stride = node.state === 'idle' ? 0.055 : 0.17;
           // Alternating tripod-style gait: opposite legs reach while the
           // recovery legs fold and lift, giving the creature a real crawl.
           const gait = Math.sin(t * speed + leg.phase);
           const lift = Math.max(0, Math.cos(t * speed + leg.phase));
           leg.coxa.rotation.z = -leg.side * (0.9 + leg.pair * 0.06) + gait * stride;
           leg.femur.rotation.z = -leg.side * 0.22 + gait * stride * 0.55;
-          leg.tibia.rotation.z = -leg.side * 1.16 - lift * (node.state === 'idle' ? 0.025 : 0.13);
+          leg.tibia.rotation.z = -leg.side * 1.16 - lift * (node.state === 'idle' ? 0.08 : 0.2);
         });
         d.spider.userData.core.material.opacity = 0.65 + (Math.sin(t * 4 + i) + 1) * 0.17;
         d.spider.userData.aura.material.opacity = node.state === 'idle' ? 0.045 : 0.12 + (Math.sin(t * 3 + i) + 1) * 0.035;
