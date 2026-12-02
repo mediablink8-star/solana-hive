@@ -44,7 +44,11 @@ function freshDb() {
     agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
     portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.5, max_trade_sol:0.5, stop_loss:0.15, take_profit:0.3 },
     ledger: [], heartbeat: [], downtime: [], snapshots: [],
-    experiment: { id:1, start_time:now() }
+    experiment: { id:1, start_time:now() },
+    openbot: { enabled:false, status:"disconnected", coordinatorId:process.env.OPENBOT_COORDINATOR_ID || "jarvis", lastHeartbeatAt:null, lastError:null },
+    openbot_tasks: [],
+    openbot_decisions: [],
+    trading_paused: false
   };
 }
 function loadDb() {
@@ -60,7 +64,11 @@ function loadDb() {
       ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
       heartbeat: Array.isArray(saved.heartbeat) ? saved.heartbeat : [],
       snapshots: Array.isArray(saved.snapshots) ? saved.snapshots : [],
-      portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}), max_alloc:0.5, max_trade_sol:0.5 }
+      portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}), max_alloc:0.5, max_trade_sol:0.5 },
+      openbot: { ...base.openbot, ...(saved.openbot || {}) },
+      openbot_tasks: Array.isArray(saved.openbot_tasks) ? saved.openbot_tasks : [],
+      openbot_decisions: Array.isArray(saved.openbot_decisions) ? saved.openbot_decisions : [],
+      trading_paused: Boolean(saved.trading_paused)
     };
   } catch (error) {
     console.error("Database file is invalid; refusing to overwrite it:", error.message);
@@ -151,217 +159,68 @@ function broadcastPositionUpdate(position) {
   broadcast({ type: "position_update", payload: publicPosition(position), timestamp: now() });
 }
 
-// Run agent analysis cycle for a specific agent on a token
-async function runAgentCycle(agent, token) {
-  try {
-    // Update agent status
-    update("agents", a => a.id === agent.id, { status: "analyzing", currentTask: `Analyzing ${token.symbol}`, lastActivity: now() });
-    broadcastAgentStatus(agent.id, "analyzing", `Analyzing ${token.symbol}`);
-    
-    // Log agent starting analysis
-    logAgentChat(agent.name, `Starting analysis of ${token.symbol} (${token.mint.slice(0,8)}...)`, "analysis", token.mint);
-    
-    // Simulate analysis delay
-    await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 1500));
-    
-    // Generate decision based on agent role
-    const baseConfidence = 0.5 + Math.random() * 0.4;
-    let recommendation = "HOLD";
-    let findings = "";
-    
-    switch (agent.role) {
-      case "token_scout":
-        recommendation = token.liquidity > 50000 ? "BUY" : "HOLD";
-        findings = `Market discovery: ${token.symbol} has $${token.liquidity.toLocaleString()} liquidity, ${token.volume24h ? '$' + token.volume24h.toLocaleString() : 'N/A'} 24h volume. ${recommendation === 'BUY' ? 'Strong candidate for further analysis.' : 'Liquidity below threshold for new positions.'}`;
-        break;
-      case "rug_detector":
-        recommendation = token.liquidity < 10000 || (token.priceChange24h && token.priceChange24h < -50) ? "REJECT" : "HOLD";
-        findings = `Security screen: Liquidity $${token.liquidity.toLocaleString()}, 24h change ${token.priceChange24h ? token.priceChange24h.toFixed(2) + '%' : 'N/A'}. ${recommendation === 'REJECT' ? '⚠️ Risk flags detected - recommend rejection.' : 'No critical risk flags in basic market data.'}`;
-        break;
-      case "technical_analyst":
-        recommendation = token.priceChange24h && token.priceChange24h > 5 && token.liquidity > 20000 ? "BUY" : "HOLD";
-        findings = `Technical snapshot: 24h price change ${token.priceChange24h ? token.priceChange24h.toFixed(2) + '%' : 'N/A'}, volume/liquidity ratio ${token.volume24h && token.liquidity ? (token.volume24h/token.liquidity).toFixed(2) : 'N/A'}. ${recommendation === 'BUY' ? 'Positive momentum with sufficient liquidity.' : 'Insufficient technical signal for entry.'}`;
-        break;
-      case "social_intelligence":
-        recommendation = "HOLD";
-        findings = `Social sentiment: No on-chain social data available from current providers. Holder count: ${token.holderCount ? token.holderCount.toLocaleString() : 'unknown'}. Unable to assess narrative strength.`;
-        break;
-      case "strategy_analyst":
-        const score = Math.min(100, Math.round((token.liquidity / 100000) * 30 + (token.volume24h ? Math.min(token.volume24h / token.liquidity * 50, 50) : 0) + (token.priceChange24h && token.priceChange24h > 0 ? 20 : 0)));
-        recommendation = score >= 70 ? "BUY" : score >= 45 ? "HOLD" : "REJECT";
-        findings = `Strategy score: ${score}/100. Liquidity weight: ${Math.round((token.liquidity / 100000) * 30)}, Volume momentum: ${token.volume24h ? Math.round(Math.min(token.volume24h / token.liquidity * 50, 50)) : 0}, Price action: ${token.priceChange24h && token.priceChange24h > 0 ? 20 : 0}. ${recommendation === 'BUY' ? 'Meets entry criteria.' : recommendation === 'HOLD' ? 'Marginal - monitor for improvement.' : 'Below entry threshold.'}`;
-        break;
-      case "risk_manager":
-        const riskFlags = [];
-        if (token.liquidity < 10000) riskFlags.push("Critical: Liquidity below $10k");
-        if (token.priceChange24h && token.priceChange24h < -50) riskFlags.push("Critical: 24h drop > 50%");
-        if (token.fdv && token.liquidity && token.fdv / token.liquidity > 250) riskFlags.push("Warning: FDV/Liquidity ratio > 250x");
-        recommendation = riskFlags.length > 0 ? "REJECT" : "HOLD";
-        findings = `Risk assessment: ${riskFlags.length > 0 ? riskFlags.join('; ') : 'All basic risk checks passed.'}. Position sizing: max ${Math.round(db.portfolio_config.max_alloc * 100)}% per trade, max ${db.portfolio_config.max_positions} concurrent positions.`;
-        break;
-      case "execution_trader":
-        // Check if we should execute a trade
-        const openCount = openPositions().length;
-        const recentBuyDecisions = db.decisions.filter(d => d.mint === token.mint && d.recommendation === "BUY" && Number.isFinite(Date.parse(d.created_at)) && Date.now() - Date.parse(d.created_at) <= 300000).length;
-        if (openCount < db.portfolio_config.max_positions && recentBuyDecisions >= 3 && token.liquidity > 20000) {
-          recommendation = "BUY";
-          findings = `Execution signal: ${recentBuyDecisions} recent BUY recommendations, ${openCount}/${db.portfolio_config.max_positions} positions open. Attempting paper trade entry for ${token.symbol}.`;
-        } else {
-          recommendation = "HOLD";
-          findings = `Execution standby: ${openCount}/${db.portfolio_config.max_positions} positions open, ${recentBuyDecisions} recent BUY signals. ${openCount >= db.portfolio_config.max_positions ? 'Position limit reached.' : recentBuyDecisions < 3 ? 'Insufficient consensus.' : 'Liquidity check.'}`;
-        }
-        break;
-      case "portfolio_manager":
-        recommendation = "HOLD";
-        const totalUnrealized = openPositions().reduce((s, p) => s + publicPosition(p).unrealized_pnl, 0);
-        findings = `Portfolio oversight: ${openPositions().length} active positions, unrealized P&L: ${totalUnrealized >= 0 ? '+' : ''}${totalUnrealized.toFixed(4)} SOL. Balance: ${db.portfolio_config.balance.toFixed(4)} SOL. ${totalUnrealized < -db.portfolio_config.balance * 0.1 ? '⚠️ Drawdown approaching risk limit.' : 'Within risk parameters.'}`;
-        break;
-    }
-    
-    const confidence = baseConfidence + (recommendation !== "HOLD" ? 0.1 : 0);
-    
-    // Create decision
-    const decision = {
-      id: Date.now() + Math.floor(Math.random() * 10000),
-      mint: token.mint,
-      agent: agent.name,
-      findings,
-      confidence: Math.round(confidence * 100) / 100,
-      recommendation,
-      created_at: now()
-    };
-    
-    db.decisions.push(decision);
-    if (db.decisions.length > 5000) db.decisions = db.decisions.slice(-5000);
-    
-    // Update agent status
-    update("agents", a => a.id === agent.id, { 
-      status: "idle", 
-      currentTask: null, 
-      latestFindings: findings,
-      lastActivity: now() 
-    });
-    broadcastAgentStatus(agent.id, "idle", null);
-    
-    // Log decision
-    logAgentChat(agent.name, `${recommendation} - ${findings.slice(0,100)}...`, "decision", token.mint);
-    
-    // Broadcast decision
-    broadcastDecision(decision);
-    
-    // If Execution Trader recommends BUY, attempt paper trade
-    if (agent.role === "execution_trader" && recommendation === "BUY") {
-      const openCount = openPositions().length;
-      if (openCount < db.portfolio_config.max_positions) {
-        logAgentChat(agent.name, `Executing paper trade for ${token.symbol}...`, "trade", token.mint);
-        update("agents", a => a.id === agent.id, { status: "executing", currentTask: `Executing trade for ${token.symbol}`, lastActivity: now() });
-        broadcastAgentStatus(agent.id, "executing", `Executing trade for ${token.symbol}`);
-        
-        // Simulate trade execution
-        await new Promise(resolve => setTimeout(resolve, 500));
-        
-        const amount = Math.min(db.portfolio_config.balance, db.portfolio_config.initial_balance * db.portfolio_config.max_alloc, db.portfolio_config.max_trade_sol || 0.5);
-        const slippageRate = 0.005, feeRate = 0.0025;
-        const execPrice = token.priceSol * (1 + slippageRate);
-        const fee = amount * feeRate;
-        const qty = (amount - fee) / execPrice;
-        
-        if (qty > 0 && amount <= db.portfolio_config.balance) {
-          const positionId = Date.now() + Math.floor(Math.random() * 10000);
-          const pos = {
-            id: positionId,
-            mint: token.mint,
-            symbol: token.symbol,
-            qty,
-            original_qty: qty,
-            entry_price: execPrice,
-            sol_invested: amount,
-            entry_fee: fee,
-            exit_qty: 0,
-            realized_pnl: 0,
-            status: "open",
-            created_at: now()
-          };
-          
-          db.positions.push(pos);
-          db.portfolio_config.balance = round(db.portfolio_config.balance - amount);
-          addLedger("paper_buy", -amount, { positionId, mint: token.mint, qty, price: execPrice, fee, slippageRate, slippageCost: round(qty * (execPrice - token.priceSol)) });
-          saveDb();
-          recordEvent("paper_trade_opened", { positionId, mint: token.mint, amount, qty });
-          createSnapshot();
-          
-          logAgentChat(agent.name, `✅ Paper trade executed: ${qty.toFixed(4)} ${token.symbol} at ${execPrice.toFixed(6)} SOL (${amount.toFixed(4)} SOL invested)`, "trade", token.mint);
-          broadcastTrade({ position: publicPosition(pos), action: "open", agent: agent.name });
-          broadcastPnLUpdate();
-        }
-        
-        update("agents", a => a.id === agent.id, { status: "idle", currentTask: null, lastActivity: now() });
-        broadcastAgentStatus(agent.id, "idle", null);
-      }
-    }
-    
-    saveDb();
-    return decision;
-  } catch (e) {
-    console.error(`Agent cycle error for ${agent.name}:`, e.message);
-    logAgentChat(agent.name, `Error during analysis: ${e.message}`, "error", token?.mint);
-    update("agents", a => a.id === agent.id, { status: "idle", currentTask: null, lastActivity: now() });
-    broadcastAgentStatus(agent.id, "idle", null);
-    saveDb();
-  }
-}
-
-// Start agent auto-run
+// OpenBot is the only decision-making runtime. This backend never simulates agent analysis.
 function startAgentAutoRun(agentId) {
-  const agent = db.agents.find(a => a.id === agentId);
+  const agent = db.agents.find(item => item.id === agentId);
   if (!agent) return false;
-  if (agentIntervals.has(agentId)) return true;
-  
-  update("agents", a => a.id === agentId, { status: "active", autoRun: true, lastActivity: now() });
-  broadcastAgentStatus(agentId, "active");
-  logAgentChat(agent.name, "🟢 Auto-analysis started (60s cycles)", "info");
-  
-  const intervalId = setInterval(async () => {
-    const tokens = freshTokens().filter(t => t.liquidity > 10000);
-    if (tokens.length === 0) return;
-    
-    // Pick a random token for this cycle
-    const token = tokens[Math.floor(Math.random() * tokens.length)];
-    await runAgentCycle(agent, token);
-  }, AGENT_CYCLE_INTERVAL);
-  
-  agentIntervals.set(agentId, intervalId);
+  db.openbot.enabled = true;
+  db.openbot.status = isOpenBotConnected() ? "connected" : "awaiting_connection";
+  update("agents", item => item.id === agentId, { status:"waiting_for_openbot", autoRun:true, currentTask:null, lastActivity:now() });
+  saveDb();
+  broadcastAgentStatus(agentId, "waiting_for_openbot", "Waiting for OpenBot runtime");
   return true;
 }
-
-// Stop agent auto-run
 function stopAgentAutoRun(agentId) {
-  const intervalId = agentIntervals.get(agentId);
-  if (intervalId) {
-    clearInterval(intervalId);
-    agentIntervals.delete(agentId);
-  }
-  const agent = db.agents.find(a => a.id === agentId);
-  if (agent) {
-    update("agents", a => a.id === agentId, { status: "idle", autoRun: false, currentTask: null, lastActivity: now() });
-    broadcastAgentStatus(agentId, "idle");
-    logAgentChat(agent.name, "🔴 Auto-analysis stopped", "info");
-  }
+  const agent = db.agents.find(item => item.id === agentId);
+  if (!agent) return false;
+  update("agents", item => item.id === agentId, { status:"idle", autoRun:false, currentTask:null, lastActivity:now() });
+  saveDb();
+  broadcastAgentStatus(agentId, "idle", null);
   return true;
 }
-
-// Start all agents
 function startAllAgents() {
-  db.agents.forEach(agent => startAgentAutoRun(agent.id));
-  logAgentChat("SYSTEM", "🚀 All agents started - hive is active", "info");
-  broadcast({ type: "hive_status", payload: { status: "active" }, timestamp: now() });
+  db.openbot.enabled = true;
+  db.openbot.status = isOpenBotConnected() ? "connected" : "awaiting_connection";
+  db.agents = db.agents.map(agent => ({ ...agent, status:"waiting_for_openbot", autoRun:true, currentTask:null, lastActivity:now() }));
+  saveDb();
+  logAgentChat("SYSTEM", "OpenBot control enabled. Waiting for the connected OpenBot coordinator; no local agent simulations are running.", "info");
+  broadcast({ type:"hive_status", payload:{ status:db.openbot.status, runtime:"OPENBOT" }, timestamp:now() });
+}
+function stopAllAgents() {
+  db.openbot.enabled = false;
+  db.openbot.status = "paused";
+  db.openbot_tasks = db.openbot_tasks.map(task => task.status === "pending" ? { ...task, status:"cancelled", completedAt:now() } : task);
+  db.agents = db.agents.map(agent => ({ ...agent, status:"idle", autoRun:false, currentTask:null, lastActivity:now() }));
+  saveDb();
+  logAgentChat("SYSTEM", "OpenBot task dispatch paused. No agent decisions or trades will be generated locally.", "info");
+  broadcast({ type:"hive_status", payload:{ status:"idle", runtime:"OPENBOT" }, timestamp:now() });
 }
 
-// Stop all agents
-function stopAllAgents() {
-  db.agents.forEach(agent => stopAgentAutoRun(agent.id));
-  logAgentChat("SYSTEM", "🛑 All agents stopped - hive is idle", "info");
-  broadcast({ type: "hive_status", payload: { status: "idle" }, timestamp: now() });
+function isOpenBotConnected() {
+  const heartbeat = Date.parse(db.openbot?.lastHeartbeatAt || "");
+  return Number.isFinite(heartbeat) && Date.now() - heartbeat <= 45000;
+}
+function queueOpenBotAnalysis(mint) {
+  const token = findToken(mint);
+  if (!token) throw Object.assign(new Error("Token is not in the fresh verified market cache."), { status:404 });
+  const existing = db.openbot_tasks.find(task => task.mint === mint && ["pending","claimed"].includes(task.status) && Date.now() - Date.parse(task.createdAt) < 120000);
+  if (existing) return { ok:true, queued:true, duplicate:true, taskId:existing.id, status:existing.status, assignedTo:existing.assignedTo };
+  const id = crypto.randomUUID();
+  const task = {
+    id, type:"analyze_token", status:"pending",
+    assignedTo:db.openbot.coordinatorId || process.env.OPENBOT_COORDINATOR_ID || "jarvis",
+    mint, tokenSnapshot:token,
+    backendRiskScreen:analyseToken(token),
+    portfolio:{ balance:db.portfolio_config.balance, initialBalance:db.portfolio_config.initial_balance, openPositions:openPositions().length, maxPositions:db.portfolio_config.max_positions, maxTradeSol:db.portfolio_config.max_trade_sol, tradingPaused:Boolean(db.trading_paused) },
+    createdAt:now(), claimedAt:null, completedAt:null, result:null
+  };
+  db.openbot_tasks.push(task);
+  db.openbot_tasks = db.openbot_tasks.slice(-1000);
+  saveDb();
+  recordEvent("openbot_task_queued", { taskId:id, mint, assignedTo:task.assignedTo });
+  logAgentChat("SYSTEM", `Queued ${token.symbol} for OpenBot analysis. Awaiting real agent decisions.`, "analysis", mint);
+  broadcast({ type:"openbot_task", payload:{ id, mint, status:task.status, assignedTo:task.assignedTo }, timestamp:now() });
+  return { ok:true, queued:true, taskId:id, status:task.status, assignedTo:task.assignedTo };
 }
 
 // Initialize agent_chats array if not exists
@@ -767,7 +626,7 @@ async function scanTokens() {
   return scanned.length;
 }
 
-function executePaperTrade(token, source = "analysis") {
+function executePaperTrade(token, source = "openbot", requestedAmount = null, decisionId = null) {
   const cfg = db.portfolio_config;
   const risk = analyseToken(token);
   const reject = reason => {
@@ -776,12 +635,13 @@ function executePaperTrade(token, source = "analysis") {
     return result;
   };
 
-  if (risk.recommendation !== "BUY") return reject("Risk engine did not approve this token");
+  if (risk.recommendation === "REJECT") return reject("Backend hard-risk veto rejected this token");
   if (!(num(token.priceSol) > 0)) return reject("Missing valid SOL-denominated reference price");
   if (openPositions().some(position => position.mint === token.mint)) return reject("An open paper position already exists for this token");
   if (openPositions().length >= num(cfg.max_positions)) return reject("Maximum open positions reached");
 
-  const amount = Math.min(num(cfg.balance), num(cfg.initial_balance) * num(cfg.max_alloc), num(cfg.max_trade_sol, 0.5));
+  const maximum = Math.min(num(cfg.balance), num(cfg.initial_balance) * num(cfg.max_alloc), num(cfg.max_trade_sol, 0.5));
+  const amount = requestedAmount === null ? maximum : Math.min(num(requestedAmount), maximum);
   if (!(amount > 0)) return reject("Insufficient paper SOL balance");
 
   const slippageRate = 0.005;
@@ -795,13 +655,13 @@ function executePaperTrade(token, source = "analysis") {
   const position = {
     id, mint:token.mint, symbol:token.symbol, qty, original_qty:qty,
     entry_price:execPrice, sol_invested:amount, entry_fee:fee, exit_qty:0,
-    realized_pnl:0, status:"open", created_at:now()
+    realized_pnl:0, status:"open", openbot_decision_id:decisionId, created_at:now()
   };
   cfg.balance = round(cfg.balance - amount);
   db.positions.push(position);
   addLedger("paper_buy", -amount, {
     positionId:id, mint:token.mint, qty, price:execPrice, fee, slippageRate,
-    slippageCost:round(qty * (execPrice - num(token.priceSol)))
+    slippageCost:round(qty * (execPrice - num(token.priceSol))), openbotDecisionId:decisionId
   });
   saveDb();
   recordEvent("paper_trade_opened", { positionId:id, mint:token.mint, amount, qty, source });
@@ -984,38 +844,31 @@ function addDecision(mint, agent, findings, confidence, recommendation, analysis
   return decision;
 }
 function runAnalysis(mint) {
-  const token = findToken(mint);
-  if (!token) throw Object.assign(new Error("Token not found. Run a scan first."), { status:404 });
-  const a = analyseToken(token);
-  const txns = a.metrics.transactions24h;
-  const entries = [
-    ["Token Scout", `Market discovery: liquidity $${Math.round(a.metrics.liquidity).toLocaleString()}, 24h volume $${Math.round(a.metrics.volume24h).toLocaleString()}, ${txns} transactions.`, a.score >= 50 ? "BUY" : "REJECT"],
-    ["Rug Detector", `Market-data risk screen only; it does not verify LP locks, mint/freeze authorities, or holder concentration. ${a.flags.length ? `Flags: ${a.flags.join("; ")}.` : "No configured liquidity, valuation, or volatility flags detected."}`, a.flags.some(f => /below \$10k|Severe|over 100x|Extreme/.test(f)) ? "REJECT" : "HOLD"],
-    ["Technical Analyst", `24h market snapshot only (no OHLCV indicator feed): price change ${a.metrics.priceChange24h.toFixed(2)}%; buy/sell count ${a.metrics.buys24h}/${a.metrics.sells24h}.`, a.metrics.priceChange24h > 0 && a.score >= 60 ? "BUY" : "HOLD"],
-    ["Social Intelligence", "Social sentiment and holder concentration are not available from the connected market-data feed; no sentiment claim is made.", "HOLD"],
-    ["Strategy Analyst", `Deterministic liquidity-volume-momentum score ${a.score}/100.`, a.recommendation],
-    ["Risk Manager", a.flags.length ? `Risk review: ${a.flags.join("; ")}.` : "Risk checks passed configured thresholds.", a.recommendation === "REJECT" ? "REJECT" : "HOLD"],
-    ["Execution Trader", a.recommendation === "BUY" ? "Risk engine approved this BUY candidate; attempting a paper-only order." : "No qualifying BUY candidate; no paper order submitted.", a.recommendation === "BUY" ? "BUY" : "HOLD"],
-    ["Portfolio Manager", `Portfolio limit: ${db.portfolio_config.max_positions} open positions; per-trade allocation cap ${Math.round(db.portfolio_config.max_alloc*100)}%.`, "HOLD"]
-  ];
-  const created = entries.map(([agent,findings,recommendation]) => addDecision(mint,agent,findings,a.confidence,recommendation,a));
-  db.agents = db.agents.map(agent => ({ ...agent, status:"idle", lastActivity:now(), latestFindings:created.find(d=>d.agent===agent.name)?.findings || agent.latestFindings }));
-  saveDb();
-  recordEvent("analysis_completed", { mint, score:a.score, recommendation:a.recommendation });
-  const execution = a.recommendation === "BUY" ? executePaperTrade(token, "manual_analysis") : {
-    executed:false, status:"not_eligible", reason:"Analysis recommendation was not BUY", mint
-  };
-  broadcast({ type:"analysis_complete", payload:{ mint, ...a, execution }, timestamp:now() });
-  return { ok:true, mint, ...a, execution, agents:created.length, decisions:created };
+  return queueOpenBotAnalysis(mint);
 }
 
-function requireApiKey(req,res,next) {
-  const secret = process.env.API_SECRET;
-  if (!secret || secret.length < 32) return res.status(503).json({ error:"API authentication is not configured. Set API_SECRET on the backend." });
+function bearerMatches(req, secret) {
+  if (!secret || secret.length < 32) return false;
   const header = req.headers.authorization || "";
   const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
   const a = Buffer.from(supplied), b = Buffer.from(secret);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a,b)) return res.status(401).json({ error:"Unauthorized" });
+  return a.length === b.length && crypto.timingSafeEqual(a,b);
+}
+function requireApiKey(req,res,next) {
+  const apiSecret = process.env.API_SECRET;
+  const bridgeSecret = req.path.startsWith("/openbot/") ? process.env.OPENBOT_BRIDGE_SECRET : null;
+  if ((!apiSecret || apiSecret.length < 32) && (!bridgeSecret || bridgeSecret.length < 32)) {
+    return res.status(503).json({ error:"API authentication is not configured. Set API_SECRET and OPENBOT_BRIDGE_SECRET." });
+  }
+  if (!bearerMatches(req, apiSecret) && !bearerMatches(req, bridgeSecret)) return res.status(401).json({ error:"Unauthorized" });
+  next();
+}
+function requireOpenBotKey(req,res,next) {
+  if (!bearerMatches(req, process.env.OPENBOT_BRIDGE_SECRET)) {
+    return res.status(503).json({ error:"OpenBot bridge authentication is not configured." });
+  }
+  const header = req.headers.authorization || "";
+  if (!bearerMatches(req, process.env.OPENBOT_BRIDGE_SECRET)) return res.status(401).json({ error:"Invalid OpenBot bridge credentials." });
   next();
 }
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
@@ -1023,6 +876,136 @@ app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(
 app.use(requireApiKey);
 
 app.get("/agents", (_req,res) => res.json(db.agents));
+
+app.get("/openbot/status", (_req,res) => res.json({
+  enabled:Boolean(db.openbot.enabled),
+  status:isOpenBotConnected() ? "connected" : (db.openbot.enabled ? "awaiting_connection" : "disconnected"),
+  coordinatorId:db.openbot.coordinatorId,
+  lastHeartbeatAt:db.openbot.lastHeartbeatAt,
+  pendingTasks:db.openbot_tasks.filter(task=>task.status==="pending").length,
+  claimedTasks:db.openbot_tasks.filter(task=>task.status==="claimed").length,
+  completedTasks:db.openbot_tasks.filter(task=>task.status==="completed").length,
+  bridgeSecretConfigured:Boolean(process.env.OPENBOT_BRIDGE_SECRET && process.env.OPENBOT_BRIDGE_SECRET.length>=32),
+  tradingPaused:Boolean(db.trading_paused)
+}));
+app.post("/openbot/heartbeat", requireOpenBotKey, (req,res) => {
+  const agentId=String(req.body?.agentId || "").trim();
+  if (!agentId || agentId !== String(db.openbot.coordinatorId || "jarvis")) return res.status(403).json({error:"Heartbeat agent does not match configured OpenBot coordinator."});
+  db.openbot.lastHeartbeatAt=now();
+  db.openbot.status="connected";
+  db.openbot.lastError=null;
+  saveDb();
+  broadcast({type:"openbot_status",payload:{status:"connected",agentId,lastHeartbeatAt:db.openbot.lastHeartbeatAt},timestamp:now()});
+  res.json({ok:true,status:"connected",serverTime:now()});
+});
+app.get("/openbot/tasks/next", requireOpenBotKey, (req,res) => {
+  const agentId=String(req.query.agentId || "").trim();
+  if (!agentId || agentId !== String(db.openbot.coordinatorId || "jarvis")) return res.status(403).json({error:"Agent is not the configured OpenBot coordinator."});
+  const task=db.openbot_tasks.find(item => item.assignedTo===agentId && item.status==="pending");
+  if (!task) return res.json({task:null});
+  task.status="claimed";
+  task.claimedAt=now();
+  task.leaseExpiresAt=new Date(Date.now()+120000).toISOString();
+  db.openbot.lastHeartbeatAt=now();
+  db.openbot.status="connected";
+  saveDb();
+  res.json({task});
+});
+app.post("/openbot/tasks/:id/result", requireOpenBotKey, (req,res) => {
+  const task=db.openbot_tasks.find(item=>item.id===req.params.id);
+  if (!task) return res.status(404).json({error:"OpenBot task not found."});
+  if (task.status==="completed") return res.status(409).json({error:"Task has already been completed."});
+  const agentId=String(req.body?.agentId || "").trim();
+  if (agentId !== String(db.openbot.coordinatorId || "jarvis") || agentId !== task.assignedTo) return res.status(403).json({error:"Result must come from the assigned OpenBot coordinator."});
+  const recommendation=String(req.body?.recommendation || "").toUpperCase();
+  const allowed=["BUY","HOLD","REJECT"];
+  if (!allowed.includes(recommendation)) return res.status(400).json({error:"recommendation must be BUY, HOLD, or REJECT."});
+  const votes=Array.isArray(req.body?.votes) ? req.body.votes : [];
+  const requiredRoles=["token_scout","rug_detector","technical_analyst","social_intelligence","strategy_analyst","risk_manager","execution_trader","portfolio_manager"];
+  const normalizedVotes=votes.map(v=>({
+    agent:String(v.agent || "").slice(0,80),
+    role:String(v.role || "").toLowerCase(),
+    recommendation:String(v.recommendation || "").toUpperCase(),
+    confidence:Math.max(0,Math.min(100,num(v.confidence))),
+    findings:String(v.findings || v.rationale || "").slice(0,4000),
+    evidence:Array.isArray(v.evidence) ? v.evidence.slice(0,20).map(item=>String(item).slice(0,500)) : [],
+    riskFlags:Array.isArray(v.riskFlags) ? v.riskFlags.slice(0,30).map(item=>String(item).slice(0,300)) : []
+  }));
+  const presentRoles=new Set(normalizedVotes.map(v=>v.role));
+  const missingRoles=requiredRoles.filter(role=>!presentRoles.has(role));
+  if (missingRoles.length) return res.status(400).json({error:"OpenBot result is incomplete; all eight specialist roles must report.",missingRoles});
+  if (normalizedVotes.some(v=>!v.agent || !allowed.includes(v.recommendation) || !v.findings)) return res.status(400).json({error:"Each agent vote needs a name, valid recommendation, and findings."});
+  const riskVote=normalizedVotes.find(v=>v.role==="risk_manager");
+  const executionVote=normalizedVotes.find(v=>v.role==="execution_trader");
+  const token=findToken(task.mint);
+  if (!token) return res.status(409).json({error:"Market data expired before the OpenBot decision arrived. Refresh market data and re-run analysis."});
+  const decisionId=crypto.randomUUID();
+  const decision={
+    id:decisionId,taskId:task.id,mint:task.mint,coordinator:agentId,
+    recommendation,confidence:Math.max(0,Math.min(100,num(req.body?.confidence))),
+    rationale:String(req.body?.rationale || "").slice(0,5000),
+    votes:normalizedVotes,source:"openbot",status:"recorded",createdAt:now()
+  };
+  for (const vote of normalizedVotes) {
+    const row={id:Date.now()+Math.floor(Math.random()*100000),mint:task.mint,agent:vote.agent,role:vote.role,findings:vote.findings,evidence:vote.evidence,confidence:vote.confidence,recommendation:vote.recommendation,risk_flags:vote.riskFlags,source:"openbot",taskId:task.id,decisionId,created_at:now()};
+    db.decisions.push(row);
+    logAgentChat(vote.agent, `${vote.recommendation}: ${vote.findings.slice(0,240)}`, vote.recommendation==="REJECT"?"warning":"decision", task.mint);
+  }
+  let execution={executed:false,status:"not_eligible",reason:"OpenBot did not approve a BUY trade",mint:task.mint};
+  const backendRisk=analyseToken(token);
+  const requestedAmount=num(req.body?.proposedTradeSol,0);
+  const cfg=db.portfolio_config;
+  const maxAmount=Math.min(num(cfg.balance),num(cfg.initial_balance)*num(cfg.max_alloc),num(cfg.max_trade_sol,0.5));
+  const hardVeto=backendRisk.recommendation==="REJECT";
+  const specialistApproval=riskVote.recommendation!=="REJECT" && executionVote.recommendation==="BUY";
+  if (recommendation==="BUY") {
+    const reasons=[];
+    if (!db.openbot.enabled) reasons.push("OpenBot dispatch is paused");
+    if (db.trading_paused) reasons.push("Trading kill switch is active");
+    if (hardVeto) reasons.push("Backend hard-risk veto: "+backendRisk.flags.join("; "));
+    if (!specialistApproval) reasons.push("Risk Manager must not veto and Execution Trader must approve");
+    if (!(requestedAmount>0) || requestedAmount>maxAmount+1e-12) reasons.push("proposedTradeSol must be positive and within backend position limits");
+    if (reasons.length) {
+      decision.status="blocked";
+      execution={executed:false,status:"blocked",reason:reasons.join("; "),mint:task.mint};
+    } else {
+      decision.status="approved";
+      execution=executePaperTrade(token,"openbot",requestedAmount,decisionId);
+      decision.status=execution.executed?"executed":"blocked";
+    }
+  } else {
+    decision.status="recorded";
+  }
+  decision.execution=execution;
+  db.openbot_decisions.push(decision);
+  db.openbot_decisions=db.openbot_decisions.slice(-2000);
+  task.status="completed";
+  task.completedAt=now();
+  task.result={decisionId,recommendation,status:decision.status,execution};
+  db.openbot.lastHeartbeatAt=now();
+  db.openbot.status="connected";
+  db.agents=db.agents.map(agent=>{
+    const vote=normalizedVotes.find(item=>item.role===agent.role);
+    return vote ? {...agent,status:"idle",lastActivity:now(),latestFindings:vote.findings} : agent;
+  });
+  saveDb();
+  recordEvent("openbot_decision_recorded",{taskId:task.id,decisionId,mint:task.mint,recommendation,status:decision.status,execution:execution.status});
+  broadcast({type:"openbot_decision",payload:decision,timestamp:now()});
+  broadcast({type:"analysis_complete",payload:{mint:task.mint,decision,execution},timestamp:now()});
+  broadcastPnLUpdate();
+  res.json({ok:true,decision,execution});
+});
+app.post("/openbot/tasks/:id/fail", requireOpenBotKey, (req,res) => {
+  const task=db.openbot_tasks.find(item=>item.id===req.params.id);
+  if (!task) return res.status(404).json({error:"OpenBot task not found."});
+  task.status="failed";
+  task.completedAt=now();
+  task.error=String(req.body?.error || "OpenBot agent task failed").slice(0,1000);
+  db.openbot.lastError=task.error;
+  saveDb();
+  recordEvent("openbot_task_failed",{taskId:task.id,mint:task.mint,error:task.error});
+  res.json({ok:true,status:"failed"});
+});
 
 // Agent control endpoints
 app.post("/agents/start", (_req,res) => { startAllAgents(); res.json({ ok: true, message: "All agents started" }); });
@@ -1072,6 +1055,21 @@ app.post("/analysis-cycle", (req,res,next) => {
     res.json(runAnalysis(req.body.mint));
   } catch(e) { next(e); }
 });
+app.get("/score/:mint/security", (req,res) => {
+  const token=findToken(req.params.mint);
+  if (!token) return res.status(404).json({error:"Token not found in the fresh market cache."});
+  const audit=token.audit || {};
+  res.json({security:{
+    status:"unavailable",
+    error:"No independent RugCheck security provider is configured. Market-feed metadata is not an independent security audit.",
+    checkedAt:null,
+    mintAuthorityDisabled:typeof audit.mintAuthorityDisabled==="boolean"?audit.mintAuthorityDisabled:null,
+    freezeAuthorityDisabled:typeof audit.freezeAuthorityDisabled==="boolean"?audit.freezeAuthorityDisabled:null,
+    topHoldersPercentage:num(audit.topHoldersPercentage)||null,
+    liquidityUsd:num(token.liquidity)||null,
+    risks:[]
+  }});
+});
 app.get("/score/:mint", (req,res) => {
   const token=findToken(req.params.mint);
   if(token) return res.json({mint:token.mint,...analyseToken(token),marketDataStatus:"verified",timestamp:now()});
@@ -1087,14 +1085,18 @@ app.get("/score/:mint", (req,res) => {
 });
 
 app.post("/paper-trade", (req,res) => {
-  const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
+  const decision=db.openbot_decisions.find(item=>item.id===req.body?.decisionId && item.status==="approved" && !item.manualExecutionAt);
+  if (!decision || decision.recommendation!=="BUY") return res.status(403).json({error:"A valid, unused OpenBot BUY decision is required to place a paper order."});
+  const mint=String(req.body?.mint || decision.mint), token=findToken(mint), cfg=db.portfolio_config;
+  if (mint!==decision.mint) return res.status(400).json({error:"Trade mint does not match the OpenBot decision."});
+  if (db.trading_paused) return res.status(423).json({error:"Trading kill switch is active."});
   const requested=num(req.body?.solAmount, cfg.balance*cfg.max_alloc);
   if(!token) return res.status(404).json({error:"Token not found"});
   if(!(token.priceSol>0)) return res.status(400).json({error:"Token is missing a valid SOL-denominated reference price. Run a fresh market scan."});
   if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
   if(openPositions().length>=cfg.max_positions) return res.status(400).json({error:"Maximum open positions reached"});
   const risk=analyseToken(token);
-  if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by risk checks",risk});
+  if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by backend hard-risk checks",risk});
   const maxAmount=Math.min(cfg.balance,cfg.initial_balance*cfg.max_alloc,num(cfg.max_trade_sol,0.5));
   const amount=Math.min(requested,maxAmount);
   if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
@@ -1111,6 +1113,9 @@ app.post("/paper-trade", (req,res) => {
   recordEvent("paper_trade_opened",{positionId:id,mint,amount,qty});
   createSnapshot();
   broadcast({type:"trade_executed",payload:{position:publicPosition(pos)},timestamp:now()});
+  decision.manualExecutionAt=now();
+  decision.status="executed";
+  saveDb();
   res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
 });
 app.post("/partial-exit", (req,res) => {
@@ -1124,6 +1129,48 @@ app.post("/partial-exit", (req,res) => {
 app.post("/risk-veto", (req,res) => { const mint=String(req.body?.mint||""); const decision={id:Date.now(),mint,agent:"Risk Manager",findings:String(req.body?.reason||"Manual risk veto"),confidence:100,recommendation:"REJECT",created_at:now()}; db.decisions.push(decision); saveDb(); res.json({vetoed:true,mint}); });
 
 app.get("/portfolio", (_req,res) => res.json({ config:db.portfolio_config, ...portfolioMark() }));
+app.get("/portfolio/config", (_req,res) => res.json(db.portfolio_config));
+app.post("/kill-switch", (_req,res) => {
+  db.trading_paused=true;
+  db.openbot.enabled=false;
+  db.openbot.status="paused";
+  db.openbot_tasks=db.openbot_tasks.map(task=>task.status==="pending"?{...task,status:"cancelled",completedAt:now()}:task);
+  saveDb();
+  recordEvent("trading_kill_switch_activated",{at:now()});
+  broadcast({type:"hive_status",payload:{status:"paused",reason:"kill_switch"},timestamp:now()});
+  res.json({ok:true,tradingPaused:true});
+});
+app.post("/resume-paper-trading", (_req,res) => {
+  db.trading_paused=false;
+  saveDb();
+  recordEvent("paper_trading_resumed",{at:now()});
+  res.json({ok:true,tradingPaused:false,openbotEnabled:Boolean(db.openbot.enabled)});
+});
+app.get("/risk/status", (_req,res) => {
+  const cfg=db.portfolio_config;
+  const positions=openPositions();
+  const openExposure=positions.reduce((sum,p)=>sum+num(p.sol_invested)*(num(p.qty)/(num(p.original_qty)||num(p.qty)||1)),0);
+  const initial=num(cfg.initial_balance,1);
+  const today=new Date(); today.setUTCHours(0,0,0,0);
+  const weekStart=new Date(); weekStart.setUTCHours(0,0,0,0); weekStart.setUTCDate(weekStart.getUTCDate()-6);
+  const realizedSince=since=>db.ledger.filter(entry=>entry.type==="paper_sell" && Date.parse(entry.created_at)>=since.getTime()).reduce((sum,entry)=>sum+num(entry.reference?.realizedPnl),0);
+  const dailyNetPnl=round(realizedSince(today)), weeklyNetPnl=round(realizedSince(weekStart));
+  const dailyLossLimitSol=initial*0.02, weeklyLossLimitSol=initial*0.05;
+  const maxExposure=initial*num(cfg.max_alloc,0.5);
+  const breachedRules=[];
+  if (dailyNetPnl<=-dailyLossLimitSol) breachedRules.push("daily_loss_limit");
+  if (weeklyNetPnl<=-weeklyLossLimitSol) breachedRules.push("weekly_loss_limit");
+  if (openExposure>maxExposure+1e-9) breachedRules.push("max_exposure");
+  const tradingPaused=Boolean(db.trading_paused);
+  res.json({
+    totalExposurePct:initial>0?round(openExposure/initial*100,2):0,
+    positionCount:positions.length,maxPositions:num(cfg.max_positions),
+    maxAllocPct:num(cfg.max_alloc)*100,stopLossPct:num(cfg.stop_loss)*100,takeProfitPct:num(cfg.take_profit)*100,
+    breached:breachedRules.length>0,breachedRules,canOpenTrade:!tradingPaused&&breachedRules.length===0&&positions.length<num(cfg.max_positions)&&openExposure<maxExposure,
+    tradingPaused,maxRiskPerTrade:initial*0.005,dailyLossLimitSol,dailyNetPnl,weeklyLossLimitSol,weeklyNetPnl,
+    openExposure:round(openExposure),maxExposure:round(maxExposure),blockedReasons:[...(tradingPaused?["kill_switch_active"]:[]),...breachedRules]
+  });
+});
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
 app.get("/trade-history", (_req,res) => res.json(db.positions.slice().reverse()));
 app.get("/portfolio/reconciliation", (_req,res) => {
