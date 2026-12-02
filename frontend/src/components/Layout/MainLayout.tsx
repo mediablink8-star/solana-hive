@@ -46,7 +46,7 @@ function MarketTicker({ onSelect }: { onSelect: (token: Token) => void }) {
     .filter((token) => token.mint)
     .sort((a, b) => Date.parse(b.first_seen_at || b.detected_at || b.updated_at || '') - Date.parse(a.first_seen_at || a.detected_at || a.updated_at || ''))
     .slice(0, 40);
-  const formatUsd = (value?: number) => typeof value === 'number' && Number.isFinite(value) && value > 0
+  const formatUsd = (value?: number | null) => typeof value === 'number' && Number.isFinite(value) && value > 0
     ? value < 0.000001 ? `${value.toExponential(2)}` : `${value.toLocaleString(undefined, { maximumFractionDigits: value < 0.01 ? 8 : 2 })}`
     : '—';
   const renderToken = (token: typeof items[number], copy: number) => {
