@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force -Path $DataRoot | Out-Null
 if (-not $env:DB_FILE) { $env:DB_FILE = Join-Path $DataRoot "solana_hive.json" }
 $env:DATA_DIR = $DataRoot
 $env:HOST = "127.0.0.1"
-if (-not $env:PORT) { $env:PORT = "4000" }
+$env:PORT = "4000"
 
 Write-Host "Starting Solana Hive backend on http://127.0.0.1:$env:PORT"
 Write-Host "Database path: $env:DB_FILE"
