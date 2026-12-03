@@ -21,13 +21,13 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'SOLANA HIVE - AI Trading Command Center',
-  description: 'Autonomous AI trading organization for Solana - Paper trading only',
+  title: 'Solana Hive | Paper Trading Workspace',
+  description: 'Solana market monitoring, agent analysis, and simulated paper trading.',
   keywords: ['solana', 'trading', 'AI', 'bot', 'paper trading', 'defi'],
   authors: [{ name: 'SOLANA HIVE' }],
   openGraph: {
-    title: 'SOLANA HIVE - AI Trading Command Center',
-    description: 'Autonomous AI trading organization for Solana',
+    title: 'Solana Hive | Paper Trading Workspace',
+    description: 'Solana market monitoring and simulated paper trading.',
     type: 'website',
   },
 };
