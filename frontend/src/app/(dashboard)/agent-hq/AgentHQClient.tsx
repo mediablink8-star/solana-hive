@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Play, Square, RefreshCw, Zap, Activity, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useAgents, useDecisions, useTokens, useAnalysisCycle, useAgentChats } from '@/hooks/useApi';
+import { api } from '@/lib/api';
 import type { Agent } from '@/types';
 
 const roleColors: Record<string, string> = {
@@ -100,12 +101,24 @@ export default function AgentHQClient() {
   };
   const dispatch = async () => {
     if (!mint) return;
-    setBulkBusy(true); setError(''); setMessage('');
+    setBulkBusy(true); setError(''); setMessage('Starting the nine specialists and Jarvis…');
     try {
       const result = await runAnalysis(mint);
-      setMessage(`Analysis dispatched. ${result.agents} backend agents queued for this token.`);
-      await refreshDecisions();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Analysis dispatch failed'); }
+      for (let attempt = 0; attempt < 130; attempt++) {
+        const cycle = await api.getOpenBotDecisionCycle(result.cycleId);
+        const done = cycle.agents.filter(agent => agent.status === 'completed').length;
+        setMessage('OpenBot round ' + cycle.status + ': ' + done + ' of 10 agents completed. ' + cycle.agents.filter(agent => agent.status === 'sending' || agent.status === 'queued').map(agent => agent.name + ' ' + agent.status).join(' · '));
+        if (['completed', 'paper-traded', 'failed'].includes(cycle.status)) {
+          if (cycle.status === 'failed') setError('OpenBot round failed closed: ' + (cycle.error || 'a required agent report was unavailable.'));
+          else if (cycle.status === 'paper-traded') setMessage('All ten agents participated. Jarvis approved; a paper-only position was recorded.');
+          else setMessage('All ten agents participated. No paper position opened: ' + (cycle.trade?.reason || 'the final decision did not pass the safety gates.'));
+          await Promise.all([refreshAgents(), refreshDecisions()]);
+          return;
+        }
+        await new Promise(resolve => window.setTimeout(resolve, 2500));
+      }
+      setMessage('The OpenBot round is still processing. Refresh Agent HQ shortly to see its recorded decisions.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'OpenBot decision dispatch failed'); }
     finally { setBulkBusy(false); }
   };
 
@@ -164,7 +177,7 @@ export default function AgentHQClient() {
       </div>
     </section>
     <p className="rounded-xl border border-yellow/20 bg-yellow/5 p-3 text-[11px] leading-relaxed text-hive-textDim">
-      These controls operate the Solana Hive backend analysis roles. They do not control separate Windows OpenBot processes; that requires the local OpenBot bridge. Trading remains paper-only.
+      These controls run candidate analysis through the local OpenBot relay. Nine specialists report to Jarvis for the final decision; risk, consensus, and backend safety gates control paper-only orders.
     </p>
   </div>;
 }
