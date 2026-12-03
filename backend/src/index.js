@@ -1,9 +1,11 @@
 import express from "express";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
 import { isCurrentDeliveryAttempt, isLeaseCurrent, isLeaseExpired, parseAgentVote, validateAgentRoster } from "./openbot-safety.js";
+import { evaluateRiskState } from "./risk.js";
+import { preparePaperTrade } from "./paper-trade-safety.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -26,6 +28,24 @@ app.use((req, res, next) => {
 const DATA_DIR = process.env.DATA_DIR || process.cwd();
 mkdirSync(DATA_DIR, { recursive: true });
 const DB_FILE = process.env.DB_FILE || path.join(DATA_DIR, "solana_hive.json");
+const storageWritable = (() => {
+  const probeFile = DB_FILE + ".storage-probe";
+  const probeValue = crypto.randomUUID();
+  try {
+    writeFileSync(probeFile, probeValue, { flag:"wx", mode:0o600 });
+    const verified = readFileSync(probeFile, "utf8") === probeValue;
+    unlinkSync(probeFile);
+    return verified;
+  } catch (error) {
+    try { if (existsSync(probeFile)) unlinkSync(probeFile); } catch {}
+    console.error("Persistent storage write probe failed:", error.message);
+    return false;
+  }
+})();
+// This explicit operator attestation is required because a successful filesystem write
+// cannot prove that a hosting provider's disk survives service restarts/redeploys.
+const durableStorageConfirmed =
+  process.env.SOLANA_HIVE_PERSISTENT_STORAGE_CONFIRMED === "true" && storageWritable;
 const now = () => new Date().toISOString();
 const num = (v, fallback = 0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
 const round = (v, places = 9) => Number(Number(v).toFixed(places));
@@ -45,7 +65,7 @@ const defaultAgents = [
 function freshDb() {
   return {
     agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
-    portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.5, max_trade_sol:0.5, stop_loss:0.15, take_profit:0.3 },
+    portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.5, max_trade_sol:0.5, stop_loss:0.15, take_profit:0.3, trading_paused:true },
     ledger: [], heartbeat: [], downtime: [], snapshots: [],
     openbot_messages: [], openbot_cycles: [], openbot_relay: { lastSeenAt: null, rateLimitedUntil: null },
     experiment: { id:1, start_time:now() }
@@ -75,10 +95,13 @@ function loadDb() {
   }
 }
 let db = loadDb();
-function saveDb() {
+function persistDbState(state) {
   const temp = DB_FILE + ".tmp";
-  writeFileSync(temp, JSON.stringify(db, null, 2), { mode: 0o600 });
+  writeFileSync(temp, JSON.stringify(state, null, 2), { mode:0o600 });
   renameSync(temp, DB_FILE);
+}
+function saveDb() {
+  persistDbState(db);
 }
 // Rate-limit failures are persisted so a Render restart cannot immediately repeat them.
 const lastStartupRateLimit = db.openbot_cycles.filter(item => /HTTP 429|requests in the last hour/i.test(item.error || "")).sort((a,b) => Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || ""))[0];
@@ -265,25 +288,6 @@ async function runAgentCycle(agent, token) {
     
     // Broadcast decision
     broadcastDecision(decision);
-    
-    // If Execution Trader recommends BUY, submit through the risk-checked paper executor.
-    if (agent.role === "execution_trader" && recommendation === "BUY") {
-      if (openPositions().length < db.portfolio_config.max_positions) {
-        logAgentChat(agent.name, `Executing paper trade for ${token.symbol}...`, "trade", token.mint);
-        update("agents", a => a.id === agent.id, { status: "executing", currentTask: `Executing trade for ${token.symbol}`, lastActivity: now() });
-        broadcastAgentStatus(agent.id, "executing", `Executing trade for ${token.symbol}`);
-        
-        const result = executePaperTrade(token, "agent-consensus");
-        if (result.executed) {
-          logAgentChat(agent.name, `✅ Paper trade executed: ${result.qty.toFixed(4)} ${token.symbol} (${result.amount.toFixed(4)} SOL)`, "trade", token.mint);
-        } else {
-          logAgentChat(agent.name, `Paper trade blocked by risk checks: ${result.reason}`, "warning", token.mint);
-        }
-        
-        update("agents", a => a.id === agent.id, { status: "idle", currentTask: null, lastActivity: now() });
-        broadcastAgentStatus(agent.id, "idle", null);
-      }
-    }
     
     saveDb();
     return decision;
@@ -761,47 +765,74 @@ async function scanTokens() {
 }
 
 function executePaperTrade(token, source = "analysis") {
-  const cfg = db.portfolio_config;
-  const risk = analyseToken(token);
-  const reject = reason => {
-    const result = { executed:false, status:"blocked", reason, mint:token.mint, source };
-    recordEvent("paper_trade_blocked", result);
+  const reject = (reason, risk = null) => {
+    const result = { executed:false, status:"blocked", reason, mint:token?.mint || null, source, risk };
+    try { recordEvent("paper_trade_blocked", result); }
+    catch (error) { console.warn("Could not persist paper-trade rejection event:", error.message); }
     return result;
   };
 
-  if (source !== "openbot-all-agent-consensus") return reject("Only a completed, validated OpenBot consensus cycle may open a paper position");
-  if (risk.recommendation !== "BUY") return reject("Risk engine did not approve this token");
-  if (!(num(token.priceSol) > 0)) return reject("Missing valid SOL-denominated reference price");
-  if (openPositions().some(position => position.mint === token.mint)) return reject("An open paper position already exists for this token");
-  if (openPositions().length >= num(cfg.max_positions)) return reject("Maximum open positions reached");
+  if (source !== "openbot-all-agent-consensus") {
+    return reject("Only a completed, validated OpenBot consensus cycle may open a paper position");
+  }
+  if (!durableStorageConfirmed) {
+    return reject("Persistent storage is not confirmed; paper entries are disabled");
+  }
 
-  const amount = Math.min(num(cfg.balance), num(cfg.initial_balance) * num(cfg.max_alloc), num(cfg.max_trade_sol, 0.5));
-  if (!(amount > 0)) return reject("Insufficient paper SOL balance");
-
-  const slippageRate = 0.005;
-  const feeRate = 0.0025;
-  const execPrice = num(token.priceSol) * (1 + slippageRate);
-  const fee = amount * feeRate;
-  const qty = (amount - fee) / execPrice;
-  if (!Number.isFinite(qty) || qty <= 0) return reject("Calculated paper order quantity is invalid");
-
-  const id = Date.now() + Math.floor(Math.random() * 10000);
-  const position = {
-    id, mint:token.mint, symbol:token.symbol, qty, original_qty:qty,
-    entry_price:execPrice, sol_invested:amount, entry_fee:fee, exit_qty:0,
-    realized_pnl:0, status:"open", created_at:now()
-  };
-  cfg.balance = round(cfg.balance - amount);
-  db.positions.push(position);
-  addLedger("paper_buy", -amount, {
-    positionId:id, mint:token.mint, qty, price:execPrice, fee, slippageRate,
-    slippageCost:round(qty * (execPrice - num(token.priceSol)))
+  const analysis = analyseToken(token);
+  if (analysis.recommendation !== "BUY") return reject("Deterministic token analysis did not approve this candidate");
+  const plan = preparePaperTrade({
+    token,
+    source,
+    portfolio:db.portfolio_config,
+    positions:db.positions,
+    ledger:db.ledger,
+    tokens:freshTokens(),
+    storageConfirmed:durableStorageConfirmed,
+    now:Date.now(),
+    id:Date.now() + Math.floor(Math.random() * 10000),
   });
-  saveDb();
-  recordEvent("paper_trade_opened", { positionId:id, mint:token.mint, amount, qty, source });
-  createSnapshot();
-  const trade = { executed:true, status:"executed", mint:token.mint, positionId:id, amount, qty, source, position:publicPosition(position) };
-  broadcastTrade({ position:publicPosition(position), action:"open", agent:"Solana Hive Paper Executor", source });
+  if (!plan.ok) return reject(plan.reason, plan.risk);
+
+  // Build a detached next state. The live in-memory portfolio is not touched until
+  // the complete balance/position/ledger/event state has been atomically persisted.
+  const nextDb = structuredClone(db);
+  nextDb.portfolio_config.balance = plan.newBalance;
+  nextDb.positions.push(plan.position);
+  nextDb.ledger.push(plan.ledgerEntry);
+  nextDb.events.push({
+    id:crypto.randomUUID(),
+    type:"paper_trade_opened",
+    payload:{ positionId:plan.position.id, mint:plan.position.mint, amount:plan.amount, qty:plan.position.qty, source },
+    created_at:now(),
+  });
+  if (nextDb.events.length > 2000) nextDb.events = nextDb.events.slice(-2000);
+
+  try {
+    persistDbState(nextDb);
+    db = nextDb;
+  } catch (error) {
+    console.error("Paper trade persistence failed; in-memory portfolio was not changed:", error.message);
+    return reject("Paper trade was not opened because the portfolio state could not be persisted");
+  }
+
+  // Snapshot telemetry is secondary; a snapshot failure must not undo or misreport
+  // a trade whose portfolio, position and ledger have already been durably committed.
+  try { createSnapshot(); }
+  catch (error) { console.warn("Paper trade committed, but snapshot creation failed:", error.message); }
+
+  const trade = {
+    executed:true,
+    status:"executed",
+    mint:plan.position.mint,
+    positionId:plan.position.id,
+    amount:plan.amount,
+    qty:plan.position.qty,
+    source,
+    risk:plan.risk,
+    position:publicPosition(plan.position),
+  };
+  broadcastTrade({ position:publicPosition(plan.position), action:"open", agent:"Solana Hive Paper Executor", source });
   broadcastPnLUpdate();
   return trade;
 }
@@ -1013,7 +1044,7 @@ function requireApiKey(req,res,next) {
   next();
 }
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
-app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), time:now() }));
+app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), durableStorageConfirmed, storageWritable, storageMode:durableStorageConfirmed ? "operator-confirmed-persistent" : "unconfirmed", time:now() }));
 const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
 const OPENBOT_JARVIS_AGENT = { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" };
 const OPENBOT_MAX_MESSAGE_CHARS = 4000;
@@ -1406,6 +1437,55 @@ app.post("/partial-exit", (req,res) => {
   const result = executePaperExit(pos, req.body?.qty, "manual");
   if (!result.ok) return res.status(400).json({error:result.reason});
   res.json(result);
+});
+app.get("/risk/status", (_req,res) => {
+  const state = evaluateRiskState({
+    portfolio:db.portfolio_config,
+    positions:db.positions,
+    ledger:db.ledger,
+    tokens:freshTokens(),
+    storageConfirmed:durableStorageConfirmed,
+  });
+  res.json({ ...state, storageWritable, durableStorageConfirmed, tradingPaused:db.portfolio_config.trading_paused === true });
+});
+app.post("/risk/kill-switch", (_req,res) => {
+  const nextDb = structuredClone(db);
+  nextDb.portfolio_config.trading_paused = true;
+  nextDb.agents = nextDb.agents.map(agent => ({ ...agent, status:"idle", autoRun:false, currentTask:null, lastActivity:now() }));
+  try {
+    persistDbState(nextDb);
+    db = nextDb;
+  } catch (error) {
+    return res.status(503).json({ error:"Could not persist the kill switch; verify storage before continuing." });
+  }
+  if (openBotAutoRunInterval) clearInterval(openBotAutoRunInterval);
+  openBotAutoRunInterval = null;
+  broadcast({ type:"hive_status", payload:{ status:"idle", reason:"Paper-trading kill switch" }, timestamp:now() });
+  res.json({ ok:true, tradingPaused:true });
+});
+app.post("/risk/resume", (_req,res) => {
+  if (!durableStorageConfirmed) {
+    return res.status(503).json({ error:"Cannot resume: persistent storage is not confirmed." });
+  }
+  const nextDb = structuredClone(db);
+  nextDb.portfolio_config.trading_paused = false;
+  const state = evaluateRiskState({
+    portfolio:nextDb.portfolio_config,
+    positions:nextDb.positions,
+    ledger:nextDb.ledger,
+    tokens:freshTokens(),
+    storageConfirmed:durableStorageConfirmed,
+  });
+  if (!state.canOpenTrade) {
+    return res.status(409).json({ error:"Cannot resume while risk controls are blocking entries.", blockedReasons:state.blockedReasons });
+  }
+  try {
+    persistDbState(nextDb);
+    db = nextDb;
+  } catch (error) {
+    return res.status(503).json({ error:"Could not persist the resume state; paper entries remain paused." });
+  }
+  res.json({ ok:true, tradingPaused:false });
 });
 app.post("/risk-veto", (req,res) => { const mint=String(req.body?.mint||""); const decision={id:Date.now(),mint,agent:"Risk Manager",findings:String(req.body?.reason||"Manual risk veto"),confidence:100,recommendation:"REJECT",created_at:now()}; db.decisions.push(decision); saveDb(); res.json({vetoed:true,mint}); });
 
