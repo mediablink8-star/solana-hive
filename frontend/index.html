@@ -38,7 +38,7 @@ ul{max-height:300px;overflow:auto;}
 </nav>
 <section id="cmd" class="active"><h2>Command Center</h2><div id="portfolio"></div><ul id="decisions"></ul></section>
 <section id="scan"><h2>Live Scanner</h2><div id="scanError" class="error"></div><table id="toks"><tr><th>Symbol</th><th>Mint</th><th>Price</th><th>Liquidity</th><th>OpenBot decision</th></tr></table><div id="openbotCycle" aria-live="polite"></div></section>
-<section id="agents"><h2>Agent HQ</h2><div id="agentsError" class="error"></div><ul id="ag"></ul></section>
+<section id="agents"><h2>Agent HQ</h2><button onclick="setOpenBotHive(true)">Start all 10 OpenBot agents</button> <button onclick="setOpenBotHive(false)">Stop paper rounds</button><div id="hiveStatus" class="muted"></div><div id="agentsError" class="error"></div><ul id="ag"></ul></section>
 <section id="positions"><h2>Open Positions</h2><div id="positionsError" class="error"></div><ul id="pos"></ul></section>
 <section id="portfolio"><h2>Portfolio</h2><div id="portfolioError" class="error"></div><pre id="pf"></pre></section>
 <section id="chat"><h2>Live Team Chat</h2><div id="chatError" class="error"></div><ul id="chatlist"></ul></section>
@@ -109,6 +109,16 @@ async function checkAPI(){
   }
 }
 
+async function setOpenBotHive(start){
+  const status=document.getElementById('hiveStatus');
+  status.textContent=start?'Starting all ten OpenBot agents…':'Stopping paper decision rounds…';
+  try{
+    const response=await fetch(API_BASE+(start?'/agents/start':'/agents/stop'),{method:'POST'});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||response.statusText);
+    status.textContent=start?'All ten OpenBot agents are active. Paper-only decision rounds run every 60 seconds.':'OpenBot paper decision rounds stopped.';
+    load();
+  }catch(e){status.textContent='Could not change agent state: '+e.message;}
+}
 async function load(){
   const ok=await checkAPI();
   if(!ok)return;
