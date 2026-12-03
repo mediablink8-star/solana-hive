@@ -18,6 +18,10 @@ async function proxy(request: Request, context: RouteContext) {
   const headers = new Headers();
   headers.set('Authorization', `Bearer ${secret}`);
   headers.set('Accept', request.headers.get('accept') || 'application/json');
+  if (segments[0] === 'openbot') {
+    const chatKey = request.headers.get('x-openbot-chat-key');
+    if (chatKey) headers.set('X-OpenBot-Chat-Key', chatKey);
+  }
   const contentType = request.headers.get('content-type');
   if (contentType) headers.set('Content-Type', contentType);
 
