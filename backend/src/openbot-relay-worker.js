@@ -8,8 +8,8 @@ const AUTOMATION_DIR = process.env.OPENBOT_AUTOMATION_DIR ||
   path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "OpenBot", "automation");
 const MAX_CONCURRENT_DELIVERIES = 2;
 const CLAIM_INTERVAL_MS = 5000;
-const DELIVERY_POLL_MIN_MS = 4000;
-const DELIVERY_POLL_MAX_MS = 12000;
+const DELIVERY_POLL_MIN_MS = 8000;
+const DELIVERY_POLL_MAX_MS = 20000;
 const DELIVERY_TIMEOUT_MS = 5 * 60 * 1000;
 const ANSWER_LOOKUP_GRACE_MS = 45 * 1000;
 
@@ -75,7 +75,7 @@ async function openBotRequest(config, pathname, { method = "GET", body } = {}) {
     error.status = response.status;
     if (response.status !== 429 || attempt === attempts - 1) throw error;
     const retryAfter = response.headers.get("retry-after");
-    const retrySeconds = Number(retryAfter);
+    const retrySeconds = retryAfter && retryAfter.trim() ? Number(retryAfter) : NaN;
     const retryDate = retryAfter && !Number.isFinite(retrySeconds) ? Date.parse(retryAfter) - Date.now() : NaN;
     const waitMs = Number.isFinite(retrySeconds) ? retrySeconds * 1000 : Number.isFinite(retryDate) ? Math.max(1000, retryDate) : 10000 * (attempt + 1);
     console.warn(`OpenBot rate-limited a read request; retrying after ${Math.ceil(waitMs / 1000)}s.`);
@@ -131,7 +131,7 @@ async function processClaim(message, config) {
         throw new Error(delivery.error || `OpenBot delivery ended as ${delivery.status}.`);
       }
       await wait(pollDelay);
-        pollDelay = Math.min(DELIVERY_POLL_MAX_MS, Math.round(pollDelay * 1.5));
+      pollDelay = Math.min(DELIVERY_POLL_MAX_MS, Math.round(pollDelay * 1.5));
     }
     throw new Error("OpenBot delivery did not finish within five minutes.");
   } catch (error) {
