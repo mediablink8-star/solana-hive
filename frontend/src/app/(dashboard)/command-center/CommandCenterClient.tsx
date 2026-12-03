@@ -70,7 +70,7 @@ export default function CommandCenterClient(){
    </button>
   </div>
   <div className="hc-control-note">
-   <RotateCcw size={12}/> Each 60s round goes through nine OpenBot specialists and Jarvis. Backend risk and consensus gates permit paper-only orders.
+   <RotateCcw size={12}/> Each five-minute round goes through nine OpenBot specialists and Jarvis. Backend risk and consensus gates permit paper-only orders.
   </div>
  </Panel>
 
