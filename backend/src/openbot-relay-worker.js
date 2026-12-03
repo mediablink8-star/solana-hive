@@ -10,6 +10,7 @@ const TOKEN_SCOUT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
 const CLAIM_INTERVAL_MS = 2500;
 const DELIVERY_POLL_MS = 2000;
 const DELIVERY_TIMEOUT_MS = 5 * 60 * 1000;
+const ANSWER_LOOKUP_GRACE_MS = 45 * 1000;
 
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const redact = value => String(value || "").replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 1000);
@@ -93,11 +94,27 @@ async function processClaim(message, config) {
     const deliveryId = receipt?.deliveries?.[0]?.id;
     if (!deliveryId) throw new Error("OpenBot accepted the message without a delivery ID.");
     const deadline = Date.now() + DELIVERY_TIMEOUT_MS;
+    let completedWithoutAnswerAt = null;
     while (Date.now() < deadline) {
       const delivery = await openBotRequest(config, `/v1/agents/${encodeURIComponent(message.agentId)}/deliveries/${encodeURIComponent(deliveryId)}`);
       if (delivery?.status === "completed") {
-        await sendResult(message.id, "completed", delivery.answer || null);
-        return;
+        const answer = typeof delivery.answer === "string" ? delivery.answer.trim() : "";
+        if (answer) {
+          await sendResult(message.id, "completed", answer);
+          return;
+        }
+        if (delivery.error) throw new Error(delivery.error);
+        if (completedWithoutAnswerAt === null) {
+          completedWithoutAnswerAt = Date.now();
+          console.info(`OpenBot completed delivery ${deliveryId}; waiting briefly for answer text.`);
+        }
+        if (Date.now() - completedWithoutAnswerAt >= ANSWER_LOOKUP_GRACE_MS) {
+          console.warn(`OpenBot completed delivery ${deliveryId} without returning answer text.`);
+          await sendResult(message.id, "completed", null);
+          return;
+        }
+        await wait(DELIVERY_POLL_MS);
+        continue;
       }
       if (["failed", "interrupted", "cancelled"].includes(delivery?.status)) {
         throw new Error(delivery.error || `OpenBot delivery ended as ${delivery.status}.`);
