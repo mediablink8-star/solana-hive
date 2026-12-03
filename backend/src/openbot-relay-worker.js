@@ -75,9 +75,9 @@ async function openBotRequest(config, pathname, { method = "GET", body } = {}) {
   return data;
 }
 
-async function sendResult(id, status, answer = null, error = null) {
+async function sendResult(id, attempts, status, answer = null, error = null) {
   await backendRequest("/openbot/relay/result", {
-    body: { id, status, answer, error: error ? redact(error) : null },
+    body: { id, attempts, status, answer, error: error ? redact(error) : null },
   });
 }
 
@@ -100,7 +100,7 @@ async function processClaim(message, config) {
       if (delivery?.status === "completed") {
         const answer = typeof delivery.answer === "string" ? delivery.answer.trim() : "";
         if (answer) {
-          await sendResult(message.id, "completed", answer);
+          await sendResult(message.id, message.attempts, "completed", answer);
           return;
         }
         if (delivery.error) throw new Error(delivery.error);
@@ -109,9 +109,7 @@ async function processClaim(message, config) {
           console.info(`OpenBot completed delivery ${deliveryId}; waiting briefly for answer text.`);
         }
         if (Date.now() - completedWithoutAnswerAt >= ANSWER_LOOKUP_GRACE_MS) {
-          console.warn(`OpenBot completed delivery ${deliveryId} without returning answer text.`);
-          await sendResult(message.id, "completed", null);
-          return;
+          throw new Error("OpenBot delivery completed without answer text.");
         }
         await wait(DELIVERY_POLL_MS);
         continue;
@@ -123,7 +121,7 @@ async function processClaim(message, config) {
     }
     throw new Error("OpenBot delivery did not finish within five minutes.");
   } catch (error) {
-    try { await sendResult(message.id, "failed", null, error instanceof Error ? error.message : "OpenBot request failed."); }
+    try { await sendResult(message.id, message.attempts, "failed", null, error instanceof Error ? error.message : "OpenBot request failed."); }
     catch (reportError) {
       console.error("Could not report the failed OpenBot delivery to the backend:", redact(reportError instanceof Error ? reportError.message : reportError));
     }
