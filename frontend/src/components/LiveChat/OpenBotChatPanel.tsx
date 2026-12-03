@@ -1,6 +1,7 @@
 'use client';
 
-import React, { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
 import { LockKeyhole, Send, ShieldCheck } from 'lucide-react';
 import { api, type OpenBotMessage } from '@/lib/api';
 
@@ -72,6 +73,7 @@ export function OpenBotChatPanel() {
     try {
       await refresh(nextKey);
       setChatKey(nextKey);
+      setKeyInput('');
       setError('');
     } catch (connectError) {
       setChatKey('');
@@ -136,7 +138,7 @@ export function OpenBotChatPanel() {
         <>
           <div className="flex items-center gap-2 border-b border-hive-border/30 px-4 py-2 text-[11px] text-hive-textDim">
             <ShieldCheck size={13} className="text-green" />
-            Token Scout only · paper-trading guardrails remain in place
+            Token Scout only · credentials stay on your PC
             <button type="button" onClick={() => { setChatKey(''); setKeyInput(''); setMessages([]); setConnected(false); }} className="ml-auto text-cyan hover:underline">Disconnect</button>
           </div>
           <div className="flex-1 space-y-3 overflow-y-auto p-4">
