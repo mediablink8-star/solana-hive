@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
 import { isCurrentDeliveryAttempt, isLeaseCurrent, isLeaseExpired, parseAgentVote, validateAgentRoster } from "./openbot-safety.js";
 import { evaluateRiskState } from "./risk.js";
-import { preparePaperTrade } from "./paper-trade-safety.js";
+import { commitPaperTradePlan, preparePaperTrade } from "./paper-trade-safety.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -796,20 +796,14 @@ function executePaperTrade(token, source = "analysis") {
 
   // Build a detached next state. The live in-memory portfolio is not touched until
   // the complete balance/position/ledger/event state has been atomically persisted.
-  const nextDb = structuredClone(db);
-  nextDb.portfolio_config.balance = plan.newBalance;
-  nextDb.positions.push(plan.position);
-  nextDb.ledger.push(plan.ledgerEntry);
-  nextDb.events.push({
-    id:crypto.randomUUID(),
-    type:"paper_trade_opened",
-    payload:{ positionId:plan.position.id, mint:plan.position.mint, amount:plan.amount, qty:plan.position.qty, source },
-    created_at:now(),
-  });
-  if (nextDb.events.length > 2000) nextDb.events = nextDb.events.slice(-2000);
-
   try {
-    persistDbState(nextDb);
+    const nextDb = commitPaperTradePlan({
+      currentState:db,
+      plan,
+      eventId:crypto.randomUUID(),
+      createdAt:now(),
+      persist:persistDbState,
+    });
     db = nextDb;
   } catch (error) {
     console.error("Paper trade persistence failed; in-memory portfolio was not changed:", error.message);
