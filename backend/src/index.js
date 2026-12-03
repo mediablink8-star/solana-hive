@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import path from "node:path";
 import crypto from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
-import { sizePaperTrade } from "./risk.js";
+import { evaluateRiskState, sizePaperTrade } from "./risk.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -1375,6 +1375,51 @@ app.post("/partial-exit", (req,res) => {
 });
 app.post("/risk-veto", (req,res) => { const mint=String(req.body?.mint||""); const decision={id:Date.now(),mint,agent:"Risk Manager",findings:String(req.body?.reason||"Manual risk veto"),confidence:100,recommendation:"REJECT",created_at:now()}; db.decisions.push(decision); saveDb(); res.json({vetoed:true,mint}); });
 
+function currentRiskState() {
+  return evaluateRiskState({
+    portfolio:db.portfolio_config,
+    positions:db.positions,
+    ledger:db.ledger,
+    tokens:db.tokens,
+    storageConfirmed:durableStorageConfirmed
+  });
+}
+app.get("/risk/status", (_req,res) => {
+  const risk=currentRiskState(), cfg=db.portfolio_config, initial=num(cfg.initial_balance);
+  res.json({
+    totalExposurePct:initial>0 ? round(risk.openExposure/initial*100,3) : 0,
+    positionCount:risk.openPositions,
+    maxPositions:risk.maxPositions,
+    maxAllocPct:round(num(cfg.max_alloc)*100,2),
+    stopLossPct:round(num(cfg.stop_loss)*100,2),
+    takeProfitPct:round(num(cfg.take_profit)*100,2),
+    breached:!risk.canOpenTrade,
+    breachedRules:risk.blockedReasons,
+    canOpenTrade:risk.canOpenTrade,
+    tradingPaused:risk.tradingPaused,
+    maxRiskPerTrade:risk.maxRiskPerTrade,
+    dailyLossLimitSol:risk.dailyLossLimitSol,
+    dailyNetPnl:risk.dailyNetPnl,
+    weeklyLossLimitSol:risk.weeklyLossLimitSol,
+    weeklyNetPnl:risk.weeklyNetPnl,
+    openExposure:risk.openExposure,
+    maxExposure:risk.maxExposure,
+    blockedReasons:risk.blockedReasons,
+    durableStorageConfirmed:risk.storageConfirmed
+  });
+});
+app.post("/kill-switch", (_req,res) => {
+  db.portfolio_config.trading_paused=true;
+  stopAllAgents();
+  saveDb();
+  res.json({ok:true,risk:currentRiskState()});
+});
+app.post("/resume-paper-trading", (_req,res) => {
+  db.portfolio_config.trading_paused=false;
+  saveDb();
+  const risk=currentRiskState();
+  res.json({ok:true,canOpenTrade:risk.canOpenTrade,blockedReasons:risk.blockedReasons});
+});
 app.get("/portfolio", (_req,res) => res.json({ config:db.portfolio_config, ...portfolioMark() }));
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
 app.get("/trade-history", (_req,res) => res.json(db.positions.slice().reverse()));
