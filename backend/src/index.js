@@ -1298,7 +1298,13 @@ app.post("/analysis-cycle", (req,res,next) => {
 app.get("/openbot/decision-cycles/:id", (req,res) => {
   const cycle = db.openbot_cycles.find(item => item.id === req.params.id);
   if (!cycle) return res.status(404).json({error:"Decision cycle not found"});
-  res.json(cycle);
+  const messages = db.openbot_messages.filter(item => item.cycleId === cycle.id);
+  const agents = [...OPENBOT_TRADING_AGENTS, { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" }].map(agent => {
+    const message = messages.find(item => item.agentId === agent.id);
+    const vote = message?.status === "completed" ? parseAgentVote(message.answer) : null;
+    return { id:agent.id, name:agent.name, role:agent.role, status:message?.status || "queued", recommendation:vote?.recommendation || null };
+  });
+  res.json({ ...cycle, agents });
 });
 app.get("/score/:mint", (req,res) => {
   const token=findToken(req.params.mint);
