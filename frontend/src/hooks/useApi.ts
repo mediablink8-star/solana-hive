@@ -225,7 +225,7 @@ export function useValidation() {
 export function useWebSocket() {
   const { wsConnected, setWsConnected, addWsMessage, agents, setAgents, positions, setPositions, portfolioConfig, setPortfolioConfig } = useDataStore();
   const { addNotification } = useUIStore();
-  const [connectionMode, setConnectionMode] = useState<'polling' | 'websocket' | 'disconnected'>('disconnected');
+  const [connectionMode, setConnectionMode] = useState<'polling' | 'websocket' | 'disconnected'>('polling');
   const [lastHeartbeat, setLastHeartbeat] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -261,9 +261,9 @@ export function useWebSocket() {
       ws.onclose = (event) => {
         console.log('WebSocket disconnected:', event.code, event.reason);
         setWsConnected(false);
-        setConnectionMode('disconnected');
+        setConnectionMode('polling');
         
-        // Attempt reconnect with exponential backoff
+        // Keep polling feed data while attempting a WebSocket reconnect with exponential backoff
         if (reconnectAttempts.current < maxReconnectAttempts) {
           reconnectAttempts.current++;
           const delay = Math.min(1000 * Math.pow(2, reconnectAttempts.current), 30000);
