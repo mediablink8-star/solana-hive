@@ -510,7 +510,7 @@ export default function TokenScannerClient() {
                   {paperTradeState.loading && 'Processing...'}
                 </button>
               </div>
-              <p className="px-1 pt-2 text-[10px] text-hive-textDim">Runs the current backend screening rules. The OpenBot agent team is not connected yet.</p>
+              <p className="px-1 pt-2 text-[10px] text-hive-textDim">Queues this verified candidate to nine OpenBot specialists; Jarvis synthesizes the reports. Paper-only safety gates remain in force.</p>
             </div>
           </div>
         </div>
