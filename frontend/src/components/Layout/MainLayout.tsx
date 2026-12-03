@@ -17,6 +17,7 @@ const NAV = [
   { id: 'token-scanner', label: 'Token Scanner', group: 'MARKETS', icon: '⌕' },
   { id: 'token-intelligence', label: 'Token Intelligence', group: 'MARKETS', icon: '◉' },
   { id: 'open-positions', label: 'Open Positions', group: 'TRADING', icon: '▤' },
+  { id: 'trading-desk', label: 'Trading Desk', group: 'TRADING', icon: '▥' },
   { id: 'trade-history', label: 'Trade History', group: 'TRADING', icon: '↗' },
   { id: 'portfolio-analytics', label: 'Portfolio', group: 'TRADING', icon: '▥' },
   { id: 'risk-management', label: 'Risk Controls', group: 'TRADING', icon: '⛨' },
