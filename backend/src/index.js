@@ -205,13 +205,13 @@ async function runAgentCycle(agent, token) {
       case "execution_trader":
         // Check if we should execute a trade
         const openCount = openPositions().length;
-        const recentBuyDecisions = db.decisions.filter(d => d.mint === token.mint && d.recommendation === "BUY" && Number.isFinite(Date.parse(d.created_at)) && Date.now() - Date.parse(d.created_at) <= 300000).length;
-        if (openCount < db.portfolio_config.max_positions && recentBuyDecisions >= 3 && token.liquidity > 20000) {
+        const recentBuyAgents = new Set(db.decisions.filter(d => d.mint === token.mint && d.agent !== agent.name && d.recommendation === "BUY" && Number.isFinite(Date.parse(d.created_at)) && Date.now() - Date.parse(d.created_at) <= 300000).map(d => d.agent));
+        if (openCount < db.portfolio_config.max_positions && recentBuyAgents.size >= 3 && token.liquidity > 20000) {
           recommendation = "BUY";
           findings = `Execution signal: ${recentBuyDecisions} recent BUY recommendations, ${openCount}/${db.portfolio_config.max_positions} positions open. Attempting paper trade entry for ${token.symbol}.`;
         } else {
           recommendation = "HOLD";
-          findings = `Execution standby: ${openCount}/${db.portfolio_config.max_positions} positions open, ${recentBuyDecisions} recent BUY signals. ${openCount >= db.portfolio_config.max_positions ? 'Position limit reached.' : recentBuyDecisions < 3 ? 'Insufficient consensus.' : 'Liquidity check.'}`;
+          findings = `Execution standby: ${openCount}/${db.portfolio_config.max_positions} positions open, ${recentBuyAgents.size} distinct recent BUY votes. ${openCount >= db.portfolio_config.max_positions ? 'Position limit reached.' : recentBuyAgents.size < 3 ? 'Insufficient consensus.' : 'Liquidity check.'}`;
         }
         break;
       case "portfolio_manager":
@@ -252,50 +252,18 @@ async function runAgentCycle(agent, token) {
     // Broadcast decision
     broadcastDecision(decision);
     
-    // If Execution Trader recommends BUY, attempt paper trade
+    // If Execution Trader recommends BUY, submit through the risk-checked paper executor.
     if (agent.role === "execution_trader" && recommendation === "BUY") {
-      const openCount = openPositions().length;
-      if (openCount < db.portfolio_config.max_positions) {
+      if (openPositions().length < db.portfolio_config.max_positions) {
         logAgentChat(agent.name, `Executing paper trade for ${token.symbol}...`, "trade", token.mint);
         update("agents", a => a.id === agent.id, { status: "executing", currentTask: `Executing trade for ${token.symbol}`, lastActivity: now() });
         broadcastAgentStatus(agent.id, "executing", `Executing trade for ${token.symbol}`);
         
-        // Simulate trade execution
-        await new Promise(resolve => setTimeout(resolve, 500));
-        
-        const amount = Math.min(db.portfolio_config.balance, db.portfolio_config.initial_balance * db.portfolio_config.max_alloc, db.portfolio_config.max_trade_sol || 0.5);
-        const slippageRate = 0.005, feeRate = 0.0025;
-        const execPrice = token.priceSol * (1 + slippageRate);
-        const fee = amount * feeRate;
-        const qty = (amount - fee) / execPrice;
-        
-        if (qty > 0 && amount <= db.portfolio_config.balance) {
-          const positionId = Date.now() + Math.floor(Math.random() * 10000);
-          const pos = {
-            id: positionId,
-            mint: token.mint,
-            symbol: token.symbol,
-            qty,
-            original_qty: qty,
-            entry_price: execPrice,
-            sol_invested: amount,
-            entry_fee: fee,
-            exit_qty: 0,
-            realized_pnl: 0,
-            status: "open",
-            created_at: now()
-          };
-          
-          db.positions.push(pos);
-          db.portfolio_config.balance = round(db.portfolio_config.balance - amount);
-          addLedger("paper_buy", -amount, { positionId, mint: token.mint, qty, price: execPrice, fee, slippageRate, slippageCost: round(qty * (execPrice - token.priceSol)) });
-          saveDb();
-          recordEvent("paper_trade_opened", { positionId, mint: token.mint, amount, qty });
-          createSnapshot();
-          
-          logAgentChat(agent.name, `✅ Paper trade executed: ${qty.toFixed(4)} ${token.symbol} at ${execPrice.toFixed(6)} SOL (${amount.toFixed(4)} SOL invested)`, "trade", token.mint);
-          broadcastTrade({ position: publicPosition(pos), action: "open", agent: agent.name });
-          broadcastPnLUpdate();
+        const result = executePaperTrade(token, "agent-consensus");
+        if (result.executed) {
+          logAgentChat(agent.name, `✅ Paper trade executed: ${result.qty.toFixed(4)} ${token.symbol} (${result.amount.toFixed(4)} SOL)`, "trade", token.mint);
+        } else {
+          logAgentChat(agent.name, `Paper trade blocked by risk checks: ${result.reason}`, "warning", token.mint);
         }
         
         update("agents", a => a.id === agent.id, { status: "idle", currentTask: null, lastActivity: now() });
@@ -314,6 +282,21 @@ async function runAgentCycle(agent, token) {
   }
 }
 
+// Keep every agent on one candidate per shared cycle so independent votes can form consensus.
+let sharedAgentCycleSlot = -1;
+let sharedAgentCycleMint = null;
+
+function selectSharedAgentCycleToken(tokens) {
+  const slot = Math.floor(Date.now() / AGENT_CYCLE_INTERVAL);
+  if (slot !== sharedAgentCycleSlot || !sharedAgentCycleMint) {
+    const ordered = [...tokens].sort((a, b) => b.liquidity - a.liquidity || a.mint.localeCompare(b.mint));
+    if (ordered.length === 0) return null;
+    sharedAgentCycleMint = ordered[slot % ordered.length].mint;
+    sharedAgentCycleSlot = slot;
+  }
+  return tokens.find(token => token.mint === sharedAgentCycleMint) || null;
+}
+
 // Start agent auto-run
 function startAgentAutoRun(agentId) {
   const agent = db.agents.find(a => a.id === agentId);
@@ -328,8 +311,9 @@ function startAgentAutoRun(agentId) {
     const tokens = freshTokens().filter(t => t.liquidity > 10000);
     if (tokens.length === 0) return;
     
-    // Pick a random token for this cycle
-    const token = tokens[Math.floor(Math.random() * tokens.length)];
+    // All agents evaluate the same deterministic candidate during each cycle.
+    const token = selectSharedAgentCycleToken(tokens);
+    if (!token) return;
     await runAgentCycle(agent, token);
   }, AGENT_CYCLE_INTERVAL);
   
