@@ -1064,6 +1064,11 @@ app.get("/openbot/health", (_req,res) => res.json({
   connected: openBotRelayConnected(),
   lastSeenAt: db.openbot_relay?.lastSeenAt || null
 }));
+app.post("/openbot/relay/heartbeat", requireOpenBotRelayKey, (_req,res) => {
+  db.openbot_relay.lastSeenAt = now();
+  saveDb();
+  res.json({ ok:true });
+});
 app.post("/openbot/relay/claim", requireOpenBotRelayKey, (_req,res) => {
   const currentTime = Date.now();
   db.openbot_relay.lastSeenAt = now();
@@ -1071,10 +1076,7 @@ app.post("/openbot/relay/claim", requireOpenBotRelayKey, (_req,res) => {
     item.status === "queued" ||
     (item.status === "sending" && Date.parse(item.leaseUntil || "") <= currentTime)
   );
-  if (!message) {
-    saveDb();
-    return res.sendStatus(204);
-  }
+  if (!message) return res.sendStatus(204);
   message.status = "sending";
   message.attempts = (message.attempts || 0) + 1;
   message.leaseUntil = new Date(currentTime + OPENBOT_RELAY_LEASE_MS).toISOString();
