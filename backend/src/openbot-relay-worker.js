@@ -6,9 +6,10 @@ const BACKEND_URL = (process.env.BACKEND_API_URL || "https://solana-hive-api.onr
 const RELAY_KEY = process.env.OPENBOT_RELAY_KEY || "";
 const AUTOMATION_DIR = process.env.OPENBOT_AUTOMATION_DIR ||
   path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "OpenBot", "automation");
-const MAX_CONCURRENT_DELIVERIES = 10;
-const CLAIM_INTERVAL_MS = 2500;
-const DELIVERY_POLL_MS = 2000;
+const MAX_CONCURRENT_DELIVERIES = 2;
+const CLAIM_INTERVAL_MS = 5000;
+const DELIVERY_POLL_MIN_MS = 8000;
+const DELIVERY_POLL_MAX_MS = 20000;
 const DELIVERY_TIMEOUT_MS = 5 * 60 * 1000;
 const ANSWER_LOOKUP_GRACE_MS = 45 * 1000;
 
@@ -58,21 +59,29 @@ async function backendRequest(pathname, { method = "POST", body } = {}) {
 }
 
 async function openBotRequest(config, pathname, { method = "GET", body } = {}) {
-  const response = await fetch(config.baseUrl + pathname, {
-    method,
-    headers: {
-      ...config.headers,
-      "Accept": "application/json",
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(15000),
-  });
-  const text = await response.text();
-  let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-  if (!response.ok) throw new Error(`OpenBot returned HTTP ${response.status}: ${redact(data?.error || text)}`);
-  return data;
+  const attempts = method === "GET" ? 3 : 1;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const response = await fetch(config.baseUrl + pathname, {
+      method,
+      headers: { ...config.headers, "Accept": "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    if (response.ok) return data;
+    const error = new Error(`OpenBot returned HTTP ${response.status}: ${redact(data?.error || text)}`);
+    error.status = response.status;
+    if (response.status !== 429 || attempt === attempts - 1) throw error;
+    const retryAfter = response.headers.get("retry-after");
+    const retrySeconds = retryAfter && retryAfter.trim() ? Number(retryAfter) : NaN;
+    const retryDate = retryAfter && !Number.isFinite(retrySeconds) ? Date.parse(retryAfter) - Date.now() : NaN;
+    const waitMs = Number.isFinite(retrySeconds) ? retrySeconds * 1000 : Number.isFinite(retryDate) ? Math.max(1000, retryDate) : 10000 * (attempt + 1);
+    console.warn(`OpenBot rate-limited a read request; retrying after ${Math.ceil(waitMs / 1000)}s.`);
+    await wait(Math.min(60000, Math.max(1000, waitMs)));
+  }
+  throw new Error("OpenBot request retry budget exhausted.");
 }
 
 async function sendResult(id, status, answer = null, error = null) {
@@ -95,6 +104,7 @@ async function processClaim(message, config) {
     if (!deliveryId) throw new Error("OpenBot accepted the message without a delivery ID.");
     const deadline = Date.now() + DELIVERY_TIMEOUT_MS;
     let completedWithoutAnswerAt = null;
+    let pollDelay = DELIVERY_POLL_MIN_MS;
     while (Date.now() < deadline) {
       const delivery = await openBotRequest(config, `/v1/agents/${encodeURIComponent(message.agentId)}/deliveries/${encodeURIComponent(deliveryId)}`);
       if (delivery?.status === "completed") {
@@ -113,13 +123,15 @@ async function processClaim(message, config) {
           await sendResult(message.id, "completed", null);
           return;
         }
-        await wait(DELIVERY_POLL_MS);
+        await wait(pollDelay);
+        pollDelay = Math.min(DELIVERY_POLL_MAX_MS, Math.round(pollDelay * 1.5));
         continue;
       }
       if (["failed", "interrupted", "cancelled"].includes(delivery?.status)) {
         throw new Error(delivery.error || `OpenBot delivery ended as ${delivery.status}.`);
       }
-      await wait(DELIVERY_POLL_MS);
+      await wait(pollDelay);
+      pollDelay = Math.min(DELIVERY_POLL_MAX_MS, Math.round(pollDelay * 1.5));
     }
     throw new Error("OpenBot delivery did not finish within five minutes.");
   } catch (error) {
