@@ -52,7 +52,7 @@ test("paper entry planner refuses stale or incomplete market data", () => {
   const stale = {...token, updated_at:new Date(now - 4 * 60 * 1000).toISOString()};
   const result = preparePaperTrade({...base(), token:stale, tokens:[stale]});
   assert.equal(result.ok, false);
-  assert.match(result.reason, /fresh, verified/);
+  assert.match(result.reason, /fresh SOL price/);
 });
 
 test("paper entry planner refuses duplicate open positions without mutating portfolio inputs", () => {
