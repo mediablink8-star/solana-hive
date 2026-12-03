@@ -8,6 +8,7 @@ on:
       - codex/local-backend-vercel-openbot
     paths:
       - "backend/**"
+      - "frontend/**"
       - ".github/workflows/paper-trade-safety.yml"
   push:
     branches:
