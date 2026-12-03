@@ -768,6 +768,7 @@ function executePaperTrade(token, source = "analysis") {
     return result;
   };
 
+  if (source !== "openbot-all-agent-consensus") return reject("Only a completed, validated OpenBot consensus cycle may open a paper position");
   if (risk.recommendation !== "BUY") return reject("Risk engine did not approve this token");
   if (!(num(token.priceSol) > 0)) return reject("Missing valid SOL-denominated reference price");
   if (openPositions().some(position => position.mint === token.mint)) return reject("An open paper position already exists for this token");
