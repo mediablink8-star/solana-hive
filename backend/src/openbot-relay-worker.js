@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-const BACKEND_URL = (process.env.BACKEND_API_URL || "https://solana-hive-api.onrender.com").replace(/\/+$/, "");
+const BACKEND_URL = (process.env.BACKEND_API_URL || "").replace(/\/+$/, "");
 const RELAY_KEY = process.env.OPENBOT_RELAY_KEY || "";
 const AUTOMATION_DIR = process.env.OPENBOT_AUTOMATION_DIR ||
   path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "OpenBot", "automation");
@@ -16,6 +16,7 @@ const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const redact = value => String(value || "").replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 1000);
 
 function requireConfiguration() {
+  if (!BACKEND_URL || !/^https:\/\//i.test(BACKEND_URL)) throw new Error("Set BACKEND_API_URL to the HTTPS URL of the single authoritative Solana Hive backend.");
   if (RELAY_KEY.length < 32) throw new Error("Set OPENBOT_RELAY_KEY to the same 32+ character secret configured on the backend.");
 }
 
