@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$RepoRoot = Split-Path -Parent $PSScriptRoot
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $BackendDir = Join-Path $RepoRoot "backend"
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "Node.js 20+ is required." }
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { throw "npm is required." }
