@@ -375,6 +375,14 @@ class ApiClient {
     }
   }
 
+  async killSwitch(): Promise<{ ok:boolean; tradingPaused:boolean }> {
+    return this.request('/risk/kill-switch', { method:'POST' });
+  }
+
+  async resumePaperTrading(): Promise<{ ok:boolean; tradingPaused:boolean }> {
+    return this.request('/risk/resume', { method:'POST' });
+  }
+
   async getRiskStatus(): Promise<RiskStatus> {
     try {
       return await this.request<RiskStatus>('/risk/status');
