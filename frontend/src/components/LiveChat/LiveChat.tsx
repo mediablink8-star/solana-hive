@@ -108,7 +108,7 @@ function LiveChatMessage({ message }: { message: ChatMessage }) {
 }
 
 export function LiveChatPanel() {
-  const { agentChats, refetch, error: chatsError } = useAgentChats();
+  const { agentChats, refetch, error: chatsError, lastUpdatedAt } = useAgentChats();
   const { decisions, error: decisionsError } = useDecisions();
   const { positions, portfolioConfig } = usePortfolio();
   const { wsConnected, connectionMode, lastHeartbeat } = useWebSocket();
@@ -270,7 +270,7 @@ export function LiveChatPanel() {
       {/* Footer */}
       <div className="px-3 py-2 border-t border-hive-border/30 flex items-center justify-between text-[10px] font-mono text-hive-textDim">
         <span>{filteredFeed.length} messages</span>
-        <span>Last update: {lastHeartbeat ? new Date(lastHeartbeat).toLocaleTimeString() : '—'}</span>
+        <span>Last update: {lastUpdatedAt || lastHeartbeat ? new Date(lastUpdatedAt || lastHeartbeat!).toLocaleTimeString() : '—'}</span>
       </div>
     </GlassPanel>
   );
