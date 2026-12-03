@@ -57,7 +57,7 @@ function AgentCard({ agent, decisions, busy, onToggle }: {
       <div className="flex items-center justify-between gap-2"><span className="text-[10px] text-hive-textDim">{running ? 'Agent running' : 'Agent stopped'}</span>
         <ControlButton tone={running ? 'red' : 'green'} disabled={busy} onClick={() => onToggle(agent)}>
           {busy ? <RefreshCw size={14} className="animate-spin"/> : running ? <Square size={14}/> : <Play size={14}/>}
-          {busy ? 'PLEASE WAIT' : running ? 'STOP AGENT' : 'START AGENT'}
+          {busy ? 'PLEASE WAIT' : running ? 'STOP TEAM' : 'START TEAM'}
         </ControlButton>
       </div>
     </div>
@@ -87,7 +87,7 @@ export default function AgentHQClient() {
     setBusyId(agent.id); setError(''); setMessage('');
     try {
       if (agent.status === 'idle') await startAgent(agent.id); else await stopAgent(agent.id);
-      setMessage(`${agent.name}: command completed.`);
+      setMessage('OpenBot team command completed. Decision rounds require all ten agents.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Agent command failed'); }
     finally { setBusyId(null); }
   };
@@ -163,7 +163,7 @@ export default function AgentHQClient() {
       <span>{error || agentsError || decisionsError || chatsError || message}</span>
     </div>}
 
-    <div><h2 className="font-semibold">Specialist agents</h2><p className="text-xs text-hive-textDim">Individual start/stop controls · status refreshes every 10 seconds</p></div>
+    <div><h2 className="font-semibold">Specialist agents</h2><p className="text-xs text-hive-textDim">Team consensus status · all ten agents participate in each round</p></div>
     {agents.length ? <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
       {agents.map(agent => <AgentCard key={agent.id} agent={agent} decisions={decisions} busy={bulkBusy || busyId === agent.id} onToggle={toggle}/>)}
     </div> : <div className="glass rounded-2xl border border-hive-border p-8 text-center text-sm text-hive-textDim">No agents returned by the backend. Check the API connection and refresh.</div>}
