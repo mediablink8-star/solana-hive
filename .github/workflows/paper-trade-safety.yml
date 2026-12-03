@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - codex/paper-trading-safety-hardening
+      - codex/paper-trade-risk-integration
+      - codex/local-backend-vercel-openbot
     paths:
       - "backend/**"
       - ".github/workflows/paper-trade-safety.yml"
