@@ -245,12 +245,22 @@ class ApiClient {
   }
 
   async runAnalysisCycle(mint: string) {
-    return this.request<{ ok: boolean; mint: string; agents: number }>('/analysis-cycle', {
+    return this.request<{ ok: boolean; queued: boolean; status: string; cycleId: string; mint: string; agents: number }>('/analysis-cycle', {
       method: 'POST',
       body: JSON.stringify({ mint }),
     });
   }
 
+  async getOpenBotDecisionCycle(cycleId: string) {
+    return this.request<{
+      id: string; mint: string; status: string; phase: string;
+      agents: Array<{ id: string; name: string; role: string; status: string; recommendation: string | null }>;
+      votes?: Array<{ agent: string; role: string; recommendation: string; confidence: number; findings: string }>;
+      finalVote?: { recommendation: string; confidence: number; findings: string };
+      trade?: { executed: boolean; status: string; reason?: string; amount?: number };
+      error?: string;
+    }>('/openbot/decision-cycles/' + encodeURIComponent(cycleId));
+  }
   // Portfolio
   async getPortfolio(): Promise<Portfolio> {
     return this.request<Portfolio>('/portfolio');
