@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "node src/index.js",
     "start": "node src/index.js",
+    "openbot:relay": "node src/openbot-relay-worker.js",
     "test": "node --test"
   },
   "dependencies": {
