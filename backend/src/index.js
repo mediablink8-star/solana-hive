@@ -1096,7 +1096,7 @@ app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
   if (status !== "completed" && status !== "failed") return res.status(400).json({ error:"Invalid bridge message status." });
   message.status = status;
   message.answer = typeof req.body.answer === "string" ? req.body.answer.slice(0, 12000) : null;
-  message.error = typeof req.body.error === "string" ? req.body.error.replace(/Bearer\\s+[^\\s]+/gi, "Bearer [REDACTED]").slice(0, 1000) : null;
+  message.error = typeof req.body.error === "string" ? req.body.error.replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 1000) : null;
   message.leaseUntil = null;
   message.updatedAt = now();
   db.openbot_relay.lastSeenAt = now();
