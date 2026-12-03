@@ -1,0 +1,37 @@
+name: Paper trade safety checks
+
+on:
+  pull_request:
+    branches:
+      - codex/paper-trading-safety-hardening
+    paths:
+      - "backend/**"
+      - ".github/workflows/paper-trade-safety.yml"
+  push:
+    branches:
+      - codex/paper-trade-risk-integration
+    paths:
+      - "backend/**"
+      - ".github/workflows/paper-trade-safety.yml"
+
+jobs:
+  backend-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci --prefix backend
+      - name: Run backend test suite
+        run: npm test --prefix backend
+      - name: Check paper-trade safety modules
+        run: |
+          node --check backend/src/index.js
+          node --check backend/src/risk.js
+          node --check backend/src/paper-trade-safety.js
