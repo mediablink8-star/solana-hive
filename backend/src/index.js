@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import path from "node:path";
 import crypto from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
+import { isCurrentDeliveryAttempt, isLeaseCurrent, isLeaseExpired, parseAgentVote, validateAgentRoster } from "./openbot-safety.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -1030,17 +1031,7 @@ const OPENBOT_TRADING_AGENTS = [
   { id:"agent-5e982c93-a0ff-420e-b1d6-4f6c56c265af", name:"Technical Analyst", role:"technical_analyst" },
   { id:"agent-219320a1-8849-418f-ade4-0af69aadf256", name:"Token Scout", role:"token_scout" }
 ];
-function parseAgentVote(answer) {
-  if (typeof answer !== "string") return null;
-  try {
-    const value = JSON.parse(answer.trim());
-    const recommendation = String(value.recommendation || value.decision || "").toUpperCase();
-    const confidence = Number(value.confidence);
-    const findings = String(value.findings || value.reason || "").trim();
-    if (!["BUY","HOLD","REJECT"].includes(recommendation) || !Number.isFinite(confidence) || confidence < 0 || confidence > 100 || !findings) return null;
-    return { recommendation, confidence, findings:findings.slice(0,2000) };
-  } catch { return null; }
-}
+
 function queueOpenBotCycleMessage(cycle, agent, text, stage) {
   const createdAt = now();
   const message = { id:crypto.randomUUID(), requestId:crypto.randomUUID(), cycleId:cycle.id, kind:"trade-analysis",
@@ -1077,21 +1068,9 @@ function finalizeOpenBotCycle(cycle) {
     return failOpenBotCycle(cycle, "Specialist roster mismatch: expected exactly nine specialist messages.");
   }
   if (specialists.some(item => item.status !== "completed")) return;
-  const specialistById = new Map();
-  for (const item of specialists) {
-    const expected = OPENBOT_TRADING_AGENTS.find(agent => agent.id === item.agentId);
-    if (!expected || item.role !== expected.role || item.agentName !== expected.name || specialistById.has(item.agentId)) {
-      return failOpenBotCycle(cycle, "Specialist identity mismatch or duplicate response detected.");
-    }
-    specialistById.set(item.agentId, item);
-  }
-  if (OPENBOT_TRADING_AGENTS.some(agent => !specialistById.has(agent.id))) {
-    return failOpenBotCycle(cycle, "A required specialist response is missing.");
-  }
-  const votes = OPENBOT_TRADING_AGENTS.map(agent => {
-    const item = specialistById.get(agent.id);
-    return { item, vote:parseAgentVote(item.answer) };
-  });
+  const roster = validateAgentRoster(specialists, OPENBOT_TRADING_AGENTS);
+  if (!roster.ok) return failOpenBotCycle(cycle, roster.error);
+  const votes = roster.ordered.map(item => ({ item, vote:parseAgentVote(item.answer) }));
   if (votes.some(item => !item.vote)) return failOpenBotCycle(cycle, "A specialist response did not match the required decision schema.");
   if (cycle.phase === "specialists") {
     const summary = votes.map(({item,vote}) => ({ agent:item.agentName, role:item.role, ...vote }));
@@ -1232,7 +1211,7 @@ app.post("/openbot/relay/claim", requireOpenBotRelayKey, (_req,res) => {
   db.openbot_relay.lastSeenAt = now();
   const message = db.openbot_messages.find(item =>
     item.status === "queued" ||
-    (item.status === "sending" && Date.parse(item.leaseUntil || "") <= currentTime)
+    (item.status === "sending" && isLeaseExpired(item.leaseUntil, currentTime))
   );
   if (!message) return res.sendStatus(204);
   message.status = "sending";
@@ -1256,9 +1235,8 @@ app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
   const status = req.body?.status;
   if (status !== "completed" && status !== "failed") return res.status(400).json({ error:"Invalid bridge message status." });
   if (message.status !== "sending") return res.status(409).json({ error:"Message is not currently leased for delivery." });
-  const leaseUntil = Date.parse(message.leaseUntil || "");
-  if (!Number.isFinite(leaseUntil) || leaseUntil <= Date.now()) return res.status(409).json({ error:"Message delivery lease has expired." });
-  if (!Number.isInteger(req.body?.attempts) || req.body.attempts !== message.attempts) {
+  if (!isLeaseCurrent(message.leaseUntil)) return res.status(409).json({ error:"Message delivery lease has expired." });
+  if (!isCurrentDeliveryAttempt(message, req.body?.attempts)) {
     return res.status(409).json({ error:"Stale or mismatched delivery attempt." });
   }
   const answer = typeof req.body.answer === "string" ? req.body.answer.trim() : "";
