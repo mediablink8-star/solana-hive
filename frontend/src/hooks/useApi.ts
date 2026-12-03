@@ -451,17 +451,19 @@ export function useAgentChats() {
   const { agentChats, setAgentChats } = useDataStore();
   const { addNotification } = useUIStore();
   const [error, setError] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
 
   const fetchChats = useCallback(async () => {
     try {
       const data = await api.getAgentChats(200);
       setAgentChats(data);
+      setLastUpdatedAt(new Date().toISOString());
       setError(null);
     } catch (error) {
       console.error('Failed to fetch agent chats:', error);
       setError(error instanceof Error ? error.message : 'Failed to fetch agent chats');
     }
-  }, [setAgentChats]);
+  }, [setAgentChats, setLastUpdatedAt]);
 
   useEffect(() => {
     fetchChats();
@@ -469,7 +471,7 @@ export function useAgentChats() {
     return () => clearInterval(interval);
   }, [fetchChats]);
 
-  return { agentChats, refetch: fetchChats, error };
+  return { agentChats, refetch: fetchChats, error, lastUpdatedAt };
 }
 
 export function useHealth() {
