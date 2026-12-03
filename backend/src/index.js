@@ -46,7 +46,7 @@ function freshDb() {
     agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
     portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.5, max_trade_sol:0.5, stop_loss:0.15, take_profit:0.3 },
     ledger: [], heartbeat: [], downtime: [], snapshots: [],
-    openbot_messages: [], openbot_relay: { lastSeenAt: null },
+    openbot_messages: [], openbot_cycles: [], openbot_relay: { lastSeenAt: null, rateLimitedUntil: null },
     experiment: { id:1, start_time:now() }
   };
 }
@@ -78,6 +78,12 @@ function saveDb() {
   const temp = DB_FILE + ".tmp";
   writeFileSync(temp, JSON.stringify(db, null, 2), { mode: 0o600 });
   renameSync(temp, DB_FILE);
+}
+// Runtime timers do not survive Render restarts; clear persisted active flags so the UI
+// does not claim that a scheduler is running until Start All is pressed again.
+if (db.agents.some(agent => agent.status !== "idle" || agent.autoRun)) {
+  db.agents = db.agents.map(agent => ({ ...agent, status:"idle", autoRun:false, currentTask:null }));
+  saveDb();
 }
 
 function update(collection, predicate, changes) {
@@ -315,7 +321,7 @@ function startAgentAutoRun(agentId) {
       const token = selectSharedAgentCycleToken(candidates);
       if (!token) return;
       try { startOpenBotDecisionCycle(token.mint); }
-      catch (error) { console.warn("OpenBot paper decision cycle could not start:", error.message); }
+      catch (error) { recordEvent("openbot_decision_cycle_blocked", { mint:token.mint, reason:error.message }); console.warn("OpenBot paper decision cycle could not start:", error.message); }
     };
     queueCycle();
     openBotAutoRunInterval = setInterval(queueCycle, AGENT_CYCLE_INTERVAL);
@@ -1001,6 +1007,8 @@ app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", ti
 app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), time:now() }));
 const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
 const OPENBOT_MAX_MESSAGE_CHARS = 4000;
+const OPENBOT_RATE_LIMIT_COOLDOWN_MS = 60 * 60 * 1000;
+const OPENBOT_MIN_CYCLE_GAP_MS = 4.5 * 60 * 1000;
 
 const OPENBOT_TRADING_AGENTS = [
   { id:"agent-aee2f660-49d0-416f-976d-d637bd41e14f", name:"Wallet Hunter", role:"wallet_hunter" },
@@ -1034,8 +1042,17 @@ function queueOpenBotCycleMessage(cycle, agent, text, stage) {
 }
 function failOpenBotCycle(cycle, reason) {
   cycle.status = "failed"; cycle.error = String(reason).slice(0,1000); cycle.updatedAt = now();
-  recordEvent("openbot_decision_cycle_failed", { cycleId:cycle.id, mint:cycle.mint, reason:cycle.error });
-  broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, error:cycle.error }, timestamp:now() });
+  if (/HTTP 429|requests in the last hour/i.test(cycle.error)) {
+    const until = new Date(Date.now() + OPENBOT_RATE_LIMIT_COOLDOWN_MS).toISOString();
+    db.openbot_relay.rateLimitedUntil = until;
+    for (const queued of db.openbot_messages.filter(item => item.cycleId === cycle.id && item.status === "queued")) {
+      queued.status = "failed"; queued.error = "Skipped during OpenBot rate-limit cooldown.";
+      queued.leaseUntil = null; queued.updatedAt = now();
+    }
+    cycle.retryAfter = until;
+  }
+  recordEvent("openbot_decision_cycle_failed", { cycleId:cycle.id, mint:cycle.mint, reason:cycle.error, retryAfter:cycle.retryAfter || null });
+  broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, error:cycle.error, retryAfter:cycle.retryAfter || null }, timestamp:now() });
   saveDb();
 }
 function finalizeOpenBotCycle(cycle) {
@@ -1085,10 +1102,26 @@ function handleOpenBotCycleResult(message) {
 }
 function startOpenBotDecisionCycle(mint) {
   if (!process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32) throw Object.assign(new Error("OpenBot relay is not configured on the backend."), { status:503 });
+  const lastRateLimitFailure = db.openbot_cycles.filter(item => /HTTP 429|requests in the last hour/i.test(item.error || "")).sort((a,b) => Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || ""))[0];
+  const storedCooldown = Date.parse(db.openbot_relay.rateLimitedUntil || "");
+  const derivedCooldown = lastRateLimitFailure ? Date.parse(lastRateLimitFailure.updatedAt || "") + OPENBOT_RATE_LIMIT_COOLDOWN_MS : 0;
+  const rateLimitedUntil = Math.max(Number.isFinite(storedCooldown) ? storedCooldown : 0, Number.isFinite(derivedCooldown) ? derivedCooldown : 0);
+  if (rateLimitedUntil > Date.now()) {
+    db.openbot_relay.rateLimitedUntil = new Date(rateLimitedUntil).toISOString();
+    throw Object.assign(new Error("OpenBot request limit reached. Team rounds are paused until " + db.openbot_relay.rateLimitedUntil + "."), { status:429 });
+  }
+  if (db.openbot_relay.rateLimitedUntil) db.openbot_relay.rateLimitedUntil = null;
+  const activeCycle = db.openbot_cycles.find(item => ["queued","awaiting-specialists","awaiting-jarvis"].includes(item.status));
+  if (activeCycle) {
+    if (activeCycle.mint === mint) return activeCycle;
+    throw Object.assign(new Error("An OpenBot team round is already active. Wait for it to finish before starting another."), { status:409 });
+  }
+  const lastCycle = db.openbot_cycles.slice().sort((a,b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""))[0];
+  if (lastCycle && Date.now() - Date.parse(lastCycle.createdAt || "") < OPENBOT_MIN_CYCLE_GAP_MS) {
+    throw Object.assign(new Error("OpenBot team rounds are limited to one every five minutes to stay below the per-agent request cap."), { status:429 });
+  }
   const token = findToken(mint);
   if (!token || !(num(token.priceSol)>0)) throw Object.assign(new Error("Token is not in the fresh verified market cache."), { status:404 });
-  const existing = db.openbot_cycles.find(item => item.mint === mint && ["queued","awaiting-specialists","awaiting-jarvis"].includes(item.status));
-  if (existing) return existing;
   const cycle = { id:crypto.randomUUID(), mint, status:"awaiting-specialists", phase:"specialists", createdAt:now(), updatedAt:now(), votes:[] };
   const candidate = { mint:token.mint, name:token.name, symbol:token.symbol, price:token.price, priceSol:token.priceSol, liquidity:token.liquidity, volume1h:token.volume1h, volume24h:token.volume24h, priceChange24h:token.priceChange24h, marketCap:token.marketCap, fdv:token.fdv, holderCount:token.holderCount, source:token.source, updated_at:token.updated_at };
   const roles = {
