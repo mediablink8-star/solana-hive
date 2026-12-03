@@ -208,7 +208,7 @@ async function runAgentCycle(agent, token) {
         const recentBuyAgents = new Set(db.decisions.filter(d => d.mint === token.mint && d.agent !== agent.name && d.recommendation === "BUY" && Number.isFinite(Date.parse(d.created_at)) && Date.now() - Date.parse(d.created_at) <= 300000).map(d => d.agent));
         if (openCount < db.portfolio_config.max_positions && recentBuyAgents.size >= 3 && token.liquidity > 20000) {
           recommendation = "BUY";
-          findings = `Execution signal: ${recentBuyDecisions} recent BUY recommendations, ${openCount}/${db.portfolio_config.max_positions} positions open. Attempting paper trade entry for ${token.symbol}.`;
+          findings = `Execution signal: ${recentBuyAgents.size} distinct recent BUY votes, ${openCount}/${db.portfolio_config.max_positions} positions open. Attempting paper trade entry for ${token.symbol}.`;
         } else {
           recommendation = "HOLD";
           findings = `Execution standby: ${openCount}/${db.portfolio_config.max_positions} positions open, ${recentBuyAgents.size} distinct recent BUY votes. ${openCount >= db.portfolio_config.max_positions ? 'Position limit reached.' : recentBuyAgents.size < 3 ? 'Insufficient consensus.' : 'Liquidity check.'}`;
