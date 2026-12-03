@@ -108,8 +108,8 @@ function LiveChatMessage({ message }: { message: ChatMessage }) {
 }
 
 export function LiveChatPanel() {
-  const { agentChats, refetch } = useAgentChats();
-  const { decisions } = useDecisions();
+  const { agentChats, refetch, error: chatsError } = useAgentChats();
+  const { decisions, error: decisionsError } = useDecisions();
   const { positions, portfolioConfig } = usePortfolio();
   const { wsConnected, connectionMode, lastHeartbeat } = useWebSocket();
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -170,6 +170,7 @@ export function LiveChatPanel() {
 
   const totalUnrealized = positions.reduce((sum, p) => sum + (p.unrealized_pnl || 0), 0);
   const totalRealized = positions.reduce((sum, p) => sum + (p.realized_pnl || 0), 0);
+  const feedError = chatsError || decisionsError;
 
   return (
     <GlassPanel variant="strong" glow="cyan" scanlines className="flex flex-col h-full">
@@ -182,9 +183,9 @@ export function LiveChatPanel() {
 
         <div className="flex items-center gap-3 flex-wrap">
           {/* Connection Status */}
-          <div className={clsx('flex items-center gap-2 px-3 py-1.5 rounded-full glass border', wsConnected ? 'border-green/50' : 'border-red/50')}>
-            <GlowRing size={8} color={wsConnected ? 'green' : 'red'} intensity={wsConnected ? 1.5 : 1} />
-            <span className={clsx('text-xs font-mono', wsConnected ? 'text-green' : 'text-red')}>
+          <div className={clsx('flex items-center gap-2 px-3 py-1.5 rounded-full glass border', wsConnected ? 'border-green/50' : connectionMode === 'polling' ? 'border-cyan/50' : 'border-red/50')}>
+            <GlowRing size={8} color={wsConnected ? 'green' : connectionMode === 'polling' ? 'cyan' : 'red'} intensity={wsConnected ? 1.5 : 1} />
+            <span className={clsx('text-xs font-mono', wsConnected ? 'text-green' : connectionMode === 'polling' ? 'text-cyan' : 'text-red')}>
               {wsConnected ? 'LIVE' : connectionMode.toUpperCase()}
             </span>
           </div>
@@ -254,8 +255,8 @@ export function LiveChatPanel() {
           {filteredFeed.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-hive-textDim py-8">
               <GlowRing size={48} color="cyan" intensity={0.5} className="mb-4" />
-              <p className="text-sm font-mono">Waiting for hive activity...</p>
-              <p className="text-xs mt-1">Start agents to see live feed</p>
+              <p className="text-sm font-mono">{feedError ? 'Hive feed unavailable' : 'Waiting for hive activity...'}</p>
+              <p className="text-xs mt-1">{feedError || 'Agent activity refreshes automatically while polling.'}</p>
             </div>
           ) : (
             filteredFeed.map(message => (
