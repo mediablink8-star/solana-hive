@@ -300,58 +300,47 @@ function selectSharedAgentCycleToken(tokens) {
   return tokens.find(token => token.mint === sharedAgentCycleMint) || null;
 }
 
-// Start agent auto-run
+// Auto-run requests go through the ten real OpenBot agents. The legacy local heuristic
+// cycles are deliberately not used to create trade decisions.
+let openBotAutoRunInterval = null;
 function startAgentAutoRun(agentId) {
-  const agent = db.agents.find(a => a.id === agentId);
-  if (!agent) return false;
-  if (agentIntervals.has(agentId)) return true;
-  
-  update("agents", a => a.id === agentId, { status: "active", autoRun: true, lastActivity: now() });
-  broadcastAgentStatus(agentId, "active");
-  logAgentChat(agent.name, "🟢 Auto-analysis started (60s cycles)", "info");
-  
-  const intervalId = setInterval(async () => {
-    const tokens = freshTokens().filter(t => t.liquidity > 10000);
-    if (tokens.length === 0) return;
-    
-    // All agents evaluate the same deterministic candidate during each cycle.
-    const token = selectSharedAgentCycleToken(tokens);
-    if (!token) return;
-    await runAgentCycle(agent, token);
-  }, AGENT_CYCLE_INTERVAL);
-  
-  agentIntervals.set(agentId, intervalId);
-  return true;
-}
-
-// Stop agent auto-run
-function stopAgentAutoRun(agentId) {
-  const intervalId = agentIntervals.get(agentId);
-  if (intervalId) {
-    clearInterval(intervalId);
-    agentIntervals.delete(agentId);
+  if (!db.agents.some(agent => agent.id === agentId)) return false;
+  for (const agent of db.agents) {
+    update("agents", item => item.id === agent.id, { status:"active", autoRun:true, lastActivity:now() });
+    broadcastAgentStatus(agent.id, "active");
   }
-  const agent = db.agents.find(a => a.id === agentId);
-  if (agent) {
-    update("agents", a => a.id === agentId, { status: "idle", autoRun: false, currentTask: null, lastActivity: now() });
-    broadcastAgentStatus(agentId, "idle");
-    logAgentChat(agent.name, "🔴 Auto-analysis stopped", "info");
+  if (!openBotAutoRunInterval) {
+    const queueCycle = () => {
+      const candidates = freshTokens().filter(token => num(token.liquidity) > 10000);
+      const token = selectSharedAgentCycleToken(candidates);
+      if (!token) return;
+      try { startOpenBotDecisionCycle(token.mint); }
+      catch (error) { console.warn("OpenBot paper decision cycle could not start:", error.message); }
+    };
+    queueCycle();
+    openBotAutoRunInterval = setInterval(queueCycle, AGENT_CYCLE_INTERVAL);
   }
   return true;
 }
-
-// Start all agents
+function stopAgentAutoRun(_agentId) {
+  if (openBotAutoRunInterval) clearInterval(openBotAutoRunInterval);
+  openBotAutoRunInterval = null;
+  for (const agent of db.agents) {
+    update("agents", item => item.id === agent.id, { status:"idle", autoRun:false, currentTask:null, lastActivity:now() });
+    broadcastAgentStatus(agent.id, "idle");
+  }
+  return true;
+}
 function startAllAgents() {
-  db.agents.forEach(agent => startAgentAutoRun(agent.id));
-  logAgentChat("SYSTEM", "🚀 All agents started - hive is active", "info");
-  broadcast({ type: "hive_status", payload: { status: "active" }, timestamp: now() });
+  const first = db.agents[0];
+  if (first) startAgentAutoRun(first.id);
+  logAgentChat("SYSTEM", "All ten OpenBot agents started for paper decision rounds", "info");
+  broadcast({ type:"hive_status", payload:{ status:"active" }, timestamp:now() });
 }
-
-// Stop all agents
 function stopAllAgents() {
-  db.agents.forEach(agent => stopAgentAutoRun(agent.id));
-  logAgentChat("SYSTEM", "🛑 All agents stopped - hive is idle", "info");
-  broadcast({ type: "hive_status", payload: { status: "idle" }, timestamp: now() });
+  stopAgentAutoRun(null);
+  logAgentChat("SYSTEM", "All OpenBot paper decision rounds stopped", "info");
+  broadcast({ type:"hive_status", payload:{ status:"idle" }, timestamp:now() });
 }
 
 // Initialize agent_chats array if not exists
