@@ -1012,6 +1012,7 @@ function requireApiKey(req,res,next) {
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
 app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), time:now() }));
 const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
+const OPENBOT_JARVIS_AGENT = { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" };
 const OPENBOT_MAX_MESSAGE_CHARS = 4000;
 const OPENBOT_RATE_LIMIT_COOLDOWN_MS = 60 * 60 * 1000;
 const OPENBOT_MIN_CYCLE_GAP_MS = 4.5 * 60 * 1000;
@@ -1070,20 +1071,43 @@ function finalizeOpenBotCycle(cycle) {
   if (!token || !(num(token.priceSol)>0)) return failOpenBotCycle(cycle, "Candidate no longer has fresh verified market data.");
   const specialists = db.openbot_messages.filter(item => item.cycleId === cycle.id && item.stage === "specialist");
   if (specialists.some(item => item.status === "failed")) return failOpenBotCycle(cycle, "At least one OpenBot specialist failed.");
-  if (!specialists.length || specialists.some(item => item.status !== "completed")) return;
-  const votes = specialists.map(item => ({ item, vote:parseAgentVote(item.answer) }));
+  if (specialists.length !== OPENBOT_TRADING_AGENTS.length) {
+    return failOpenBotCycle(cycle, "Specialist roster mismatch: expected exactly nine specialist messages.");
+  }
+  if (specialists.some(item => item.status !== "completed")) return;
+  const specialistById = new Map();
+  for (const item of specialists) {
+    const expected = OPENBOT_TRADING_AGENTS.find(agent => agent.id === item.agentId);
+    if (!expected || item.role !== expected.role || item.agentName !== expected.name || specialistById.has(item.agentId)) {
+      return failOpenBotCycle(cycle, "Specialist identity mismatch or duplicate response detected.");
+    }
+    specialistById.set(item.agentId, item);
+  }
+  if (OPENBOT_TRADING_AGENTS.some(agent => !specialistById.has(agent.id))) {
+    return failOpenBotCycle(cycle, "A required specialist response is missing.");
+  }
+  const votes = OPENBOT_TRADING_AGENTS.map(agent => {
+    const item = specialistById.get(agent.id);
+    return { item, vote:parseAgentVote(item.answer) };
+  });
   if (votes.some(item => !item.vote)) return failOpenBotCycle(cycle, "A specialist response did not match the required decision schema.");
   if (cycle.phase === "specialists") {
     const summary = votes.map(({item,vote}) => ({ agent:item.agentName, role:item.role, ...vote }));
     cycle.votes = summary; cycle.phase = "jarvis"; cycle.status = "awaiting-jarvis"; cycle.updatedAt = now();
     const candidate = { mint:token.mint, name:token.name, symbol:token.symbol, price:token.price, priceSol:token.priceSol, liquidity:token.liquidity, volume1h:token.volume1h, volume24h:token.volume24h, priceChange24h:token.priceChange24h, marketCap:token.marketCap, fdv:token.fdv, holderCount:token.holderCount, source:token.source, updated_at:token.updated_at };
-    queueOpenBotCycleMessage(cycle, { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" },
+    queueOpenBotCycleMessage(cycle, OPENBOT_JARVIS_AGENT,
       "You are Jarvis, the final coordinator for a PAPER-TRADING decision. Review candidate data and all nine specialist reports. Make the final decision. Risk Manager REJECT is a hard veto. Require at least 6 BUY votes out of 9, including Execution Trader, before BUY. You cannot send transactions or access wallets. Reply ONLY with JSON matching {\"decision\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"reason\":\"...\"}.\n\nCANDIDATE:\n"+JSON.stringify(candidate)+"\n\nREPORTS:\n"+JSON.stringify(summary), "jarvis");
     recordEvent("openbot_decision_cycle_submitted", { cycleId:cycle.id, mint:cycle.mint, specialists:summary.length }); saveDb(); return;
   }
   if (cycle.phase !== "jarvis") return;
-  const jarvis = db.openbot_messages.find(item => item.cycleId === cycle.id && item.stage === "jarvis");
-  if (!jarvis || jarvis.status !== "completed") return;
+  const jarvisMessages = db.openbot_messages.filter(item => item.cycleId === cycle.id && item.stage === "jarvis");
+  if (jarvisMessages.length !== 1) return failOpenBotCycle(cycle, "Jarvis response is missing or duplicated.");
+  const jarvis = jarvisMessages[0];
+  if (jarvis.agentId !== OPENBOT_JARVIS_AGENT.id || jarvis.role !== OPENBOT_JARVIS_AGENT.role || jarvis.agentName !== OPENBOT_JARVIS_AGENT.name) {
+    return failOpenBotCycle(cycle, "Jarvis identity validation failed.");
+  }
+  if (jarvis.status === "failed") return failOpenBotCycle(cycle, "Jarvis delivery failed.");
+  if (jarvis.status !== "completed") return;
   const finalVote = parseAgentVote(jarvis.answer);
   if (!finalVote) return failOpenBotCycle(cycle, "Jarvis response did not match the required decision schema.");
   const veto = votes.some(({item,vote}) => item.role === "risk_manager" && vote.recommendation === "REJECT");
@@ -1218,6 +1242,7 @@ app.post("/openbot/relay/claim", requireOpenBotRelayKey, (_req,res) => {
     agentId: message.agentId,
     text: message.text,
     clientMessageId: message.clientMessageId,
+    attempts: message.attempts,
     kind: message.kind || "chat",
     cycleId: message.cycleId || null
   });
@@ -1227,9 +1252,18 @@ app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
   if (!message) return res.status(404).json({ error:"Bridge message not found." });
   const status = req.body?.status;
   if (status !== "completed" && status !== "failed") return res.status(400).json({ error:"Invalid bridge message status." });
-  message.status = status;
-  message.answer = typeof req.body.answer === "string" ? req.body.answer.slice(0, 12000) : null;
-  message.error = typeof req.body.error === "string" ? req.body.error.replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 1000) : null;
+  if (message.status !== "sending") return res.status(409).json({ error:"Message is not currently leased for delivery." });
+  const leaseUntil = Date.parse(message.leaseUntil || "");
+  if (!Number.isFinite(leaseUntil) || leaseUntil <= Date.now()) return res.status(409).json({ error:"Message delivery lease has expired." });
+  if (!Number.isInteger(req.body?.attempts) || req.body.attempts !== message.attempts) {
+    return res.status(409).json({ error:"Stale or mismatched delivery attempt." });
+  }
+  const answer = typeof req.body.answer === "string" ? req.body.answer.trim() : "";
+  const finalStatus = status === "completed" && !answer ? "failed" : status;
+  message.status = finalStatus;
+  message.answer = finalStatus === "completed" ? answer.slice(0, 12000) : null;
+  message.error = typeof req.body.error === "string" ? req.body.error.replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 1000) :
+    (finalStatus === "failed" && status === "completed" ? "OpenBot delivery completed without answer text." : null);
   message.leaseUntil = null;
   message.updatedAt = now();
   db.openbot_relay.lastSeenAt = now();
@@ -1331,7 +1365,7 @@ app.get("/openbot/decision-cycles/:id", (req,res) => {
   const cycle = db.openbot_cycles.find(item => item.id === req.params.id);
   if (!cycle) return res.status(404).json({error:"Decision cycle not found"});
   const messages = db.openbot_messages.filter(item => item.cycleId === cycle.id);
-  const agents = [...OPENBOT_TRADING_AGENTS, { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" }].map(agent => {
+  const agents = [...OPENBOT_TRADING_AGENTS, OPENBOT_JARVIS_AGENT].map(agent => {
     const message = messages.find(item => item.agentId === agent.id);
     const vote = message?.status === "completed" ? parseAgentVote(message.answer) : null;
     return { id:agent.id, name:agent.name, role:agent.role, status:message?.status || "queued", recommendation:vote?.recommendation || null };
@@ -1352,7 +1386,11 @@ app.get("/score/:mint", (req,res) => {
   return res.status(404).json({error:"Token not found in the current market cache. Run a scan or wait for the discovery feed."});
 });
 
-app.post("/paper-trade", (req,res) => {
+app.post("/paper-trade", (_req,res) => {
+  return res.status(403).json({
+    error:"Manual paper entries are disabled. Positions can only be opened by a completed, validated OpenBot consensus cycle."
+  });
+  /* Legacy manual-entry implementation intentionally disabled.
   const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
   const requested=num(req.body?.solAmount, cfg.balance*cfg.max_alloc);
   if(!token) return res.status(404).json({error:"Token not found"});
@@ -1378,6 +1416,7 @@ app.post("/paper-trade", (req,res) => {
   createSnapshot();
   broadcast({type:"trade_executed",payload:{position:publicPosition(pos)},timestamp:now()});
   res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
+  */
 });
 app.post("/partial-exit", (req,res) => {
   const positionId = num(req.body?.positionId, -1);
