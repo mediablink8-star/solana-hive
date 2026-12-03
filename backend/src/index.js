@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import path from "node:path";
 import crypto from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
+import { sizePaperTrade } from "./risk.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -25,6 +26,9 @@ app.use((req, res, next) => {
 const DATA_DIR = process.env.DATA_DIR || process.cwd();
 mkdirSync(DATA_DIR, { recursive: true });
 const DB_FILE = process.env.DB_FILE || path.join(DATA_DIR, "solana_hive.json");
+// Paper trading stays disabled until the operator confirms that this data path is persistent.
+const durableStorageConfirmed = process.env.PERSISTENT_STORAGE_CONFIRMED === "1"
+  && Boolean(process.env.DATA_DIR || process.env.DB_FILE);
 const now = () => new Date().toISOString();
 const num = (v, fallback = 0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
 const round = (v, places = 9) => Number(Number(v).toFixed(places));
@@ -758,7 +762,7 @@ async function scanTokens() {
   return scanned.length;
 }
 
-function executePaperTrade(token, source = "analysis") {
+function executePaperTrade(token, source = "analysis", requestedAmount) {
   const cfg = db.portfolio_config;
   const risk = analyseToken(token);
   const reject = reason => {
@@ -767,12 +771,12 @@ function executePaperTrade(token, source = "analysis") {
     return result;
   };
 
-  if (risk.recommendation !== "BUY") return reject("Risk engine did not approve this token");
+  if (risk.recommendation !== "BUY") return reject("Risk engine did not approve this token (BUY required)");
   if (!(num(token.priceSol) > 0)) return reject("Missing valid SOL-denominated reference price");
   if (openPositions().some(position => position.mint === token.mint)) return reject("An open paper position already exists for this token");
-  if (openPositions().length >= num(cfg.max_positions)) return reject("Maximum open positions reached");
-
-  const amount = Math.min(num(cfg.balance), num(cfg.initial_balance) * num(cfg.max_alloc), num(cfg.max_trade_sol, 0.5));
+  const sizing = sizePaperTrade({ requested:requestedAmount, portfolio:cfg, positions:db.positions, ledger:db.ledger, tokens:db.tokens, storageConfirmed:durableStorageConfirmed });
+  if (!sizing.canOpenTrade) return reject(sizing.blockedReasons.join("; ") || "Risk sizing did not approve this trade");
+  const amount = sizing.amount;
   if (!(amount > 0)) return reject("Insufficient paper SOL balance");
 
   const slippageRate = 0.005;
@@ -1010,7 +1014,7 @@ function requireApiKey(req,res,next) {
   next();
 }
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
-app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), time:now() }));
+app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), durableStorageConfirmed, storageMode:durableStorageConfirmed ? "operator-confirmed-persistent-file" : "ephemeral-or-unconfirmed", scheduledScannerEnabled:process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1", time:now() }));
 const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
 const OPENBOT_MAX_MESSAGE_CHARS = 4000;
 const OPENBOT_RATE_LIMIT_COOLDOWN_MS = 60 * 60 * 1000;
@@ -1353,31 +1357,13 @@ app.get("/score/:mint", (req,res) => {
 });
 
 app.post("/paper-trade", (req,res) => {
-  const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
-  const requested=num(req.body?.solAmount, cfg.balance*cfg.max_alloc);
-  if(!token) return res.status(404).json({error:"Token not found"});
-  if(!(token.priceSol>0)) return res.status(400).json({error:"Token is missing a valid SOL-denominated reference price. Run a fresh market scan."});
+  const mint=String(req.body?.mint || ""), token=findToken(mint);
+  const requested=num(req.body?.solAmount, db.portfolio_config.balance * db.portfolio_config.max_alloc);
+  if(!token) return res.status(404).json({error:"Token not found in the fresh verified market cache"});
   if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
-  if(openPositions().length>=cfg.max_positions) return res.status(400).json({error:"Maximum open positions reached"});
-  const risk=analyseToken(token);
-  if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by risk checks",risk});
-  const maxAmount=Math.min(cfg.balance,cfg.initial_balance*cfg.max_alloc,num(cfg.max_trade_sol,0.5));
-  const amount=Math.min(requested,maxAmount);
-  if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
-  const feeRate=0.0025, slippageRate=0.005, execPrice=token.priceSol*(1+slippageRate);
-  const fee=amount*feeRate, qty=(amount-fee)/execPrice;
-  const slippageCost=qty*(execPrice-token.priceSol);
-  if(!Number.isFinite(qty) || qty<=0) return res.status(400).json({error:"Invalid calculated order quantity"});
-  const id=Date.now()+Math.floor(Math.random()*10000);
-  const pos={id,mint,symbol:token.symbol,qty,original_qty:qty,entry_price:execPrice,sol_invested:amount,entry_fee:fee,exit_qty:0,realized_pnl:0,status:"open",created_at:now()};
-  cfg.balance=round(cfg.balance-amount);
-  db.positions.push(pos);
-  addLedger("paper_buy",-amount,{positionId:id,mint,qty,price:execPrice,fee,slippageRate,slippageCost:round(slippageCost)});
-  saveDb();
-  recordEvent("paper_trade_opened",{positionId:id,mint,amount,qty});
-  createSnapshot();
-  broadcast({type:"trade_executed",payload:{position:publicPosition(pos)},timestamp:now()});
-  res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
+  const trade=executePaperTrade(token,"manual",requested);
+  if(!trade.executed) return res.status(400).json({error:trade.reason,status:trade.status});
+  return res.status(201).json({ok:true,mint,positionId:trade.positionId,qty:trade.qty,execPrice:trade.position?.entry_price,fee:trade.position?.entry_fee,slippage:0.005,position:trade.position,balance:db.portfolio_config.balance});
 });
 app.post("/partial-exit", (req,res) => {
   const positionId = num(req.body?.positionId, -1);
@@ -1513,8 +1499,11 @@ async function scheduledScan() {
     scanInProgress = false;
   }
 }
-if (process.env.DISABLE_SCHEDULED_SCAN !== "1") {
+if (process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
+  console.log("Scheduled scanner enabled for this backend instance.");
   setTimeout(scheduledScan,5000);
   setInterval(scheduledScan,180000);
+} else {
+  console.log("Scheduled scanner disabled. Set ENABLE_SCHEDULED_SCAN=1 on exactly one canonical backend.");
 }
 export { db, broadcast };
