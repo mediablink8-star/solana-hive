@@ -353,7 +353,7 @@ class ApiClient {
   }> {
     try {
       const [health, agents] = await Promise.all([
-        this.request<{ status: string; time: string }>('/health'),
+        this.request<{ status: string; time: string; durableStorageConfirmed?: boolean }>('/health'),
         this.request<{ id: string; name: string; role: string; status: string }[]>('/agents'),
       ]);
       let bridgeReady = false;
@@ -368,7 +368,7 @@ class ApiClient {
         liveExecutionEnabled: false,
         agentRuntime: agents.length > 0 ? 'BACKEND_REGISTRY' : 'NOT_CONFIGURED',
         externalAgentBridgeConfigured: bridgeReady,
-        durableStorageConfirmed: health.status === 'ok',
+        durableStorageConfirmed: health.durableStorageConfirmed === true,
       };
     } catch {
       return {
