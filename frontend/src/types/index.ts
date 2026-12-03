@@ -234,6 +234,7 @@ export type TabId =
   | 'token-scanner'
   | 'token-intelligence'
   | 'open-positions'
+  | 'trading-desk'
   | 'trade-history'
   | 'portfolio-analytics'
   | 'risk-management'

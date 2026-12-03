@@ -15,6 +15,7 @@ const TABS: TabConfig[] = [
   { id: 'token-scanner', label: 'Token Scanner', icon: 'search', description: 'Live market scanner' },
   { id: 'token-intelligence', label: 'Token Intelligence', icon: 'file-text', description: 'Deep token analysis' },
   { id: 'open-positions', label: 'Open Positions', icon: 'briefcase', description: 'Current paper positions' },
+  { id: 'trading-desk', label: 'Trading Desk', icon: 'bar-chart-2', description: 'Live prices and paper positions' },
   { id: 'trade-history', label: 'Trade History', icon: 'history', description: 'Completed trades' },
   { id: 'portfolio-analytics', label: 'Portfolio Analytics', icon: 'bar-chart-2', description: 'P&L & performance' },
   { id: 'risk-management', label: 'Risk Management', icon: 'shield', description: 'Risk controls & vetoes' },
