@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { LiveChatPanel } from '@/components/LiveChat';
+import { OpenBotChatPanel } from '@/components/LiveChat/OpenBotChatPanel';
 
 export default function LiveChatClient() {
   return (
@@ -13,8 +14,9 @@ export default function LiveChatClient() {
         </div>
       </div>
 
-      <div className="h-[80vh]">
-        <LiveChatPanel />
+      <div className="grid min-h-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(360px,0.7fr)]">
+        <div className="h-[80vh] min-h-[520px]"><LiveChatPanel /></div>
+        <div className="h-[80vh] min-h-[520px]"><OpenBotChatPanel /></div>
       </div>
     </div>
   );

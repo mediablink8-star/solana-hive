@@ -17,7 +17,7 @@ app.use((req, res, next) => {
     res.setHeader("Access-Control-Allow-Credentials", "true");
   }
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,X-OpenBot-Chat-Key,X-OpenBot-Relay-Key");
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
@@ -44,6 +44,7 @@ function freshDb() {
     agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
     portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.5, max_trade_sol:0.5, stop_loss:0.15, take_profit:0.3 },
     ledger: [], heartbeat: [], downtime: [], snapshots: [],
+    openbot_messages: [], openbot_relay: { lastSeenAt: null },
     experiment: { id:1, start_time:now() }
   };
 }
@@ -60,6 +61,8 @@ function loadDb() {
       ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
       heartbeat: Array.isArray(saved.heartbeat) ? saved.heartbeat : [],
       snapshots: Array.isArray(saved.snapshots) ? saved.snapshots : [],
+      openbot_messages: Array.isArray(saved.openbot_messages) ? saved.openbot_messages : [],
+      openbot_relay: { ...base.openbot_relay, ...(saved.openbot_relay || {}) },
       portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}), max_alloc:0.5, max_trade_sol:0.5 }
     };
   } catch (error) {
@@ -1020,7 +1023,129 @@ function requireApiKey(req,res,next) {
 }
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
 app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), time:now() }));
+const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
+const OPENBOT_MAX_MESSAGE_CHARS = 4000;
+const OPENBOT_RELAY_LEASE_MS = 10 * 60 * 1000;
+const openBotRelayConnected = () => {
+  const lastSeen = Date.parse(db.openbot_relay?.lastSeenAt || "");
+  return Number.isFinite(lastSeen) && Date.now() - lastSeen < 45000;
+};
+function safeSecretEqual(supplied, expected) {
+  const a = Buffer.from(String(supplied || ""));
+  const b = Buffer.from(String(expected || ""));
+  return b.length >= 32 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function requireOpenBotRelayKey(req, res, next) {
+  const expected = process.env.OPENBOT_RELAY_KEY;
+  if (!expected || expected.length < 32) return res.status(503).json({ error:"OpenBot relay is not configured on the backend." });
+  if (!safeSecretEqual(req.headers["x-openbot-relay-key"], expected)) return res.status(401).json({ error:"Unauthorized" });
+  next();
+}
+function requireOpenBotChatKey(req, res, next) {
+  const expected = process.env.OPENBOT_CHAT_ACCESS_KEY;
+  if (!expected || expected.length < 32) return res.status(503).json({ error:"OpenBot chat access is not configured on the backend." });
+  if (!safeSecretEqual(req.headers["x-openbot-chat-key"], expected)) return res.status(401).json({ error:"Unauthorized" });
+  next();
+}
+function publicOpenBotMessage(message) {
+  return {
+    id: message.id,
+    agentId: message.agentId,
+    text: message.text,
+    status: message.status,
+    answer: message.answer,
+    error: message.error,
+    createdAt: message.createdAt,
+    updatedAt: message.updatedAt
+  };
+}
+app.get("/openbot/health", (_req,res) => res.json({
+  configured: Boolean(process.env.OPENBOT_RELAY_KEY?.length >= 32 && process.env.OPENBOT_CHAT_ACCESS_KEY?.length >= 32),
+  connected: openBotRelayConnected(),
+  lastSeenAt: db.openbot_relay?.lastSeenAt || null
+}));
+app.post("/openbot/relay/heartbeat", requireOpenBotRelayKey, (_req,res) => {
+  db.openbot_relay.lastSeenAt = now();
+  saveDb();
+  res.json({ ok:true });
+});
+app.post("/openbot/relay/claim", requireOpenBotRelayKey, (_req,res) => {
+  const currentTime = Date.now();
+  db.openbot_relay.lastSeenAt = now();
+  const message = db.openbot_messages.find(item =>
+    item.status === "queued" ||
+    (item.status === "sending" && Date.parse(item.leaseUntil || "") <= currentTime)
+  );
+  if (!message) return res.sendStatus(204);
+  message.status = "sending";
+  message.attempts = (message.attempts || 0) + 1;
+  message.leaseUntil = new Date(currentTime + OPENBOT_RELAY_LEASE_MS).toISOString();
+  message.updatedAt = now();
+  saveDb();
+  res.json({
+    id: message.id,
+    agentId: message.agentId,
+    text: message.text,
+    clientMessageId: message.clientMessageId
+  });
+});
+app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
+  const message = db.openbot_messages.find(item => item.id === req.body?.id);
+  if (!message) return res.status(404).json({ error:"Bridge message not found." });
+  const status = req.body?.status;
+  if (status !== "completed" && status !== "failed") return res.status(400).json({ error:"Invalid bridge message status." });
+  message.status = status;
+  message.answer = typeof req.body.answer === "string" ? req.body.answer.slice(0, 12000) : null;
+  message.error = typeof req.body.error === "string" ? req.body.error.replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 1000) : null;
+  message.leaseUntil = null;
+  message.updatedAt = now();
+  db.openbot_relay.lastSeenAt = now();
+  saveDb();
+  res.json({ ok:true });
+});
 app.use(requireApiKey);
+
+app.get("/openbot/status", requireOpenBotChatKey, (_req,res) => res.json({
+  configured: Boolean(process.env.OPENBOT_RELAY_KEY?.length >= 32),
+  connected: openBotRelayConnected(),
+  lastSeenAt: db.openbot_relay?.lastSeenAt || null
+}));
+app.get("/openbot/messages", requireOpenBotChatKey, (req,res) => {
+  const limit = Math.min(100, Math.max(1, num(req.query.limit, 50)));
+  res.json(db.openbot_messages.slice(-limit).map(publicOpenBotMessage));
+});
+app.post("/openbot/messages", requireOpenBotChatKey, (req,res) => {
+  if (!process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32) return res.status(503).json({ error:"OpenBot relay is not configured on the backend." });
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  const requestId = typeof req.body?.requestId === "string" ? req.body.requestId : "";
+  if (!text || text.length > OPENBOT_MAX_MESSAGE_CHARS) return res.status(400).json({ error:"Message text must be between 1 and 4000 characters." });
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) return res.status(400).json({ error:"requestId must be a UUID." });
+  const existing = db.openbot_messages.find(item => item.requestId === requestId);
+  if (existing) return res.status(202).json(publicOpenBotMessage(existing));
+  const createdAt = now();
+  const message = {
+    id: crypto.randomUUID(),
+    requestId,
+    agentId: OPENBOT_AGENT_ID,
+    text,
+    clientMessageId: "solana-hive:" + requestId,
+    status: "queued",
+    answer: null,
+    error: null,
+    attempts: 0,
+    leaseUntil: null,
+    createdAt,
+    updatedAt: createdAt
+  };
+  db.openbot_messages.push(message);
+  if (db.openbot_messages.length > 500) {
+    const active = db.openbot_messages.filter(item => item.status === "queued" || item.status === "sending");
+    const finished = db.openbot_messages.filter(item => item.status !== "queued" && item.status !== "sending").slice(-400);
+    db.openbot_messages = [...active, ...finished].slice(-500);
+  }
+  saveDb();
+  res.status(202).json(publicOpenBotMessage(message));
+});
 
 app.get("/agents", (_req,res) => res.json(db.agents));
 

@@ -32,6 +32,23 @@ export interface WSMessage {
   timestamp: string;
 }
 
+export interface OpenBotMessage {
+  id: string;
+  agentId: string;
+  text: string;
+  status: 'queued' | 'sending' | 'completed' | 'failed';
+  answer: string | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OpenBotBridgeHealth {
+  configured: boolean;
+  connected: boolean;
+  lastSeenAt: string | null;
+}
+
 // All browser requests use the same-origin Next.js proxy. Credentials stay server-side.
 const API_BASE = '/api/backend';
 
@@ -202,6 +219,26 @@ class ApiClient {
     return this.request<AgentChat[]>(`/agents/chat?limit=${limit}`);
   }
 
+  async getOpenBotHealth(): Promise<OpenBotBridgeHealth> {
+    return this.request<OpenBotBridgeHealth>('/openbot/health');
+  }
+
+  async getOpenBotStatus(chatKey: string): Promise<OpenBotBridgeHealth> {
+    return this.request<OpenBotBridgeHealth>('/openbot/status', { headers: { 'X-OpenBot-Chat-Key': chatKey } });
+  }
+
+  async getOpenBotMessages(chatKey: string, limit = 50): Promise<OpenBotMessage[]> {
+    return this.request<OpenBotMessage[]>(`/openbot/messages?limit=${limit}`, { headers: { 'X-OpenBot-Chat-Key': chatKey } });
+  }
+
+  async sendOpenBotMessage(chatKey: string, text: string, requestId: string): Promise<OpenBotMessage> {
+    return this.request<OpenBotMessage>('/openbot/messages', {
+      method: 'POST',
+      headers: { 'X-OpenBot-Chat-Key': chatKey },
+      body: JSON.stringify({ text, requestId }),
+    });
+  }
+
   // Decisions
   async getDecisions(limit = 200): Promise<AgentDecision[]> {
     return this.request<AgentDecision[]>(`/decisions?limit=${limit}`);
@@ -309,11 +346,18 @@ class ApiClient {
         this.request<{ status: string; time: string }>('/health'),
         this.request<{ id: string; name: string; role: string; status: string }[]>('/agents'),
       ]);
+      let bridgeReady = false;
+      try {
+        const bridge = await this.getOpenBotHealth();
+        bridgeReady = bridge.configured && bridge.connected;
+      } catch {
+        bridgeReady = false;
+      }
       return {
         paperTradingOnly: true,
         liveExecutionEnabled: false,
         agentRuntime: agents.length > 0 ? 'BACKEND_REGISTRY' : 'NOT_CONFIGURED',
-        externalAgentBridgeConfigured: false,
+        externalAgentBridgeConfigured: bridgeReady,
         durableStorageConfirmed: health.status === 'ok',
       };
     } catch {
