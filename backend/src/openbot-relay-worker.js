@@ -74,19 +74,6 @@ async function openBotRequest(config, pathname, { method = "GET", body } = {}) {
   return data;
 }
 
-async function processMessage(message, config) {
-  if (message.agentId !== TOKEN_SCOUT_ID) throw new Error("Relay refused an unexpected agent ID.");
-  await openBotRequest(config, `/v1/agents/${encodeURIComponent(message.agentId)}/messages`, {
-    method: "POST",
-    body: {
-      text: "Solana Hive dashboard message to Token Scout. Reply to the user's request. Do not execute or initiate trades or change trading settings.\n\n" + message.text,
-      clientMessageId: message.clientMessageId,
-    },
-  });
-  const deliveryId = null;
-  return deliveryId;
-}
-
 async function sendResult(id, status, answer = null, error = null) {
   await backendRequest("/openbot/relay/result", {
     body: { id, status, answer, error: error ? redact(error) : null },
@@ -126,6 +113,20 @@ async function processClaim(message, config) {
   }
 }
 
+let heartbeatTimer = null;
+function setRelayHeartbeat(active) {
+  if (active && !heartbeatTimer) {
+    heartbeatTimer = setInterval(() => {
+      backendRequest("/openbot/relay/heartbeat").catch(error =>
+        console.warn("OpenBot relay heartbeat failed:", redact(error instanceof Error ? error.message : error))
+      );
+    }, 15000);
+  } else if (!active && heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+}
+
 async function main() {
   requireConfiguration();
   console.log("OpenBot local relay started. Credentials are kept in memory and will not be printed.");
@@ -133,11 +134,13 @@ async function main() {
   while (true) {
     try {
       const config = await readOpenBotConfig();
+      setRelayHeartbeat(true);
       lastConfigNotice = 0;
       const message = await backendRequest("/openbot/relay/claim");
       if (message) await processClaim(message, config);
       else await wait(CLAIM_INTERVAL_MS);
     } catch (error) {
+      setRelayHeartbeat(false);
       if (!lastConfigNotice || Date.now() - lastConfigNotice > 30000) {
         console.warn("OpenBot relay is waiting:", redact(error instanceof Error ? error.message : error));
         lastConfigNotice = Date.now();
@@ -148,6 +151,7 @@ async function main() {
 }
 
 main().catch(error => {
+  setRelayHeartbeat(false);
   console.error(redact(error instanceof Error ? error.message : error));
   process.exitCode = 1;
 });
