@@ -6,7 +6,7 @@ const BACKEND_URL = (process.env.BACKEND_API_URL || "https://solana-hive-api.onr
 const RELAY_KEY = process.env.OPENBOT_RELAY_KEY || "";
 const AUTOMATION_DIR = process.env.OPENBOT_AUTOMATION_DIR ||
   path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "OpenBot", "automation");
-const TOKEN_SCOUT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
+const MAX_CONCURRENT_DELIVERIES = 10;
 const CLAIM_INTERVAL_MS = 2500;
 const DELIVERY_POLL_MS = 2000;
 const DELIVERY_TIMEOUT_MS = 5 * 60 * 1000;
@@ -83,11 +83,11 @@ async function sendResult(id, status, answer = null, error = null) {
 
 async function processClaim(message, config) {
   try {
-    if (message.agentId !== TOKEN_SCOUT_ID) throw new Error("Relay refused an unexpected agent ID.");
+    if (typeof message.agentId !== "string" || !message.agentId.startsWith("agent-")) throw new Error("Relay refused an invalid agent ID.");
     const receipt = await openBotRequest(config, `/v1/agents/${encodeURIComponent(message.agentId)}/messages`, {
       method: "POST",
       body: {
-        text: "Solana Hive dashboard message to Token Scout. Reply to the user's request. Do not execute or initiate trades or change trading settings.\n\n" + message.text,
+        text: message.kind === "trade-analysis" ? message.text : "Solana Hive dashboard message. Reply to the user's request. Do not execute or initiate trades or change trading settings.\n\n" + message.text,
         clientMessageId: message.clientMessageId,
       },
     });
@@ -148,14 +148,22 @@ async function main() {
   requireConfiguration();
   console.log("OpenBot local relay started. Credentials are kept in memory and will not be printed.");
   let lastConfigNotice = 0;
+  const active = new Set();
   while (true) {
     try {
       const config = await readOpenBotConfig();
       setRelayHeartbeat(true);
       lastConfigNotice = 0;
-      const message = await backendRequest("/openbot/relay/claim");
-      if (message) await processClaim(message, config);
-      else await wait(CLAIM_INTERVAL_MS);
+      if (active.size < MAX_CONCURRENT_DELIVERIES) {
+        const message = await backendRequest("/openbot/relay/claim");
+        if (message) {
+          let task;
+          task = processClaim(message, config).finally(() => active.delete(task));
+          active.add(task);
+          continue;
+        }
+      }
+      await wait(CLAIM_INTERVAL_MS);
     } catch (error) {
       setRelayHeartbeat(false);
       if (!lastConfigNotice || Date.now() - lastConfigNotice > 30000) {
