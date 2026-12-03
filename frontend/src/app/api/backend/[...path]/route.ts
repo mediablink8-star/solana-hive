@@ -1,12 +1,15 @@
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-const BACKEND_URL = (process.env.BACKEND_API_URL || 'https://solana-hive-api.onrender.com').replace(/\/+$/, '');
+const BACKEND_URL = (process.env.BACKEND_API_URL || '').replace(/\/+$/, '');
 
 type RouteContext = { params: Promise<{ path: string[] }> };
 
 async function proxy(request: Request, context: RouteContext) {
   const secret = process.env.BACKEND_API_SECRET;
+  if (!BACKEND_URL) {
+    return Response.json({ error: 'Backend proxy is missing BACKEND_API_URL.' }, { status: 503 });
+  }
   if (!secret) {
     return Response.json({ error: 'Backend proxy is missing BACKEND_API_SECRET.' }, { status: 503 });
   }

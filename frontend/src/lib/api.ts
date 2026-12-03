@@ -352,108 +352,63 @@ class ApiClient {
     durableStorageConfirmed: boolean;
   }> {
     try {
-      const [health, agents] = await Promise.all([
-        this.request<{ status: string; time: string }>('/health'),
+      const [health, agents, bridge] = await Promise.all([
+        this.request<{ status: string; durableStorageConfirmed?: boolean }>('/health'),
         this.request<{ id: string; name: string; role: string; status: string }[]>('/agents'),
+        this.getOpenBotHealth().catch(() => ({ configured:false, connected:false, lastSeenAt:null })),
       ]);
-      let bridgeReady = false;
-      try {
-        const bridge = await this.getOpenBotHealth();
-        bridgeReady = bridge.configured && bridge.connected;
-      } catch {
-        bridgeReady = false;
-      }
       return {
-        paperTradingOnly: true,
-        liveExecutionEnabled: false,
-        agentRuntime: agents.length > 0 ? 'BACKEND_REGISTRY' : 'NOT_CONFIGURED',
-        externalAgentBridgeConfigured: bridgeReady,
-        durableStorageConfirmed: health.status === 'ok',
+        paperTradingOnly:true,
+        liveExecutionEnabled:false,
+        agentRuntime:agents.length > 0 ? 'BACKEND_REGISTRY' : 'NOT_CONFIGURED',
+        externalAgentBridgeConfigured:bridge.configured && bridge.connected,
+        durableStorageConfirmed:health.durableStorageConfirmed === true,
       };
     } catch {
       return {
-        paperTradingOnly: true,
-        liveExecutionEnabled: false,
-        agentRuntime: 'UNKNOWN',
-        externalAgentBridgeConfigured: false,
-        durableStorageConfirmed: false,
+        paperTradingOnly:true,
+        liveExecutionEnabled:false,
+        agentRuntime:'UNKNOWN',
+        externalAgentBridgeConfigured:false,
+        durableStorageConfirmed:false,
       };
     }
+  }
+
+  async killSwitch(): Promise<{ ok:boolean; tradingPaused:boolean }> {
+    return this.request('/risk/kill-switch', { method:'POST' });
+  }
+
+  async resumePaperTrading(): Promise<{ ok:boolean; tradingPaused:boolean }> {
+    return this.request('/risk/resume', { method:'POST' });
   }
 
   async getRiskStatus(): Promise<RiskStatus> {
     try {
-      const [portfolio, config] = await Promise.all([
-        this.request<{ config: { initial_balance: number; max_positions: number; max_alloc: number; stop_loss: number; take_profit: number }; openPositions: any[] }>('/portfolio'),
-        this.request<{ initial_balance: number; max_positions: number; max_alloc: number; stop_loss: number; take_profit: number }>('/portfolio/config'),
-      ]);
-      
-      const initialCapital = config.initial_balance || 0;
-      const deployed = portfolio.config.initial_balance * config.max_alloc; // approximate
-      const exposurePct = initialCapital > 0 ? deployed / initialCapital * 100 : 0;
-      const openExposure = deployed;
-      const maxExposure = initialCapital;
-      
-      return {
-        totalExposurePct: exposurePct,
-        positionCount: portfolio.openPositions.length,
-        maxPositions: config.max_positions,
-        maxAllocPct: config.max_alloc * 100,
-        stopLossPct: config.stop_loss * 100,
-        takeProfitPct: config.take_profit * 100,
-        breached: false,
-        breachedRules: [],
-        canOpenTrade: true,
-        tradingPaused: false,
-        maxRiskPerTrade: initialCapital * 0.005,
-        dailyLossLimitSol: initialCapital * 0.02,
-        dailyNetPnl: 0,
-        weeklyLossLimitSol: initialCapital * 0.05,
-        weeklyNetPnl: 0,
-        openExposure,
-        maxExposure,
-        blockedReasons: [],
-      };
+      return await this.request<RiskStatus>('/risk/status');
     } catch {
       return {
-        totalExposurePct: 0,
-        positionCount: 0,
-        maxPositions: 5,
-        maxAllocPct: 10,
-        stopLossPct: 15,
-        takeProfitPct: 30,
-        breached: false,
-        breachedRules: [],
-        canOpenTrade: true,
-        tradingPaused: false,
-        maxRiskPerTrade: null,
-        dailyLossLimitSol: null,
-        dailyNetPnl: null,
-        weeklyLossLimitSol: null,
-        weeklyNetPnl: null,
-        openExposure: 0,
-        maxExposure: 0,
-        blockedReasons: [],
+        totalExposurePct:0,
+        positionCount:0,
+        maxPositions:5,
+        maxAllocPct:50,
+        stopLossPct:15,
+        takeProfitPct:30,
+        breached:true,
+        breachedRules:['Authoritative backend risk status unavailable'],
+        canOpenTrade:false,
+        tradingPaused:true,
+        maxRiskPerTrade:null,
+        dailyLossLimitSol:null,
+        dailyNetPnl:null,
+        weeklyLossLimitSol:null,
+        weeklyNetPnl:null,
+        openExposure:0,
+        maxExposure:0,
+        blockedReasons:['Risk status unavailable; entries must remain blocked'],
       };
     }
   }
-
-  async resumePaperTrading(): Promise<{ ok: boolean }> {
-    return this.request<{ ok: boolean }>('/resume-paper-trading', { method: 'POST' });
-  }
-
-  async killSwitch(): Promise<{ ok: boolean }> {
-    return this.request<{ ok: boolean }>('/kill-switch', { method: 'POST' });
-  }
-
-  async getTokenSecurity(mint: string): Promise<{ security: RugCheckSecurityReport }> {
-    return this.request<{ security: RugCheckSecurityReport }>(`/score/${mint}/security`);
-  }
-
-  async getTokenChart(mint: string, timeframe: string): Promise<TokenChartResponse> {
-    return this.request<TokenChartResponse>(`/chart/${mint}?tf=${timeframe}`);
-  }
-
 }
 
 export const api = new ApiClient();

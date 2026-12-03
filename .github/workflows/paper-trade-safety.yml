@@ -4,12 +4,16 @@ on:
   pull_request:
     branches:
       - codex/paper-trading-safety-hardening
+      - codex/paper-trade-risk-integration
+      - codex/local-backend-vercel-openbot
     paths:
       - "backend/**"
+      - "frontend/**"
       - ".github/workflows/paper-trade-safety.yml"
   push:
     branches:
       - codex/paper-trade-risk-integration
+      - codex/local-backend-vercel-openbot
     paths:
       - "backend/**"
       - ".github/workflows/paper-trade-safety.yml"
@@ -35,3 +39,19 @@ jobs:
           node --check backend/src/index.js
           node --check backend/src/risk.js
           node --check backend/src/paper-trade-safety.js
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Refresh stale frontend lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix frontend
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+      - name: Build Vercel frontend
+        run: npm run build --prefix frontend

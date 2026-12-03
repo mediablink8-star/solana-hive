@@ -16,7 +16,12 @@ const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const redact = value => String(value || "").replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 1000);
 
 function requireConfiguration() {
-  if (!BACKEND_URL || !/^https:\/\//i.test(BACKEND_URL)) throw new Error("Set BACKEND_API_URL to the HTTPS URL of the single authoritative Solana Hive backend.");
+  if (!BACKEND_URL) throw new Error("Set BACKEND_API_URL to the single authoritative Solana Hive backend.");
+  let parsed;
+  try { parsed = new URL(BACKEND_URL); } catch { throw new Error("BACKEND_API_URL must be a valid URL."); }
+  const localHttp = parsed.protocol === "http:" && ["127.0.0.1","localhost"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !localHttp) throw new Error("BACKEND_API_URL must use HTTPS, except for a loopback-only local backend.");
+  if (!["https:","http:"].includes(parsed.protocol)) throw new Error("Unsupported backend URL protocol.");
   if (RELAY_KEY.length < 32) throw new Error("Set OPENBOT_RELAY_KEY to the same 32+ character secret configured on the backend.");
 }
 
