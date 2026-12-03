@@ -1473,7 +1473,11 @@ const server=app.listen(PORT,()=>{
 });
 // WebSocket server for real-time agent/frontend communication
 const wss = new WebSocketServer({ server, path: "/ws" });
-connectPumpPortal();
+if (process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
+  connectPumpPortal();
+} else {
+  console.log("PumpPortal discovery stream disabled on this backend instance.");
+}
 
 const wsClients = new Set();
 
