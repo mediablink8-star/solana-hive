@@ -166,7 +166,7 @@ class ApiClient {
 
   // Health & Status
   async health() {
-    return this.request<{ status: string; time: string }>('/health');
+    return this.request<{ status: string; time: string; durableStorageConfirmed?: boolean; storageMode?: string; scheduledScannerEnabled?: boolean }>('/health');
   }
 
   // Tokens
@@ -383,49 +383,19 @@ class ApiClient {
 
   async getRiskStatus(): Promise<RiskStatus> {
     try {
-      const [portfolio, config] = await Promise.all([
-        this.request<{ config: { initial_balance: number; max_positions: number; max_alloc: number; stop_loss: number; take_profit: number }; openPositions: any[] }>('/portfolio'),
-        this.request<{ initial_balance: number; max_positions: number; max_alloc: number; stop_loss: number; take_profit: number }>('/portfolio/config'),
-      ]);
-      
-      const initialCapital = config.initial_balance || 0;
-      const deployed = portfolio.config.initial_balance * config.max_alloc; // approximate
-      const exposurePct = initialCapital > 0 ? deployed / initialCapital * 100 : 0;
-      const openExposure = deployed;
-      const maxExposure = initialCapital;
-      
-      return {
-        totalExposurePct: exposurePct,
-        positionCount: portfolio.openPositions.length,
-        maxPositions: config.max_positions,
-        maxAllocPct: config.max_alloc * 100,
-        stopLossPct: config.stop_loss * 100,
-        takeProfitPct: config.take_profit * 100,
-        breached: false,
-        breachedRules: [],
-        canOpenTrade: true,
-        tradingPaused: false,
-        maxRiskPerTrade: initialCapital * 0.005,
-        dailyLossLimitSol: initialCapital * 0.02,
-        dailyNetPnl: 0,
-        weeklyLossLimitSol: initialCapital * 0.05,
-        weeklyNetPnl: 0,
-        openExposure,
-        maxExposure,
-        blockedReasons: [],
-      };
+      return await this.request<RiskStatus>('/risk/status');
     } catch {
       return {
         totalExposurePct: 0,
         positionCount: 0,
         maxPositions: 5,
-        maxAllocPct: 10,
+        maxAllocPct: 0,
         stopLossPct: 15,
         takeProfitPct: 30,
-        breached: false,
-        breachedRules: [],
-        canOpenTrade: true,
-        tradingPaused: false,
+        breached: true,
+        breachedRules: ['Risk status unavailable; paper trading is blocked'],
+        canOpenTrade: false,
+        tradingPaused: true,
         maxRiskPerTrade: null,
         dailyLossLimitSol: null,
         dailyNetPnl: null,
@@ -433,7 +403,7 @@ class ApiClient {
         weeklyNetPnl: null,
         openExposure: 0,
         maxExposure: 0,
-        blockedReasons: [],
+        blockedReasons: ['Risk status unavailable; paper trading is blocked'],
       };
     }
   }
