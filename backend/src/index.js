@@ -79,6 +79,10 @@ function saveDb() {
   writeFileSync(temp, JSON.stringify(db, null, 2), { mode: 0o600 });
   renameSync(temp, DB_FILE);
 }
+// Rate-limit failures are persisted so a Render restart cannot immediately repeat them.
+const lastStartupRateLimit = db.openbot_cycles.filter(item => /HTTP 429|requests in the last hour/i.test(item.error || "")).sort((a,b) => Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || ""))[0];
+const startupCooldownUntil = lastStartupRateLimit ? Date.parse(lastStartupRateLimit.updatedAt || "") + 60 * 60 * 1000 : 0;
+if (startupCooldownUntil > Date.now()) db.openbot_relay.rateLimitedUntil = new Date(startupCooldownUntil).toISOString();
 // Runtime timers do not survive Render restarts; clear persisted active flags so the UI
 // does not claim that a scheduler is running until Start All is pressed again.
 if (db.agents.some(agent => agent.status !== "idle" || agent.autoRun)) {
@@ -311,6 +315,7 @@ function selectSharedAgentCycleToken(tokens) {
 let openBotAutoRunInterval = null;
 function startAgentAutoRun(agentId) {
   if (!db.agents.some(agent => agent.id === agentId)) return false;
+  if (Date.parse(db.openbot_relay.rateLimitedUntil || "") > Date.now()) return false;
   for (const agent of db.agents) {
     update("agents", item => item.id === agent.id, { status:"active", autoRun:true, lastActivity:now() });
     broadcastAgentStatus(agent.id, "active");
@@ -339,9 +344,10 @@ function stopAgentAutoRun(_agentId) {
 }
 function startAllAgents() {
   const first = db.agents[0];
-  if (first) startAgentAutoRun(first.id);
+  if (!first || !startAgentAutoRun(first.id)) return false;
   logAgentChat("SYSTEM", "All ten OpenBot agents started for paper decision rounds", "info");
   broadcast({ type:"hive_status", payload:{ status:"active" }, timestamp:now() });
+  return true;
 }
 function stopAllAgents() {
   stopAgentAutoRun(null);
@@ -1049,6 +1055,10 @@ function failOpenBotCycle(cycle, reason) {
       queued.status = "failed"; queued.error = "Skipped during OpenBot rate-limit cooldown.";
       queued.leaseUntil = null; queued.updatedAt = now();
     }
+    if (openBotAutoRunInterval) clearInterval(openBotAutoRunInterval);
+    openBotAutoRunInterval = null;
+    db.agents = db.agents.map(agent => ({ ...agent, status:"idle", autoRun:false, currentTask:null, lastActivity:now() }));
+    broadcast({ type:"hive_status", payload:{ status:"idle", reason:"OpenBot rate limit" }, timestamp:now() });
     cycle.retryAfter = until;
   }
   recordEvent("openbot_decision_cycle_failed", { cycleId:cycle.id, mint:cycle.mint, reason:cycle.error, retryAfter:cycle.retryAfter || null });
@@ -1275,9 +1285,9 @@ app.post("/openbot/messages", requireOpenBotChatKey, (req,res) => {
 app.get("/agents", (_req,res) => res.json(db.agents));
 
 // Agent control endpoints
-app.post("/agents/start", (_req,res) => { startAllAgents(); res.json({ ok: true, message: "All agents started" }); });
+app.post("/agents/start", (_req,res) => { if (!startAllAgents()) return res.status(429).json({ error:"OpenBot team is paused by its request limit. Wait for the cooldown to expire, then start the team again." }); res.json({ ok:true, message:"All ten OpenBot agents started" }); });
 app.post("/agents/stop", (_req,res) => { stopAllAgents(); res.json({ ok: true, message: "All agents stopped" }); });
-app.post("/agents/:id/start", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error: "Agent not found" }); startAgentAutoRun(req.params.id); res.json({ ok: true, agent: { ...agent, status: "active", autoRun: true } }); });
+app.post("/agents/:id/start", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error:"Agent not found" }); if (!startAgentAutoRun(req.params.id)) return res.status(429).json({ error:"OpenBot team is paused by its request limit. Wait for the cooldown to expire, then start the team again." }); res.json({ ok:true, agent:{ ...agent, status:"active", autoRun:true } }); });
 app.post("/agents/:id/stop", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error: "Agent not found" }); stopAgentAutoRun(req.params.id); res.json({ ok: true, agent: { ...agent, status: "idle", autoRun: false } }); });
 
 // Agent chat history
