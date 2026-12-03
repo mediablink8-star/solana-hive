@@ -28,7 +28,7 @@ export function preparePaperTrade({
   const solUsd = number(marketToken?.solUsd);
   if (!(priceSol > 0) || !(liquidity > 0) || !(solUsd > 0)
     || !Number.isFinite(updatedAt) || updatedAt < now - 3 * 60 * 1000 || updatedAt > now + 30000) {
-    return reject("Candidate is missing fresh, verified SOL price, USD price reference, or liquidity data");
+    return reject("Candidate is missing fresh SOL price, USD price reference, or liquidity data");
   }
 
   const open = positions.filter((position) => position.status === "open" && number(position.qty) > 0);
@@ -104,4 +104,33 @@ export function preparePaperTrade({
     ledgerEntry,
     risk:sizing,
   };
+}
+
+
+export function commitPaperTradePlan({ currentState, plan, persist, eventId, createdAt }) {
+  if (!plan?.ok) throw new Error("Cannot commit a rejected paper-trade plan");
+  if (typeof persist !== "function") throw new TypeError("A persistence function is required");
+
+  const nextState = structuredClone(currentState);
+  nextState.portfolio_config.balance = plan.newBalance;
+  nextState.positions.push(plan.position);
+  nextState.ledger.push(plan.ledgerEntry);
+  nextState.events.push({
+    id:eventId,
+    type:"paper_trade_opened",
+    payload:{
+      positionId:plan.position.id,
+      mint:plan.position.mint,
+      amount:plan.amount,
+      qty:plan.position.qty,
+      source:plan.ledgerEntry.reference.source,
+    },
+    created_at:createdAt,
+  });
+  if (nextState.events.length > 2000) nextState.events = nextState.events.slice(-2000);
+
+  // The caller replaces its live state only after this synchronous persistence
+  // callback succeeds. If it throws, currentState remains untouched.
+  persist(nextState);
+  return nextState;
 }
