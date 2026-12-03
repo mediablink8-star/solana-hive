@@ -315,6 +315,7 @@ function selectSharedAgentCycleToken(tokens) {
 let openBotAutoRunInterval = null;
 function startAgentAutoRun(agentId) {
   if (!db.agents.some(agent => agent.id === agentId)) return false;
+  if (!process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32 || !openBotRelayConnected()) return false;
   if (Date.parse(db.openbot_relay.rateLimitedUntil || "") > Date.now()) return false;
   for (const agent of db.agents) {
     update("agents", item => item.id === agent.id, { status:"active", autoRun:true, lastActivity:now() });
@@ -1136,6 +1137,7 @@ function handleOpenBotCycleResult(message) {
 }
 function startOpenBotDecisionCycle(mint) {
   if (!process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32) throw Object.assign(new Error("OpenBot relay is not configured on the backend."), { status:503 });
+  if (!openBotRelayConnected()) throw Object.assign(new Error("OpenBot relay heartbeat is not current. Connect the local relay before starting a decision cycle."), { status:503 });
   const lastRateLimitFailure = db.openbot_cycles.filter(item => /HTTP 429|requests in the last hour/i.test(item.error || "")).sort((a,b) => Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || ""))[0];
   const storedCooldown = Date.parse(db.openbot_relay.rateLimitedUntil || "");
   const derivedCooldown = lastRateLimitFailure ? Date.parse(lastRateLimitFailure.updatedAt || "") + OPENBOT_RATE_LIMIT_COOLDOWN_MS : 0;
@@ -1319,9 +1321,9 @@ app.post("/openbot/messages", requireOpenBotChatKey, (req,res) => {
 app.get("/agents", (_req,res) => res.json(db.agents));
 
 // Agent control endpoints
-app.post("/agents/start", (_req,res) => { if (!startAllAgents()) return res.status(429).json({ error:"OpenBot team is paused by its request limit. Wait for the cooldown to expire, then start the team again." }); res.json({ ok:true, message:"All ten OpenBot agents started" }); });
+app.post("/agents/start", (_req,res) => { if (!startAllAgents()) return res.status(503).json({ error:"OpenBot relay is not connected/configured or the team is paused by its request limit. Check relay health and cooldown before starting." }); res.json({ ok:true, message:"All ten OpenBot agents started" }); });
 app.post("/agents/stop", (_req,res) => { stopAllAgents(); res.json({ ok: true, message: "All agents stopped" }); });
-app.post("/agents/:id/start", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error:"Agent not found" }); if (!startAgentAutoRun(req.params.id)) return res.status(429).json({ error:"OpenBot team is paused by its request limit. Wait for the cooldown to expire, then start the team again." }); res.json({ ok:true, agent:{ ...agent, status:"active", autoRun:true } }); });
+app.post("/agents/:id/start", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error:"Agent not found" }); if (!startAgentAutoRun(req.params.id)) return res.status(503).json({ error:"OpenBot relay is not connected/configured or the team is paused by its request limit. Check relay health and cooldown before starting." }); res.json({ ok:true, agent:{ ...agent, status:"active", autoRun:true } }); });
 app.post("/agents/:id/stop", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error: "Agent not found" }); stopAgentAutoRun(req.params.id); res.json({ ok: true, agent: { ...agent, status: "idle", autoRun: false } }); });
 
 // Agent chat history
