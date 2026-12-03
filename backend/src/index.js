@@ -94,7 +94,7 @@ function update(collection, predicate, changes) {
 }
 // Agent auto-run state
 const agentIntervals = new Map();
-const AGENT_CYCLE_INTERVAL = 60000; // 60 seconds
+const AGENT_CYCLE_INTERVAL = 5 * 60 * 1000; // 5 minutes; leaves headroom under OpenBot's 30 requests/hour limit
 
 // Agent communication logging
 function logAgentChat(agentName, message, type = "info", relatedMint = null) {
