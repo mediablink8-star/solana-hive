@@ -12,6 +12,8 @@ export default function TradeHistoryClient() {
   const [metrics, setMetrics] = useState<PerformanceMetrics | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -23,6 +25,7 @@ export default function TradeHistoryClient() {
       setTrades(tradeRows);
       setDecisions(decisionRows);
       setMetrics(performance);
+      setLastUpdated(new Date());
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load trade history');
@@ -48,7 +51,7 @@ export default function TradeHistoryClient() {
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Trade History</h1>
           <p className="mt-1 text-hive-textDim">Persisted paper positions and recorded analysis decisions</p>
         </div>
-        <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">REST POLLING · 15S</span>
+        <div className="flex flex-wrap items-center gap-3"><span className="text-[10px] font-mono text-hive-textDim">{lastUpdated ? `UPDATED ${lastUpdated.toLocaleTimeString()}` : 'WAITING FOR DATA'}</span><button type="button" onClick={async () => { setRefreshing(true); try { await refresh(); } finally { setRefreshing(false); } }} disabled={refreshing} className="rounded-lg border border-hive-border/50 px-3 py-2 text-sm text-hive-text disabled:opacity-50">{refreshing ? 'Refreshing…' : 'Refresh history'}</button><span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">REST POLLING · 15S</span></div>
       </header>
 
       {error && <div className="rounded-xl border border-red/30 p-4 text-sm text-red">{error}</div>}
