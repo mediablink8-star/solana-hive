@@ -39,12 +39,15 @@ export interface OpenBotMessage {
   status: 'queued' | 'sending' | 'completed' | 'failed';
   answer: string | null;
   error: string | null;
+  retrying?: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface OpenBotBridgeHealth {
   configured: boolean;
+  relayConfigured?: boolean;
+  chatConfigured?: boolean;
   connected: boolean;
   lastSeenAt: string | null;
 }

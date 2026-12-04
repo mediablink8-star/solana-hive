@@ -1,4 +1,6 @@
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "import-user-environment.ps1")
+
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $BackendDir = Join-Path $RepoRoot "backend"
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "Node.js 20+ is required. Install Node.js and reopen PowerShell." }
@@ -20,7 +22,7 @@ if (-not (Get-Command cloudflared -ErrorAction SilentlyContinue) -and -not (Get-
 
 function Start-LocalTerminal([string]$Script) {
   Start-Process -FilePath "powershell.exe" -ArgumentList @(
-    "-NoExit", "-ExecutionPolicy", "Bypass", "-File", $Script
+    "-NoExit", "-File", $Script
   ) -WorkingDirectory $RepoRoot
 }
 
@@ -36,6 +38,18 @@ for ($Attempt = 0; $Attempt -lt 30; $Attempt++) {
 if (-not $Ready) { throw "Backend did not become healthy within 30 seconds. Its terminal remains open for diagnosis; relay and tunnel terminals were not started." }
 
 Start-LocalTerminal (Join-Path $BackendDir "scripts\start-openbot-relay.ps1")
+$OpenBotReady = $false
+for ($Attempt = 0; $Attempt -lt 60; $Attempt++) {
+  Start-Sleep -Seconds 1
+  try {
+    $OpenBot = Invoke-RestMethod -Uri "http://127.0.0.1:4000/openbot/health" -TimeoutSec 2
+    if ($OpenBot.configured -eq $true -and $OpenBot.connected -eq $true) { $OpenBotReady = $true; break }
+  } catch { }
+}
+if (-not $OpenBotReady) {
+  throw "OpenBot relay is not configured and connected. The tunnel was not started. Verify OPENBOT_RELAY_KEY, the local OpenBot runtime, and the relay terminal."
+}
+
 Start-LocalTerminal (Join-Path $BackendDir "scripts\start-cloudflare-tunnel.ps1")
-Write-Host "Opened separate backend, relay and tunnel terminals. Each terminal reports its own startup result."
-Write-Host "The tunnel terminal prints the temporary HTTPS URL Vercel needs; relay connection is confirmed by backend health, not by opening the terminal."
+Write-Host "Opened separate backend, relay and tunnel terminals after backend health and OpenBot relay readiness were confirmed."
+Write-Host "The tunnel terminal prints the temporary HTTPS URL Vercel needs."

@@ -18,6 +18,7 @@ Do not run the Vercel frontend against a Render backend while the local backend 
 3. Ensure these Windows user environment variables exist. Never paste their values into chat:
    - `API_SECRET` (32+ characters; same value used by the Vercel server environment variable `BACKEND_API_SECRET`)
    - `OPENBOT_RELAY_KEY` (32+ characters; same value used by the backend and local relay worker)
+   - `OPENBOT_CHAT_ACCESS_KEY` (32+ characters; separate from both keys above, used only by Team Comms chat)
    - Optional `DATA_DIR` (defaults to `%LOCALAPPDATA%\SolanaHive\data`)
    - Optional `DB_FILE` (defaults to `%DATA_DIR%\solana_hive.json`)
 4. From the repository root, run `npm ci --prefix backend` once.
@@ -54,7 +55,7 @@ To open all services with readiness checks, run:
 .\backend\scripts\start-all-local.ps1
 ```
 
-This opens three separate PowerShell terminals. It waits for the backend health and storage probe before it opens the relay and tunnel terminals. The relay terminal starting does not mean OpenBot is connected; check the authenticated dashboard readiness status or `GET /openbot/health` through the proxy.
+This opens separate backend and relay terminals, waits for backend health and for `GET /openbot/health` to report the relay configured and connected, and only then opens the tunnel terminal. Relay readiness does not depend on `OPENBOT_CHAT_ACCESS_KEY`; Team Comms chat does.
 
 ## Market data endpoints
 
@@ -75,6 +76,8 @@ Set these server-side environment variables in the Vercel project:
 Apply to the Production environment only when ready to switch the live dashboard. Preview can be configured first for testing. Do not create a `NEXT_PUBLIC_*` variable for either secret.
 
 The Next.js proxy now requires an explicit `BACKEND_API_URL`; it no longer silently falls back to the old Render API.
+
+Do not add `OPENBOT_CHAT_ACCESS_KEY` to Vercel. Enter that separate key in the Team Comms panel when using chat; the browser sends it as `X-OpenBot-Chat-Key`, and the same value must be configured in the Windows backend environment. The local relay uses `OPENBOT_RELAY_KEY` instead.
 
 ## Persistence and paper-trading gate
 

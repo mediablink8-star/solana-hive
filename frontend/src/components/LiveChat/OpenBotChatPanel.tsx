@@ -186,7 +186,8 @@ export function OpenBotChatPanel() {
                     <p className="whitespace-pre-wrap break-words text-sm text-hive-text">{message.answer}</p>
                   </div>
                 )}
-                {message.error && <p className="px-2 text-xs text-red">Delivery failed: {message.error}</p>}
+                {message.retrying && <p className="px-2 text-xs text-yellow">OpenBot is still processing. The relay will check this same delivery again.</p>}
+                {message.error && !message.retrying && <p className="px-2 text-xs text-red">Delivery failed: {message.error}</p>}
                 {message.status === 'completed' && !message.answer && <p className="px-2 text-xs text-yellow">OpenBot completed this turn but did not return reply text. Check the Token Scout conversation in OpenBot.</p>}
               </article>
             ))}

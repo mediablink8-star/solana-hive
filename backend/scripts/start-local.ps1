@@ -1,4 +1,5 @@
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "import-user-environment.ps1")
 
 $BackendRoot = Split-Path -Parent $PSScriptRoot
 $RepoRoot = Split-Path -Parent $BackendRoot

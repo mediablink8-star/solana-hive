@@ -3,11 +3,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import path from "node:path";
 import crypto from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
-import { isCurrentDeliveryAttempt, isLeaseCurrent, isLeaseExpired, parseAgentVote, validateAgentRoster } from "./openbot-safety.js";
+import { classifyDeliveryResult, isCurrentDeliveryAttempt, isLeaseCurrent, isLeaseExpired, parseAgentVote, validateAgentRoster } from "./openbot-safety.js";
 import { evaluateRiskState } from "./risk.js";
 import { commitPaperTradePlan, preparePaperTrade } from "./paper-trade-safety.js";
 import { createMarketData } from "./market-data.js";
 import { mountMarketDataRoutes } from "./market-data-routes.js";
+import { buildOpenBotHealth } from "./openbot-health.js";
 
 const app = express();
 const marketData = createMarketData();
@@ -1220,15 +1221,16 @@ function publicOpenBotMessage(message) {
     status: message.status,
     answer: message.answer,
     error: message.error,
+    retrying: Boolean(message.retrying),
     createdAt: message.createdAt,
     updatedAt: message.updatedAt
   };
 }
-app.get("/openbot/health", (_req,res) => res.json({
-  configured: Boolean(process.env.OPENBOT_RELAY_KEY?.length >= 32 && process.env.OPENBOT_CHAT_ACCESS_KEY?.length >= 32),
-  connected: openBotRelayConnected(),
-  lastSeenAt: db.openbot_relay?.lastSeenAt || null
-}));
+app.get("/openbot/health", (_req,res) => res.json(buildOpenBotHealth({
+  relayKey: process.env.OPENBOT_RELAY_KEY,
+  chatKey: process.env.OPENBOT_CHAT_ACCESS_KEY,
+  lastSeenAt: db.openbot_relay?.lastSeenAt,
+})));
 app.post("/openbot/relay/heartbeat", requireOpenBotRelayKey, (_req,res) => {
   db.openbot_relay.lastSeenAt = now();
   saveDb();
@@ -1253,18 +1255,63 @@ app.post("/openbot/relay/claim", requireOpenBotRelayKey, (_req,res) => {
     text: message.text,
     clientMessageId: message.clientMessageId,
     attempts: message.attempts,
+    deliveryId: message.deliveryId || null,
+    providerSubmissionStartedAt: message.providerSubmissionStartedAt || null,
     kind: message.kind || "chat",
     cycleId: message.cycleId || null
   });
+});
+app.post("/openbot/relay/delivery", requireOpenBotRelayKey, (req,res) => {
+  const message = db.openbot_messages.find(item => item.id === req.body?.id);
+  const deliveryId = typeof req.body?.deliveryId === "string" ? req.body.deliveryId.trim() : "";
+  if (!message) return res.status(404).json({ error:"Bridge message not found." });
+  if (!deliveryId || deliveryId.length > 200 || req.body?.clientMessageId !== message.clientMessageId) {
+    return res.status(400).json({ error:"Invalid OpenBot delivery correlation." });
+  }
+  if (message.deliveryId && message.deliveryId !== deliveryId) return res.status(409).json({ error:"A different OpenBot delivery is already recorded." });
+  if (!["sending", "queued"].includes(message.status)) return res.status(409).json({ error:"Message is no longer recoverable." });
+  message.deliveryId = deliveryId;
+  message.retrying = false;
+  message.updatedAt = now();
+  saveDb();
+  res.json({ ok:true });
+});
+app.post("/openbot/relay/submission", requireOpenBotRelayKey, (req,res) => {
+  const message = db.openbot_messages.find(item => item.id === req.body?.id);
+  if (!message) return res.status(404).json({ error:"Bridge message not found." });
+  if (message.status !== "sending" || !isLeaseCurrent(message.leaseUntil) || !isCurrentDeliveryAttempt(message, req.body?.attempts) ||
+      req.body?.clientMessageId !== message.clientMessageId) {
+    return res.status(409).json({ error:"Message delivery lease or correlation is stale." });
+  }
+  if (!message.providerSubmissionStartedAt) message.providerSubmissionStartedAt = now();
+  saveDb();
+  res.json({ startedAt:message.providerSubmissionStartedAt });
+});
+app.post("/openbot/relay/retry", requireOpenBotRelayKey, (req,res) => {
+  const message = db.openbot_messages.find(item => item.id === req.body?.id);
+  if (!message) return res.status(404).json({ error:"Bridge message not found." });
+  if (message.status !== "sending" || !isLeaseCurrent(message.leaseUntil) || !isCurrentDeliveryAttempt(message, req.body?.attempts)) {
+    return res.status(409).json({ error:"Message delivery lease is stale." });
+  }
+  message.status = "queued";
+  message.retrying = true;
+  message.error = "OpenBot is still processing this request; checking again.";
+  message.leaseUntil = null;
+  message.updatedAt = now();
+  db.openbot_relay.lastSeenAt = now();
+  saveDb();
+  res.json({ ok:true });
 });
 app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
   const message = db.openbot_messages.find(item => item.id === req.body?.id);
   if (!message) return res.status(404).json({ error:"Bridge message not found." });
   const status = req.body?.status;
   if (status !== "completed" && status !== "failed") return res.status(400).json({ error:"Invalid bridge message status." });
-  if (message.status !== "sending") return res.status(409).json({ error:"Message is not currently leased for delivery." });
-  if (!isLeaseCurrent(message.leaseUntil)) return res.status(409).json({ error:"Message delivery lease has expired." });
-  if (!isCurrentDeliveryAttempt(message, req.body?.attempts)) {
+  const resultDisposition = classifyDeliveryResult(message, req.body);
+  if (resultDisposition === "duplicate") {
+    return res.json({ ok:true, duplicate:true });
+  }
+  if (resultDisposition !== "accept") {
     return res.status(409).json({ error:"Stale or mismatched delivery attempt." });
   }
   const answer = typeof req.body.answer === "string" ? req.body.answer.trim() : "";
@@ -1274,6 +1321,7 @@ app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
   message.error = typeof req.body.error === "string" ? req.body.error.replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 1000) :
     (finalStatus === "failed" && status === "completed" ? "OpenBot delivery completed without answer text." : null);
   message.leaseUntil = null;
+  message.retrying = false;
   message.updatedAt = now();
   db.openbot_relay.lastSeenAt = now();
   saveDb();
@@ -1282,11 +1330,11 @@ app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
 });
 app.use(requireApiKey);
 
-app.get("/openbot/status", requireOpenBotChatKey, (_req,res) => res.json({
-  configured: Boolean(process.env.OPENBOT_RELAY_KEY?.length >= 32),
-  connected: openBotRelayConnected(),
-  lastSeenAt: db.openbot_relay?.lastSeenAt || null
-}));
+app.get("/openbot/status", requireOpenBotChatKey, (_req,res) => res.json(buildOpenBotHealth({
+  relayKey: process.env.OPENBOT_RELAY_KEY,
+  chatKey: process.env.OPENBOT_CHAT_ACCESS_KEY,
+  lastSeenAt: db.openbot_relay?.lastSeenAt,
+})));
 app.get("/openbot/messages", requireOpenBotChatKey, (req,res) => {
   const limit = Math.min(100, Math.max(1, num(req.query.limit, 50)));
   res.json(db.openbot_messages.filter(item => (item.kind || "chat") === "chat").slice(-limit).map(publicOpenBotMessage));

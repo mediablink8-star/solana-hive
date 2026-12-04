@@ -44,3 +44,22 @@ export function isLeaseCurrent(leaseUntil, currentTime = Date.now()) {
 export function isCurrentDeliveryAttempt(message, attempts) {
   return Number.isInteger(attempts) && attempts === message?.attempts;
 }
+
+export function classifyDeliveryResult(message, payload, currentTime = Date.now()) {
+  const correlated = payload?.clientMessageId === message?.clientMessageId &&
+    typeof payload?.deliveryId === "string" && payload.deliveryId === message?.deliveryId;
+  const answer = typeof payload?.answer === "string" ? payload.answer.trim().slice(0, 12000) : "";
+  if (message?.status === "completed" && correlated && payload?.status === "completed" && answer === message.answer) return "duplicate";
+  const ambiguousSubmissionFailure = payload?.status === "failed" && payload?.ambiguousSubmission === true &&
+    !message?.deliveryId && payload?.deliveryId == null && Boolean(message?.providerSubmissionStartedAt) &&
+    message?.status === "sending" && isCurrentDeliveryAttempt(message, payload?.attempts) &&
+    payload?.clientMessageId === message?.clientMessageId;
+  const noReceiptFailure = payload?.status === "failed" && !message?.deliveryId && payload?.deliveryId == null &&
+    message?.status === "sending" && isCurrentDeliveryAttempt(message, payload?.attempts) &&
+    payload?.clientMessageId === message?.clientMessageId;
+  const currentLease = message?.status === "sending" && isLeaseCurrent(message.leaseUntil, currentTime) &&
+    isCurrentDeliveryAttempt(message, payload?.attempts) && payload?.clientMessageId === message?.clientMessageId &&
+    (!message.deliveryId || payload?.deliveryId === message.deliveryId);
+  const recoverableLate = ["queued", "sending"].includes(message?.status) && correlated;
+  return currentLease || recoverableLate || ambiguousSubmissionFailure || noReceiptFailure ? "accept" : "reject";
+}

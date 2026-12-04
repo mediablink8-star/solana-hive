@@ -1,12 +1,16 @@
 import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { runOpenBotDelivery } from "./openbot-delivery.js";
 
 const BACKEND_URL = (process.env.BACKEND_API_URL || "").replace(/\/+$/, "");
 const RELAY_KEY = process.env.OPENBOT_RELAY_KEY || "";
 const AUTOMATION_DIR = process.env.OPENBOT_AUTOMATION_DIR ||
   path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "OpenBot", "automation");
-const MAX_CONCURRENT_DELIVERIES = 10;
+// OpenBot's local automation runtime opens browser-backed agent work. Dispatch
+// one delivery at a time to avoid saturating it and timing out every submission.
+const MAX_CONCURRENT_DELIVERIES = 2;
 const CLAIM_INTERVAL_MS = 2500;
 const DELIVERY_POLL_MS = 2000;
 const DELIVERY_TIMEOUT_MS = 5 * 60 * 1000;
@@ -45,7 +49,9 @@ async function readOpenBotConfig() {
 }
 
 async function backendRequest(pathname, { method = "POST", body } = {}) {
-  const response = await fetch(BACKEND_URL + pathname, {
+  const startedAt = Date.now();
+  let response;
+  try { response = await fetch(BACKEND_URL + pathname, {
     method,
     headers: {
       "Accept": "application/json",
@@ -54,17 +60,23 @@ async function backendRequest(pathname, { method = "POST", body } = {}) {
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
-  });
+  }); } catch (error) {
+    console.warn(`Relay backend ${method} ${pathname} failed after ${Date.now() - startedAt}ms.`);
+    throw Object.assign(new Error(error instanceof Error ? error.message : "Backend request failed."), { transient:true });
+  }
   const text = await response.text();
   if (response.status === 204) return null;
-  let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-  if (!response.ok) throw new Error(`Backend returned HTTP ${response.status}: ${redact(data?.error || text)}`);
-  return data;
+  if (!response.ok) {
+    console.warn(`Relay backend ${method} ${pathname} returned HTTP ${response.status} after ${Date.now() - startedAt}ms.`);
+    throw Object.assign(new Error(`Backend returned HTTP ${response.status}.`), { status:response.status, transient:response.status === 408 || response.status === 429 || response.status >= 500 });
+  }
+  try { return text ? JSON.parse(text) : null; } catch { throw new Error("Backend returned invalid JSON."); }
 }
 
 async function openBotRequest(config, pathname, { method = "GET", body } = {}) {
-  const response = await fetch(config.baseUrl + pathname, {
+  const startedAt = Date.now();
+  let response;
+  try { response = await fetch(config.baseUrl + pathname, {
     method,
     headers: {
       ...config.headers,
@@ -73,68 +85,75 @@ async function openBotRequest(config, pathname, { method = "GET", body } = {}) {
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
-  });
+  }); } catch (error) {
+    console.warn(`Relay OpenBot ${method} ${pathname} failed after ${Date.now() - startedAt}ms.`);
+    throw Object.assign(new Error(error instanceof Error ? error.message : "OpenBot request failed."), { transient:true });
+  }
   const text = await response.text();
-  let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-  if (!response.ok) throw new Error(`OpenBot returned HTTP ${response.status}: ${redact(data?.error || text)}`);
-  return data;
+  if (!response.ok) {
+    console.warn(`Relay OpenBot ${method} ${pathname} returned HTTP ${response.status} after ${Date.now() - startedAt}ms.`);
+    throw Object.assign(new Error(`OpenBot returned HTTP ${response.status}.`), { status:response.status, transient:response.status === 408 || response.status === 429 || response.status >= 500 });
+  }
+  try { return text ? JSON.parse(text) : null; } catch { throw new Error("OpenBot returned invalid JSON."); }
 }
 
-async function sendResult(id, attempts, status, answer = null, error = null) {
+async function verifyOpenBot(config) {
+  const agents = await openBotRequest(config, "/v1/agents");
+  if (!Array.isArray(agents) || agents.length === 0 ||
+      agents.some(agent => typeof agent?.id !== "string" || !agent.id.startsWith("agent-"))) {
+    throw new Error("OpenBot authenticated handshake returned an invalid agent roster.");
+  }
+  return agents.length;
+}
+
+async function sendResult(message, deliveryId, status, answer = null, error = null) {
   await backendRequest("/openbot/relay/result", {
-    body: { id, attempts, status, answer, error: error ? redact(error) : null },
+    body: {
+      id:message.id,
+      attempts:message.attempts,
+      clientMessageId:message.clientMessageId,
+      deliveryId,
+      status,
+      answer,
+      error: error ? redact(error instanceof Error ? error.message : error) : null,
+      ambiguousSubmission: Boolean(error?.ambiguousSubmission),
+    },
   });
 }
 
 async function processClaim(message, config) {
-  try {
-    if (typeof message.agentId !== "string" || !message.agentId.startsWith("agent-")) throw new Error("Relay refused an invalid agent ID.");
-    const receipt = await openBotRequest(config, `/v1/agents/${encodeURIComponent(message.agentId)}/messages`, {
-      method: "POST",
-      body: {
-        text: message.kind === "trade-analysis" ? message.text : "Solana Hive dashboard message. Reply to the user's request. Do not execute or initiate trades or change trading settings.\n\n" + message.text,
-        clientMessageId: message.clientMessageId,
-      },
-    });
-    const deliveryId = receipt?.deliveries?.[0]?.id;
-    if (!deliveryId) throw new Error("OpenBot accepted the message without a delivery ID.");
-    const deadline = Date.now() + DELIVERY_TIMEOUT_MS;
-    let completedWithoutAnswerAt = null;
-    while (Date.now() < deadline) {
-      const delivery = await openBotRequest(config, `/v1/agents/${encodeURIComponent(message.agentId)}/deliveries/${encodeURIComponent(deliveryId)}`);
-      if (delivery?.status === "completed") {
-        const answer = typeof delivery.answer === "string" ? delivery.answer.trim() : "";
-        if (answer) {
-          await sendResult(message.id, message.attempts, "completed", answer);
-          return;
-        }
-        if (delivery.error) throw new Error(delivery.error);
-        if (completedWithoutAnswerAt === null) {
-          completedWithoutAnswerAt = Date.now();
-          console.info(`OpenBot completed delivery ${deliveryId}; waiting briefly for answer text.`);
-        }
-        if (Date.now() - completedWithoutAnswerAt >= ANSWER_LOOKUP_GRACE_MS) {
-          throw new Error("OpenBot delivery completed without answer text.");
-        }
-        await wait(DELIVERY_POLL_MS);
-        continue;
-      }
-      if (["failed", "interrupted", "cancelled"].includes(delivery?.status)) {
-        throw new Error(delivery.error || `OpenBot delivery ended as ${delivery.status}.`);
-      }
-      await wait(DELIVERY_POLL_MS);
-    }
-    throw new Error("OpenBot delivery did not finish within five minutes.");
-  } catch (error) {
-    try { await sendResult(message.id, message.attempts, "failed", null, error instanceof Error ? error.message : "OpenBot request failed."); }
-    catch (reportError) {
-      console.error("Could not report the failed OpenBot delivery to the backend:", redact(reportError instanceof Error ? reportError.message : reportError));
-    }
+  if (typeof message.agentId !== "string" || !message.agentId.startsWith("agent-")) {
+    try { await sendResult(message, message.deliveryId || null, "failed", null, "Relay refused an invalid agent ID."); }
+    catch { console.error("Could not report an invalid relay agent ID; its lease will expire for recovery."); }
+    return;
   }
+  return runOpenBotDelivery(message, {
+    beforeSubmit: async () => backendRequest("/openbot/relay/submission", { body:{ id:message.id, attempts:message.attempts, clientMessageId:message.clientMessageId } }),
+    submit: () => openBotRequest(config, `/v1/agents/${encodeURIComponent(message.agentId)}/messages`, {
+      method:"POST", body:{
+        text:message.kind === "trade-analysis" ? message.text : "Solana Hive dashboard message. Reply to the user's request. Do not execute or initiate trades or change trading settings.\n\n" + message.text,
+        clientMessageId:message.clientMessageId,
+      },
+    }),
+    poll: (_message, deliveryId) => openBotRequest(config, `/v1/agents/${encodeURIComponent(message.agentId)}/deliveries/${encodeURIComponent(deliveryId)}`),
+    rememberDelivery: (_message, deliveryId) => backendRequest("/openbot/relay/delivery", { body:{ id:message.id, clientMessageId:message.clientMessageId, deliveryId } }),
+    result: (_message, deliveryId, status, answer) => sendResult(message, deliveryId, status, answer),
+    retry: async () => {
+      try { await backendRequest("/openbot/relay/retry", { body:{ id:message.id, attempts:message.attempts } }); }
+      catch (error) { console.error(`Could not requeue OpenBot message ${message.id}; its lease will expire for safe recovery.`, redact(error instanceof Error ? error.message : error)); }
+    },
+    fail: (_message, deliveryId, error) => sendResult(message, deliveryId, "failed", null, error),
+    wait,
+    timeoutMs:DELIVERY_TIMEOUT_MS,
+    answerGraceMs:ANSWER_LOOKUP_GRACE_MS,
+    pollIntervalMs:DELIVERY_POLL_MS,
+  }).catch(() => {
+    console.error(`Could not finalize OpenBot message ${message.id}; its lease will expire for safe recovery.`);
+  });
 }
 
 let heartbeatTimer = null;
+let lastOpenBotValidationAt = 0;
 function setRelayHeartbeat(active) {
   if (active && !heartbeatTimer) {
     heartbeatTimer = setInterval(() => {
@@ -156,6 +175,11 @@ async function main() {
   while (true) {
     try {
       const config = await readOpenBotConfig();
+      if (Date.now() - lastOpenBotValidationAt >= 15000) {
+        const agentCount = await verifyOpenBot(config);
+        lastOpenBotValidationAt = Date.now();
+        console.info(`OpenBot authenticated handshake verified (${agentCount} agents available; none started).`);
+      }
       setRelayHeartbeat(true);
       lastConfigNotice = 0;
       if (active.size < MAX_CONCURRENT_DELIVERIES) {
@@ -179,8 +203,10 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  setRelayHeartbeat(false);
-  console.error(redact(error instanceof Error ? error.message : error));
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(error => {
+    setRelayHeartbeat(false);
+    console.error(redact(error instanceof Error ? error.message : error));
+    process.exitCode = 1;
+  });
+}
