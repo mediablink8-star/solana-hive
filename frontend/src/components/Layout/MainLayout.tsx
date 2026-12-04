@@ -9,6 +9,7 @@ import { useDataStore, useUIStore } from '@/store';
 import { Activity, Bot, BrainCircuit, Clock3, Cpu, Database, LineChart, Menu, Radar, Settings, ShieldCheck, Wallet } from 'lucide-react';
 import type { Token } from '@/types';
 import TokenChartModal from '@/components/Market/TokenChartModal';
+import { CrawlingSpidersOverlay } from '@/components/Atmosphere/CrawlingSpidersOverlay';
 
 const NAV = [
   { id: 'command-center', label: 'Command Center', group: 'OPERATIONS', icon: Cpu },
@@ -72,27 +73,34 @@ function TerminalDock() {
   const agents = useDataStore((state) => state.agents);
   const decisions = useDataStore((state) => state.decisions);
   const tokens = useDataStore((state) => state.tokens);
-  const latest = decisions.slice(0, 4);
+  const positions = useDataStore((state) => state.positions);
+  const portfolioConfig = useDataStore((state) => state.portfolioConfig);
+  const latest = decisions.slice(0, 6);
   const active = agents.filter((agent) => agent.status !== 'idle').length;
+  const openPos = positions.filter((p) => p.status === 'open').length;
 
   return (
-    <section className={`hive-terminal-dock ${open ? 'terminal-open' : 'terminal-closed'}`} aria-label="Hive activity">
+    <section className={`hive-terminal-dock ${open ? 'terminal-open' : 'terminal-closed'}`} aria-label="Hive AI trading terminal">
       <button className="hive-terminal-head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-        <span className="terminal-prompt">◷</span>
-        <span className="terminal-title">RECENT ACTIVITY</span>
-        <span className={`terminal-status ${latest.length ? "has-data" : "is-waiting"}`}><i /> {latest.length ? `${latest.length} RECORDED DECISIONS` : 'WAITING FOR ACTIVITY'}</span>
+        <span className="terminal-prompt">▸_</span>
+        <span className="terminal-title">SOLANA-HIVE://AI-TERMINAL</span>
+        <span className={`terminal-status ${latest.length ? "has-data" : "is-waiting"}`}>
+          <i /> {active}/{agents.length} ACTIVE · {openPos} POS · {portfolioConfig ? `${portfolioConfig.balance.toFixed(3)} SOL` : '—'} · {latest.length ? `${decisions.length} DECISIONS` : 'SCANNING'}
+        </span>
         <span className="terminal-toggle">{open ? '−' : '+'}</span>
       </button>
       {open && (
         <div className="hive-terminal-content">
-          <div className="terminal-line"><b>OVERVIEW</b> {tokens.length} tracked market assets · {agents.length} registered agents · {active} active</div>
+          <div className="terminal-line">
+            <b>SYS</b> {tokens.length} live tokens · {active}/{agents.length} agents active · {openPos} open paper positions · balance {portfolioConfig ? `${portfolioConfig.balance.toFixed(4)} SOL` : '—'}
+          </div>
           {latest.length ? latest.map((decision) => (
             <div className="terminal-line" key={decision.id}>
               <time>{new Date(decision.created_at).toLocaleTimeString()}</time>
               <b className={decision.recommendation === 'BUY' ? 'terminal-buy' : decision.recommendation === 'REJECT' ? 'terminal-reject' : 'terminal-muted'}>{decision.recommendation}</b>
               <span>{decision.agent}</span>
               <span>{decision.mint.slice(0, 8)}…</span>
-              <span>{Math.round(decision.confidence * 100)}% conf.</span>
+              <span>{Math.round(decision.confidence > 1 ? decision.confidence : decision.confidence * 100)}% conf.</span>
             </div>
           )) : <div className="terminal-line terminal-muted">No agent decisions have been recorded yet.</div>}
         </div>
@@ -112,6 +120,15 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   const agents = useDataStore((state) => state.agents);
   const tokens = useDataStore((state) => state.tokens);
   const positions = useDataStore((state) => state.positions);
+  const tokenPriceByMint = new Map(tokens.map((t) => [t.mint, t.priceSol]));
+  const openPositionList = positions.filter((p) => p.status === 'open' && p.qty > 0);
+  const openMarketValue = openPositionList.reduce((sum, p) => {
+    const livePrice = tokenPriceByMint.get(p.mint) ?? p.current_price ?? p.entry_price;
+    return sum + p.qty * livePrice;
+  }, 0);
+  const openCost = openPositionList.reduce((sum, p) => sum + p.sol_invested, 0);
+  const liveEquity = portfolioConfig ? portfolioConfig.balance + openMarketValue : null;
+  const livePnl = openPositionList.length ? openMarketValue - openCost : null;
   const sidebarOpen = useUIStore((state) => state.sidebarOpen);
   const setSidebarOpen = useUIStore((state) => state.setSidebarOpen);
   const groups = ['OPERATIONS', 'MARKETS', 'TRADING', 'SYSTEM'];
@@ -140,6 +157,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="hive-app-shell">
       <div className="hive-ambient-grid" aria-hidden="true" />
+      <CrawlingSpidersOverlay />
       {mobileNav && <button type="button" className="hive-mobile-scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
       <aside className={`hive-sidebar ${sidebarOpen ? '' : 'sidebar-collapsed'} ${mobileNav ? 'mobile-open' : ''}`}>
         <Link href="/command-center" className="hive-brand" onClick={() => setMobileNav(false)}>
@@ -184,7 +202,9 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
           <div className="hive-topbar-right">
             <div className="hive-top-stat"><span>AGENTS</span><b>{agents.length.toString().padStart(2, '0')}</b></div>
             <div className="hive-top-stat"><span>OPEN POSITIONS</span><b>{openPositions} / {portfolioConfig?.max_positions ?? '—'}</b></div>
-            <div className="hive-top-stat"><span>PAPER BALANCE</span><b>{portfolioConfig ? `${portfolioConfig.balance.toFixed(3)} SOL` : '—'}</b></div>
+            <div className="hive-top-stat"><span>LIVE EQUITY</span><b>{liveEquity !== null ? `${liveEquity.toFixed(4)} SOL` : '—'}</b></div>
+            <div className="hive-top-stat"><span>LIVE PNL</span><b className={livePnl !== null && livePnl > 0 ? 'text-emerald-400' : livePnl !== null && livePnl < 0 ? 'text-rose-400' : ''}>{livePnl !== null ? `${livePnl >= 0 ? '+' : ''}${livePnl.toFixed(5)} SOL` : '—'}</b></div>
+            <div className="hive-top-stat"><span>CASH</span><b>{portfolioConfig ? `${portfolioConfig.balance.toFixed(4)} SOL` : '—'}</b></div>
             <button type="button" className={`hive-connect-button ${connected ? 'is-connected' : ''}`} onClick={() => setVisible(true)} disabled={connected} aria-label={connected ? 'Wallet connected' : 'Connect wallet'}>{connected ? 'WALLET CONNECTED' : 'CONNECT WALLET'}</button>
           </div>
         </header>

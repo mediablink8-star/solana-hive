@@ -22,7 +22,7 @@ export function useTokens() {
 
   useEffect(() => {
     fetchTokens();
-    const interval = setInterval(fetchTokens, 15000);
+    const interval = setInterval(fetchTokens, 8000);
     return () => clearInterval(interval);
   }, [fetchTokens]);
 
