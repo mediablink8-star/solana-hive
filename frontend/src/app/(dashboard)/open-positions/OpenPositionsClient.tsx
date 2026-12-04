@@ -172,7 +172,7 @@ export default function OpenPositionsClient() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="hive-open-positions-page space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
