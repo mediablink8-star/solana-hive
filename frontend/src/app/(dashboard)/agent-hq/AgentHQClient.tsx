@@ -54,10 +54,10 @@ function AgentCard({ agent, decisions, busy, onToggle }: {
         <p className="text-[10px] uppercase tracking-wider text-hive-textDim">Current activity</p>
         <p className="mt-1 break-words text-xs text-hive-text">{agent.currentTask || agent.latestFindings || 'Waiting for assignment'}</p>
       </div>
-      <div className="flex items-center justify-between gap-2"><span className="text-[10px] text-hive-textDim">{running ? 'Agent running' : 'Agent stopped'}</span>
+      <div className="flex items-center justify-between gap-2"><span className="text-[10px] text-hive-textDim">{running ? 'Agent is active' : 'Agent is idle'}</span>
         <ControlButton tone={running ? 'red' : 'green'} disabled={busy} onClick={() => onToggle(agent)}>
           {busy ? <RefreshCw size={14} className="animate-spin"/> : running ? <Square size={14}/> : <Play size={14}/>}
-          {busy ? 'PLEASE WAIT' : running ? 'STOP TEAM' : 'START TEAM'}
+          {busy ? 'PLEASE WAIT' : running ? 'STOP AGENT' : 'START AGENT'}
         </ControlButton>
       </div>
     </div>
