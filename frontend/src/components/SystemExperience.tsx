@@ -104,9 +104,14 @@ export default function SystemExperience() {
       addNotification({ type: 'warning', message: 'This browser does not support desktop notifications.' });
       return;
     }
-    const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
-    updatePrefs({ ...prefs, desktop: permission === 'granted' });
-    if (permission !== 'granted') addNotification({ type: 'warning', message: 'Notifications were not permitted. Enable them in your browser settings.' });
+    try {
+      const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+      updatePrefs({ ...prefs, desktop: permission === 'granted' });
+      if (permission !== 'granted') addNotification({ type: 'warning', message: 'Notifications were not permitted. Enable them in your browser settings.' });
+    } catch {
+      updatePrefs({ ...prefs, desktop: false });
+      addNotification({ type: 'warning', message: 'The browser blocked notification permission. Check site settings.' });
+    }
   };
 
   const install = async () => {
