@@ -4,3 +4,48 @@
 @media(max-width:500px){.td-hero{min-height:0;padding:15px;align-items:flex-start;flex-direction:column}.td-hero h2{font-size:24px}.td-refresh{align-self:flex-end}.td-summary>div{padding:10px}.td-summary strong{font-size:15px}.td-table th,.td-table td{padding:8px 7px}.td-table th:nth-child(4),.td-table td:nth-child(4),.td-table th:nth-child(5),.td-table td:nth-child(5){display:none}.td-decision{grid-template-columns:43px 1fr auto}.td-decision>span:nth-child(3){display:none}.td-panel-foot{font-size:6px}}
 @media(prefers-reduced-motion:reduce){.trading-desk *{scroll-behavior:auto!important;transition:none!important}}
 .td-hero-tags span{font-size:9px}.td-summary small{font-size:9px}.td-summary span{font-size:10px}.td-panel-head h3{font-size:10px}.td-panel-head>span,.td-panel-head>a{font-size:9px}.td-table th{font-size:9px}.td-table td{font-size:10px}.td-token-label small{font-size:9px}.td-signal{font-size:8px}.td-panel-foot{font-size:9px}.td-position-main small,.td-position-right small{font-size:9px}.td-position-right b{font-size:9px}.td-empty small{font-size:9px}.td-decision{font-size:9px}.td-decision time{font-size:9px}.td-safety{font-size:9px}.td-price-cell{display:inline-flex;align-items:center;gap:6px}.td-fresh-dot{width:5px;height:5px;flex:none;border-radius:50%;background:#e8c477;opacity:.8}.td-fresh-dot.is-fresh{background:#65e8ba;box-shadow:0 0 7px #65e8ba}
+
+
+/* Trading Desk refinement: more legible market tape and a stronger two-column work surface. */
+.trading-desk{gap:16px}
+.td-hero{min-height:164px;padding:25px 28px;border-radius:15px}
+.td-hero h2{font-size:clamp(28px,3.2vw,38px)}
+.td-hero p{font-size:12px;max-width:620px;line-height:1.6}
+.td-eyebrow{font-size:10px}
+.td-hero-tags span{padding:6px 9px;font-size:9px}
+.td-summary{border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.2)}
+.td-summary>div{padding:16px 18px}
+.td-summary small{font-size:9px;letter-spacing:.11em}
+.td-summary strong{font-size:clamp(19px,2vw,25px)}
+.td-summary span{font-size:10px}
+.td-columns{grid-template-columns:minmax(0,1.65fr) minmax(310px,.85fr);gap:15px}
+.td-panel{border-radius:13px}
+.td-panel-head{min-height:49px;padding:0 16px}
+.td-panel-head h3{font-size:10px;letter-spacing:.12em}
+.td-panel-head>span,.td-panel-head>a{font-size:9px}
+.td-table th{padding:12px 12px;font-size:9px;letter-spacing:.08em}
+.td-table td{padding:11px 12px;font-size:10px}
+.td-token-icon{width:31px;height:31px}
+.td-token-label b{font-size:10px}
+.td-token-label small{font-size:9px}
+.td-signal{min-width:50px;padding:4px 7px;font-size:8px}
+.td-position{min-height:65px;padding:10px 14px}
+.td-position-main b{font-size:10px}
+.td-position-main small,.td-position-right small{font-size:9px}
+.td-position-right b{font-size:10px}
+.td-panel-foot{padding:11px 14px;font-size:9px}
+.td-decision{padding:12px 14px;gap:12px;font-size:10px}
+.td-decision time{font-size:9px}
+.td-empty{min-height:140px;font-size:10px}
+.td-safety{font-size:9px;padding:3px 2px}
+@media(max-width:800px){
+ .td-hero{padding:18px}
+ .td-columns{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+ .td-summary>div{padding:13px}
+ .td-panel-head{min-height:45px}
+}
+@media(max-width:500px){
+ .td-hero{padding:15px}
+ .td-summary strong{font-size:17px}
+ .td-table th,.td-table td{padding:9px 8px}
+}
