@@ -103,6 +103,7 @@ export default function TokenScannerClient() {
 
   const handlePaperTrade = async () => {
     if (!selectedToken || paperTradeState.loading || selectedToken.marketDataStatus === 'awaiting_market_data' || selectedToken.liquidity == null || !(Number(selectedToken.priceSol) > 0)) return;
+    if (!window.confirm(`Open a 0.1 SOL paper position in ${selectedToken.symbol || 'this token'}? This records a simulated entry only; no real wallet or on-chain transaction is involved.`)) return;
     
     setPaperTradeState({ loading: true, error: undefined, success: undefined });
     
@@ -522,7 +523,7 @@ export default function TokenScannerClient() {
                   {paperTradeState.loading && 'Processing...'}
                 </button>
               </div>
-              <p className="px-1 pt-2 text-[10px] text-hive-textDim">Queues this verified candidate to nine OpenBot specialists; Jarvis synthesizes the reports. Paper-only safety gates remain in force.</p>
+              <p className="px-1 pt-2 text-[10px] text-hive-textDim">Opens a simulated 0.1 SOL paper position directly through the backend. Use Run screening to dispatch the token to the OpenBot team for analysis.</p>
             </div>
           </div>
         </div>
