@@ -1312,3 +1312,89 @@ body::after { animation: none; opacity: .32; }
   body::after { animation: none !important; }
   .hive-ticker-marquee { animation: none !important; }
 }
+
+
+/* SOLANA HIVE / TERMINAL REDESIGN — shared application chrome */
+:root {
+  --hive-bg: #08060d;
+  --hive-panel: #100c18;
+  --hive-panel-raised: #171020;
+  --hive-purple: #a78bfa;
+  --hive-purple-bright: #c4a7ff;
+  --hive-border-soft: rgba(167,139,250,.16);
+}
+body {
+  background: #08060d;
+  background-image:
+    radial-gradient(ellipse at 12% 0%, rgba(108,65,161,.13), transparent 38%),
+    radial-gradient(ellipse at 92% 84%, rgba(72,43,112,.09), transparent 36%);
+}
+.hive-app-shell { isolation:isolate; background:transparent; }
+.hive-sidebar {
+  background:linear-gradient(180deg,rgba(16,12,24,.98),rgba(10,8,15,.985));
+  border-right:1px solid rgba(167,139,250,.14);
+  box-shadow:12px 0 42px rgba(0,0,0,.2);
+}
+.hive-brand { border-bottom:1px solid rgba(167,139,250,.12); }
+.hive-brand-mark { box-shadow:0 0 24px rgba(167,139,250,.16); }
+.hive-brand-copy b { letter-spacing:.09em; }
+.hive-sidebar-status {
+  border:1px solid rgba(167,139,250,.13);
+  border-radius:8px;
+  background:rgba(167,139,250,.045);
+}
+.hive-nav-link { color:#a99eb8; }
+.hive-nav-link.active {
+  color:#f0e9ff;
+  background:linear-gradient(90deg,rgba(139,92,246,.2),rgba(139,92,246,.045));
+  border:1px solid rgba(167,139,250,.16);
+}
+.hive-nav-link.active .hive-nav-icon { color:#c4a7ff; }
+.hive-nav-label { color:#776b88; }
+.hive-sidebar-footer { border-top:1px solid rgba(167,139,250,.12); }
+.hive-main { min-width:0; }
+.hive-topbar {
+  border-bottom:1px solid rgba(167,139,250,.12);
+  background:rgba(8,6,13,.72);
+  backdrop-filter:blur(18px);
+}
+.hive-top-stat { border-left:1px solid rgba(167,139,250,.11); }
+.hive-top-stat span { color:#82778f; }
+.hive-top-stat b { color:#e7def4; }
+.hive-connect-button {
+  border:1px solid rgba(167,139,250,.32);
+  border-radius:8px;
+  background:linear-gradient(135deg,rgba(111,70,160,.2),rgba(40,25,57,.48));
+  color:#e7d8ff;
+}
+.hive-ticker {
+  border-bottom:1px solid rgba(167,139,250,.12);
+  background:rgba(15,10,22,.72);
+}
+.hive-ticker-label { color:#a99bb9; }
+.hive-ticker-item { color:#c6bbd2; }
+.hive-page-content { min-height:calc(100vh - 190px); }
+.hive-page-content > * { min-width:0; }
+.hive-footer { border-top:1px solid rgba(167,139,250,.1); color:#726980; }
+.hive-terminal-dock {
+  border:1px solid rgba(167,139,250,.23);
+  border-radius:11px;
+  background:rgba(12,9,18,.96);
+  box-shadow:0 18px 55px rgba(0,0,0,.42),0 0 28px rgba(139,92,246,.08);
+  overflow:hidden;
+}
+.hive-terminal-head { min-height:42px; }
+.hive-terminal-title { color:#c9b2ee; }
+.hive-terminal-content { border-top:1px solid rgba(167,139,250,.14); }
+.hive-panel-shell,.glass,.glass-strong,.glass-subtle,.glass-elevated {
+  border-color:rgba(167,139,250,.16);
+}
+.hive-data-table { border-color:rgba(167,139,250,.14); }
+.hive-data-table thead { background:rgba(167,139,250,.055); }
+.hive-data-table th { color:#9c90aa; }
+.hive-empty-state,.hive-empty-cell { color:#93889f; }
+@media(max-width:760px) {
+  .hive-sidebar { background:rgba(12,9,18,.99); }
+  .hive-topbar { background:rgba(8,6,13,.9); }
+  .hive-terminal-dock { max-height:42vh; }
+}
