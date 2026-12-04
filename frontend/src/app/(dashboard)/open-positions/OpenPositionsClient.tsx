@@ -46,7 +46,7 @@ function PositionRow({
   };
 
   const handleClose = () => {
-    onClose(position.id);
+    if (window.confirm(`Close the entire ${token?.symbol || position.mint.slice(0, 8)} paper position?`)) onClose(position.id);
   };
 
   return (
@@ -189,6 +189,9 @@ export default function OpenPositionsClient() {
           </button>
         </div>
       </div>
+
+      {partialExitState.error && <div role="alert" className="rounded-xl border border-red/30 bg-red/5 p-3 text-sm text-red">Position action failed: {partialExitState.error}</div>}
+      {partialExitState.success && <div role="status" className="rounded-xl border border-green/30 bg-green/5 p-3 text-sm text-green">Paper position update recorded. Portfolio data is refreshing.</div>}
 
       {/* Summary Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
