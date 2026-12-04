@@ -11,6 +11,7 @@ function playAlert(kind: 'open' | 'close' | 'profit' | 'loss') {
   const AudioContextClass = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AudioContextClass) return;
   const context = new AudioContextClass();
+  void context.resume();
   const notes = kind === 'loss' ? [260, 190] : kind === 'profit' ? [520, 720] : kind === 'close' ? [440, 330] : [440, 660];
   notes.forEach((frequency, index) => {
     const oscillator = context.createOscillator();
@@ -94,6 +95,12 @@ export default function SystemExperience() {
     previous.current = current;
   }, [positions, portfolioConfig, prefs, addNotification]);
 
+  const toggleSound = () => {
+    const enabled = !prefs.sound;
+    updatePrefs({ ...prefs, sound: enabled });
+    if (enabled) { try { playAlert('open'); } catch { /* sound preview is optional */ } }
+  };
+
   const updatePrefs = (next: Preferences) => {
     setPrefs(next);
     try { localStorage.setItem('solana-hive-alert-preferences', JSON.stringify(next)); } catch { /* storage may be unavailable */ }
@@ -133,7 +140,7 @@ export default function SystemExperience() {
       </button>
       {menuOpen && <div className="absolute right-0 top-12 z-[100] w-[min(88vw,330px)] rounded-2xl border border-hive-border bg-[#100b1d] p-4 shadow-2xl">
         <div className="mb-3 flex items-center justify-between"><div><p className="text-sm font-bold">Hive alerts</p><p className="text-[10px] text-hive-textDim">Paper trading activity only</p></div><button onClick={() => setMenuOpen(false)} aria-label="Close alert settings"><X size={16}/></button></div>
-        <button type="button" onClick={() => updatePrefs({ ...prefs, sound: !prefs.sound })} className="flex w-full items-center justify-between rounded-xl border border-hive-border/60 p-3 text-left">
+        <button type="button" onClick={toggleSound} className="flex w-full items-center justify-between rounded-xl border border-hive-border/60 p-3 text-left">
           <span className="flex items-center gap-2 text-sm">{prefs.sound ? <Volume2 size={16} className="text-cyan"/> : <VolumeX size={16}/>} Trade sounds</span><span className="text-xs text-hive-textDim">{prefs.sound ? 'ON' : 'OFF'}</span>
         </button>
         <button type="button" onClick={enableDesktop} className="mt-2 flex w-full items-center justify-between rounded-xl border border-hive-border/60 p-3 text-left">
