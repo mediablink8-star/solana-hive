@@ -39,17 +39,21 @@ export default function WalletClient() {
 
   const refresh = useCallback(async () => {
     try {
-      const [portfolioData, ledgerData, marketTokens] = await Promise.all([
+      const [portfolioData, ledgerData] = await Promise.all([
         api.getPortfolio(),
         api.getPortfolioReconciliation(),
-        api.getTokens(),
       ]);
       setPortfolio(portfolioData);
       setReconciliation(ledgerData);
-      const quote = marketTokens.filter((token: Token) => typeof token.solUsd === 'number' && Number.isFinite(token.solUsd) && token.solUsd > 0)
-        .sort((a: Token, b: Token) => Date.parse(b.updated_at || '') - Date.parse(a.updated_at || ''))[0];
-      const quoteAge = quote ? Date.now() - Date.parse(quote.updated_at) : Infinity;
-      setSolUsd(quote && quoteAge >= 0 && quoteAge <= 30 * 60 * 1000 ? quote.solUsd as number : null);
+      try {
+        const marketTokens = await api.getTokens();
+        const quote = marketTokens.filter((token: Token) => typeof token.solUsd === 'number' && Number.isFinite(token.solUsd) && token.solUsd > 0)
+          .sort((a: Token, b: Token) => Date.parse(b.updated_at || '') - Date.parse(a.updated_at || ''))[0];
+        const quoteAge = quote ? Date.now() - Date.parse(quote.updated_at) : Infinity;
+        setSolUsd(quote && quoteAge >= 0 && quoteAge <= 30 * 60 * 1000 ? quote.solUsd as number : null);
+      } catch {
+        setSolUsd(null);
+      }
       setLastUpdated(new Date());
       setError(null);
     } catch (err) {
