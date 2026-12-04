@@ -30,6 +30,7 @@ function playAlert(kind: 'open' | 'close' | 'profit' | 'loss') {
 
 export default function SystemExperience() {
   const positions = useDataStore((state) => state.positions);
+  const portfolioConfig = useDataStore((state) => state.portfolioConfig);
   const addNotification = useUIStore((state) => state.addNotification);
   const previous = useRef<Map<number, { pnl: number | null; symbol: string; mint: string }>>(new Map());
   const initialized = useRef(false);
@@ -60,6 +61,7 @@ export default function SystemExperience() {
   }, []);
 
   useEffect(() => {
+    if (!portfolioConfig) return;
     if (!initialized.current) {
       previous.current = new Map(positions.filter((p) => p.status === 'open').map((p) => [p.id, {
         pnl: typeof p.unrealized_pnl === 'number' ? p.unrealized_pnl : null,
@@ -90,7 +92,7 @@ export default function SystemExperience() {
       if (!current.has(id)) emit('close', 'Paper position closed', item.symbol + ' · position no longer appears in the open positions feed');
     }
     previous.current = current;
-  }, [positions, prefs, addNotification]);
+  }, [positions, portfolioConfig, prefs, addNotification]);
 
   const updatePrefs = (next: Preferences) => {
     setPrefs(next);
