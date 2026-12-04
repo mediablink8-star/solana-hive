@@ -212,6 +212,12 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
         <div className="hive-page-content">{children}</div>
         <footer className="hive-footer"><span>◈ SOLANA HIVE</span><span>SOLANA MARKET DATA</span><span>PAPER TRADING ONLY · LIVE EXECUTION DISABLED</span></footer>
       </main>
+      <nav className="hive-mobile-tabbar" aria-label="Wallet navigation">
+        {[{id:'command-center',label:'Home',glyph:'⌂'},{id:'token-scanner',label:'Explore',glyph:'⌕'},{id:'agent-hq',label:'Agents',glyph:'⌘'},{id:'live-chat',label:'Comms',glyph:'◌'},{id:'wallet',label:'Wallet',glyph:'◈'}].map((item) => {
+          const active = pathname === `/${item.id}` || (item.id === 'command-center' && pathname === '/');
+          return <Link key={item.id} href={`/${item.id}`} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined}><i>{item.glyph}</i><span>{item.label}</span></Link>;
+        })}
+      </nav>
       <TerminalDock />
       <TokenChartModal token={selectedMarketToken} onClose={closeMarketChart} />
     </div>
