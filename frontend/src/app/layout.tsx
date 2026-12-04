@@ -24,6 +24,10 @@ export const metadata: Metadata = {
   title: 'Solana Hive | Paper Trading Workspace',
   description: 'Solana market monitoring, agent analysis, and simulated paper trading.',
   keywords: ['solana', 'trading', 'AI', 'bot', 'paper trading', 'defi'],
+  manifest: '/manifest.json',
+  applicationName: 'Solana Hive',
+  appleWebApp: { capable: true, title: 'Solana Hive', statusBarStyle: 'black-translucent' },
+  icons: { icon: [{ url: '/icons/hive-192.svg', type: 'image/svg+xml' }], apple: [{ url: '/icons/hive-192.svg', type: 'image/svg+xml' }] },
   authors: [{ name: 'SOLANA HIVE' }],
   openGraph: {
     title: 'Solana Hive | Paper Trading Workspace',
@@ -44,6 +48,8 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <meta name="config:api" content="__API_BASE_URL__" />
         <meta name="config:ws" content="__WS_BASE_URL__" />
+        <meta name="theme-color" content="#10091f" />
+        <meta name="mobile-web-app-capable" content="yes" />
       </head>
       <body className="min-h-screen bg-hive-bg text-hive-text antialiased">
         {children}
