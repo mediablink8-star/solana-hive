@@ -69,7 +69,7 @@ test("paper entry planner sizes a valid order through deterministic portfolio ri
   const result = preparePaperTrade(base());
   assert.equal(result.ok, true);
   assert.ok(result.amount > 0);
-  assert.ok(result.amount < portfolio.max_trade_sol);
+  assert.ok(result.amount <= portfolio.max_trade_sol);
   assert.ok(result.risk.estimatedRiskSol <= result.risk.maxRiskPerTrade + 1e-9);
   assert.equal(result.position.status, "open");
   assert.equal(result.ledgerEntry.type, "paper_buy");

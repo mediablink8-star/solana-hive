@@ -70,7 +70,7 @@ const defaultAgents = [
 function freshDb() {
   return {
     agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
-    portfolio_config: { id:1, balance:15.55, initial_balance:15.55, max_positions:5, max_alloc:0.2, max_trade_sol:3.0, stop_loss:0.15, take_profit:0.45, trading_paused:false },
+    portfolio_config: { id:1, balance:15.55, initial_balance:15.55, max_positions:6, max_alloc:0.25, max_trade_sol:4.0, stop_loss:0.12, take_profit:0.60, trading_paused:false },
     ledger: [], heartbeat: [], downtime: [], snapshots: [],
     openbot_messages: [], openbot_cycles: [], openbot_relay: { lastSeenAt: null, rateLimitedUntil: null },
     experiment: { id:1, start_time:now() }
@@ -133,7 +133,7 @@ function update(collection, predicate, changes) {
 }
 // Agent auto-run state
 const agentIntervals = new Map();
-const AGENT_CYCLE_INTERVAL = 2.5 * 60 * 1000; // 2.5 minutes for multi-coin rotation under OpenBot rate limits
+const AGENT_CYCLE_INTERVAL = 75 * 1000; // 75 seconds for higher-frequency multi-coin rotation
 
 // Agent communication logging
 function logAgentChat(agentName, message, type = "info", relatedMint = null) {
@@ -313,23 +313,37 @@ function selectSharedAgentCycleToken(tokens) {
   const slot = Math.floor(Date.now() / AGENT_CYCLE_INTERVAL);
   if (slot !== sharedAgentCycleSlot || !sharedAgentCycleMint) {
     const openMints = new Set(openPositions().map(p => p.mint));
+    const nowMs = Date.now();
+    // 2-hour cooldown on any mint that recently hit stop_loss to prevent double-losing on dumps
+    const stopLossCooldownMints = new Set(
+      db.positions
+        .filter(p => p.status === "closed" && (p.exit_reason === "stop_loss" || num(p.realized_pnl) < 0) && (nowMs - Date.parse(p.closed_at || p.updated_at || "")) < 2 * 60 * 60 * 1000)
+        .map(p => p.mint)
+    );
     const recentCycleMints = new Set(
       db.openbot_cycles
-        .filter(c => Date.now() - Date.parse(c.createdAt || "") < 30 * 60 * 1000)
+        .filter(c => nowMs - Date.parse(c.createdAt || "") < 15 * 60 * 1000)
         .map(c => c.mint)
     );
     const ranked = [...tokens]
-      .filter(t => num(t.priceSol) > 0 && !openMints.has(t.mint))
+      .filter(t => num(t.priceSol) > 0 && !openMints.has(t.mint) && !stopLossCooldownMints.has(t.mint))
       .map(t => {
         const analysis = analyseToken(t);
         const liq = Math.max(num(t.liquidity), 1);
         const turnover = num(t.volume24h) / liq;
-        const buys = num(t.txns24h?.buys), sells = num(t.txns24h?.sells);
+        const buys1h = num(t.txns1h?.buys), sells1h = num(t.txns1h?.sells);
+        const buys24h = num(t.txns24h?.buys), sells24h = num(t.txns24h?.sells);
+        const buys = (buys1h + sells1h) > 0 ? buys1h : buys24h;
+        const sells = (buys1h + sells1h) > 0 ? sells1h : sells24h;
         const buyRatio = (buys + sells) > 0 ? buys / (buys + sells) : 0.5;
-        const momentumBoost = Math.max(-10, Math.min(20, num(t.priceChange24h) / 10));
-        const viralityRank = analysis.score + Math.min(20, turnover * 3) + (buyRatio - 0.5) * 20 + momentumBoost;
-        return { token: t, analysis, viralityRank };
+        const change24h = num(t.priceChange24h);
+        // Anti-top-buying: penalize tokens already up >120% in 24h without strong (>52%) active buy pressure
+        const overextendedPenalty = change24h > 120 && buyRatio < 0.52 ? -35 : 0;
+        const sweetSpotMomentum = change24h >= 5 && change24h <= 95 ? 12 : Math.max(-10, Math.min(10, change24h / 12));
+        const viralityRank = analysis.score + Math.min(20, turnover * 3) + (buyRatio - 0.5) * 30 + sweetSpotMomentum + overextendedPenalty;
+        return { token: t, analysis, viralityRank, overextendedPenalty };
       })
+      .filter(r => r.overextendedPenalty === 0)
       .sort((a, b) => {
         const recRank = r => (r === "BUY" ? 2 : r === "HOLD" ? 1 : 0);
         const recDiff = recRank(b.analysis.recommendation) - recRank(a.analysis.recommendation);
@@ -341,7 +355,7 @@ function selectSharedAgentCycleToken(tokens) {
     const eligible = ranked.filter(r => r.analysis.recommendation === "BUY");
     const pool = eligible.length ? eligible : ranked.filter(r => r.analysis.score >= 55);
     if (pool.length === 0) return null;
-    sharedAgentCycleMint = pool[slot % Math.min(pool.length, 5)].token.mint;
+    sharedAgentCycleMint = pool[slot % Math.min(pool.length, 6)].token.mint;
     sharedAgentCycleSlot = slot;
   }
   return tokens.find(token => token.mint === sharedAgentCycleMint) || null;
@@ -952,8 +966,8 @@ function executePaperExit(position, requestedQty, source = "manual") {
 
 function evaluateRiskExits() {
   const cfg = db.portfolio_config;
-  const stopLoss = Math.abs(num(cfg.stop_loss, 0.15));
-  const takeProfit = Math.abs(num(cfg.take_profit, 0.45));
+  const stopLoss = Math.abs(num(cfg.stop_loss, 0.12));
+  const takeProfit = Math.abs(num(cfg.take_profit, 0.60));
   const results = [];
   for (const pos of openPositions().slice()) {
     const token = findToken(pos.mint);
@@ -970,17 +984,32 @@ function evaluateRiskExits() {
     const pnlPct = (marketValue - cost) / cost;
     const peakPrice = Math.max(prevPeak, marketPrice);
     const drawdownFromPeak = peakPrice > 0 ? (peakPrice - marketPrice) / peakPrice : 0;
+
+    // TP1 scale-out: sell 50% at +18% to bank profit and arm breakeven protection on runner
+    if (!pos.tp1_hit && pnlPct >= 0.18) {
+      const halfQty = pos.qty * 0.5;
+      const tp1Result = executePaperExit(pos, halfQty, "take_profit_1");
+      if (tp1Result.ok) {
+        update("positions", p => p.id === pos.id, { tp1_hit: true });
+        results.push({ ...tp1Result, trigger: "take_profit_1", pnlPct: round(pnlPct * 100, 4) });
+        logAgentChat("Risk Manager", `TP1 scale-out: banked 50% of ${pos.symbol || pos.mint.slice(0,8)} at +${round(pnlPct * 100, 2)}%; remainder protected at breakeven.`, "risk", pos.mint);
+      }
+      continue;
+    }
+
     let reason = null;
-    if (stopLoss > 0 && pnlPct <= -stopLoss) reason = "stop_loss";
+    if (pos.tp1_hit && pnlPct <= 0) reason = "breakeven_stop";
+    else if (!pos.tp1_hit && stopLoss > 0 && pnlPct <= -stopLoss) reason = "stop_loss";
     else if (takeProfit > 0 && pnlPct >= takeProfit) reason = "take_profit";
     else if (pnlPct >= 0.20 && drawdownFromPeak >= 0.10) reason = "trailing_stop";
     if (!reason) continue;
 
     const result = executePaperExit(pos, pos.qty, reason);
-    results.push({ ...result, trigger:reason, pnlPct:round(pnlPct * 100, 4) });
     if (result.ok) {
-      logAgentChat("Risk Manager", `Automatic paper exit: ${reason.replace("_", " ")} triggered for ${pos.symbol || pos.mint.slice(0,8)} at ${round(pnlPct * 100, 2)}% mark-to-cost.`, "risk", pos.mint);
+      update("positions", p => p.id === pos.id, { exit_reason: reason });
+      logAgentChat("Risk Manager", `Automatic paper exit: ${reason.replace(/_/g, " ")} triggered for ${pos.symbol || pos.mint.slice(0,8)} at ${round(pnlPct * 100, 2)}% mark-to-cost.`, "risk", pos.mint);
     }
+    results.push({ ...result, trigger:reason, pnlPct:round(pnlPct * 100, 4) });
   }
   return results;
 }
@@ -1117,7 +1146,7 @@ const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
 const OPENBOT_JARVIS_AGENT = { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" };
 const OPENBOT_MAX_MESSAGE_CHARS = 4000;
 const OPENBOT_RATE_LIMIT_COOLDOWN_MS = 60 * 60 * 1000;
-const OPENBOT_MIN_CYCLE_GAP_MS = 2 * 60 * 1000;
+const OPENBOT_MIN_CYCLE_GAP_MS = 75 * 1000;
 
 const OPENBOT_TRADING_AGENTS = [
   { id:"agent-aee2f660-49d0-416f-976d-d637bd41e14f", name:"Wallet Hunter", role:"wallet_hunter" },
@@ -1177,7 +1206,7 @@ function finalizeOpenBotCycle(cycle) {
     const analysis = analyseToken(token);
     const candidate = cycle.candidate || { mint:token.mint, name:token.name, symbol:token.symbol, price:token.price, priceSol:token.priceSol, liquidity:token.liquidity, volume1h:token.volume1h, volume24h:token.volume24h, priceChange24h:token.priceChange24h, marketCap:token.marketCap, fdv:token.fdv, holderCount:token.holderCount, txns1h:token.txns1h || null, txns24h:token.txns24h || null, source:token.source, deterministicScore:analysis.score, deterministicRecommendation:analysis.recommendation, updated_at:token.updated_at };
     queueOpenBotCycleMessage(cycle, OPENBOT_JARVIS_AGENT,
-      "You are Jarvis, the final coordinator for a PAPER-TRADING decision. Review candidate data and all nine specialist reports. Make the final decision for simulated paper execution. Risk Manager REJECT is a hard veto. Require at least 4 BUY votes out of 9, including Execution Trader, before BUY. Missing optional external feeds (such as social buzz or wallet-flow history) should not block a strong liquid candidate. Reply ONLY with JSON matching {\"decision\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"reason\":\"...\"}.\n\nCANDIDATE:\n"+JSON.stringify(candidate)+"\n\nREPORTS:\n"+JSON.stringify(summary), "jarvis");
+      "You are Jarvis, the final coordinator for a PAPER-TRADING decision. Review candidate data and all nine specialist reports. Make the final decision for simulated paper execution. Risk Manager REJECT is a hard veto. Require at least 3 BUY votes out of 9, including Execution Trader, before BUY. Missing optional external feeds (such as social buzz or wallet-flow history) should not block a strong liquid candidate. Reply ONLY with JSON matching {\"decision\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"reason\":\"...\"}.\n\nCANDIDATE:\n"+JSON.stringify(candidate)+"\n\nREPORTS:\n"+JSON.stringify(summary), "jarvis");
     recordEvent("openbot_decision_cycle_submitted", { cycleId:cycle.id, mint:cycle.mint, specialists:summary.length }); saveDb(); return;
   }
   if (cycle.phase !== "jarvis") return;
@@ -1195,14 +1224,14 @@ function finalizeOpenBotCycle(cycle) {
   const execution = votes.some(({item,vote}) => item.role === "execution_trader" && vote.recommendation === "BUY");
   const buys = votes.filter(({vote}) => vote.recommendation === "BUY").length;
   const safe = analyseToken(token).recommendation === "BUY";
-  const approved = finalVote.recommendation === "BUY" && buys >= 4 && execution && !veto && safe;
+  const approved = finalVote.recommendation === "BUY" && buys >= 3 && execution && !veto && safe;
   for (const {item,vote} of votes) {
     const d = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:item.agentName, findings:vote.findings, confidence:vote.confidence, recommendation:vote.recommendation, source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
     db.decisions.push(d); broadcastDecision(d);
   }
   const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:"Jarvis", findings:finalVote.findings, confidence:finalVote.confidence, recommendation:approved ? "BUY" : (finalVote.recommendation === "REJECT" || veto ? "REJECT" : "HOLD"), source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
   db.decisions.push(decision); broadcastDecision(decision);
-  const trade = approved ? executePaperTrade(token, "openbot-all-agent-consensus") : { executed:false, status:"not_eligible", reason:veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 4 ? "Fewer than 4 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : "Jarvis did not approve", mint:cycle.mint };
+  const trade = approved ? executePaperTrade(token, "openbot-all-agent-consensus") : { executed:false, status:"not_eligible", reason:veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 3 ? "Fewer than 3 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : "Jarvis did not approve", mint:cycle.mint };
   cycle.status = trade.executed ? "paper-traded" : "completed"; cycle.trade = trade; cycle.updatedAt = now();
   recordEvent("openbot_decision_cycle_completed", { cycleId:cycle.id, mint:cycle.mint, decision:decision.recommendation, buyVotes:buys, tradeStatus:trade.status });
   broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, votes:cycle.votes, finalVote, trade }, timestamp:now() });
@@ -1326,6 +1355,10 @@ async function startOpenBotDecisionCycle(mint) {
     throw Object.assign(new Error("OpenBot request limit reached. Team rounds are paused until " + db.openbot_relay.rateLimitedUntil + "."), { status:429 });
   }
   if (db.openbot_relay.rateLimitedUntil) db.openbot_relay.rateLimitedUntil = null;
+  const staleCycles = db.openbot_cycles.filter(item => ["queued","awaiting-specialists","awaiting-jarvis"].includes(item.status) && Date.now() - Date.parse(item.updatedAt || item.createdAt || "") > 6 * 60 * 1000);
+  for (const stale of staleCycles) {
+    failOpenBotCycle(stale, "Decision cycle timed out after 6 minutes.");
+  }
   const activeCycle = db.openbot_cycles.find(item => ["queued","awaiting-specialists","awaiting-jarvis"].includes(item.status));
   if (activeCycle) {
     if (activeCycle.mint === mint) return activeCycle;
