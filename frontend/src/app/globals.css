@@ -1508,3 +1508,84 @@ body {
   .hive-page-content .overflow-x-auto{border-radius:10px}
   .hive-page-content button{max-width:100%}
 }
+
+
+/* Page-specific product pass: each workspace gets a clear hierarchy, not just shared colors. */
+.hive-page-content .hive-agent-hq-page>header,
+.hive-page-content .hive-token-scanner-page>div:first-child,
+.hive-page-content .hive-live-chat-page>div:first-child,
+.hive-page-content .hive-trade-history-page>header{
+  position:relative;align-items:flex-end;padding:4px 2px 18px;border-bottom:1px solid rgba(184,143,242,.16)
+}
+.hive-page-content .hive-agent-hq-page>header:after,
+.hive-page-content .hive-token-scanner-page>div:first-child:after,
+.hive-page-content .hive-live-chat-page>div:first-child:after,
+.hive-page-content .hive-trade-history-page>header:after{
+  content:"";position:absolute;bottom:-1px;left:0;width:112px;height:1px;background:linear-gradient(90deg,#bd91ff,transparent);box-shadow:0 0 12px rgba(189,145,255,.5)
+}
+.hive-page-content .hive-agent-hq-page h1,
+.hive-page-content .hive-token-scanner-page h1,
+.hive-page-content .hive-live-chat-page h1,
+.hive-page-content .hive-trade-history-page h1{
+  color:#f2eaff!important;font-family:'Space Grotesk',sans-serif;font-weight:700;letter-spacing:-.045em
+}
+.hive-page-content .hive-agent-hq-page article.glass{
+  position:relative;isolation:isolate;border-radius:13px!important;
+  background:linear-gradient(150deg,rgba(26,18,39,.98),rgba(12,9,19,.98))!important;
+  box-shadow:0 14px 36px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.035)!important
+}
+.hive-page-content .hive-agent-hq-page article.glass:before{
+  content:"";position:absolute;z-index:-1;inset:0 0 auto;height:2px;
+  background:linear-gradient(90deg,rgba(192,145,255,.7),rgba(92,212,235,.25),transparent 82%)
+}
+.hive-page-content .hive-agent-hq-page article.glass>div:first-child{padding:17px 18px;border-bottom-color:rgba(184,143,242,.14)}
+.hive-page-content .hive-agent-hq-page article.glass h2{font-family:'Space Grotesk',sans-serif;letter-spacing:-.025em}
+.hive-page-content .hive-agent-hq-page article.glass .grid.grid-cols-4>div{
+  border:1px solid rgba(184,143,242,.09);background:rgba(5,4,10,.48);border-radius:8px
+}
+.hive-page-content .hive-agent-hq-page article.glass button{min-height:38px!important;padding:9px 13px!important;font-size:10px!important;letter-spacing:.08em}
+.hive-page-content .hive-agent-hq-page article.glass button:hover:not(:disabled){filter:brightness(1.16);box-shadow:0 0 20px rgba(173,125,240,.15)}
+.hive-page-content .hive-agent-hq-page section.glass{
+  background:linear-gradient(115deg,rgba(27,18,42,.96),rgba(13,9,20,.96))!important
+}
+.hive-page-content .hive-agent-hq-page input,
+.hive-page-content .hive-agent-hq-page textarea{min-height:42px}
+.hive-page-content .hive-token-scanner-page .glass{backdrop-filter:blur(16px)}
+.hive-page-content .hive-token-scanner-page table{min-width:860px}
+.hive-page-content .hive-token-scanner-page thead th{position:sticky;top:0;z-index:2;padding-top:13px;padding-bottom:13px}
+.hive-page-content .hive-token-scanner-page tbody tr{transition:background .16s ease}
+.hive-page-content .hive-token-scanner-page tbody tr:hover{background:rgba(159,112,220,.09)}
+.hive-page-content .hive-token-scanner-page [role="dialog"],
+.hive-page-content .hive-token-scanner-page [class*="modal"]{backdrop-filter:blur(22px)}
+.hive-page-content .hive-trade-history-page>div.grid>div{
+  position:relative;overflow:hidden;min-height:100px;
+  background:linear-gradient(145deg,rgba(27,19,41,.96),rgba(11,8,17,.98))!important
+}
+.hive-page-content .hive-trade-history-page>div.grid>div:after{
+  content:"";position:absolute;top:0;left:0;width:42%;height:1px;background:linear-gradient(90deg,rgba(194,151,255,.7),transparent)
+}
+.hive-page-content .hive-trade-history-page section{box-shadow:0 16px 42px rgba(0,0,0,.22)!important}
+.hive-page-content .hive-trade-history-page tbody tr{height:62px}
+.hive-page-content .hive-trade-history-page tbody td{font-size:12px}
+.hive-page-content .hive-live-chat-page>div.grid>div{
+  min-width:0;border:1px solid rgba(184,143,242,.16);border-radius:14px;
+  background:linear-gradient(150deg,rgba(22,15,34,.88),rgba(9,7,15,.92));
+  box-shadow:0 16px 44px rgba(0,0,0,.22);overflow:hidden
+}
+.hive-page-content .hive-live-chat-page>div.grid{gap:16px}
+.hive-page-content .hive-live-chat-page>div.grid>div>div{border-radius:0!important}
+.hive-page-content .hive-live-chat-page [class*="overflow-y-auto"]{overscroll-behavior:contain;scrollbar-width:thin}
+.hive-page-content .hive-live-chat-page button{border-radius:8px}
+@media(max-width:760px){
+ .hive-page-content .hive-agent-hq-page>header,
+ .hive-page-content .hive-token-scanner-page>div:first-child,
+ .hive-page-content .hive-live-chat-page>div:first-child,
+ .hive-page-content .hive-trade-history-page>header{align-items:flex-start;padding-bottom:14px}
+ .hive-page-content .hive-agent-hq-page article.glass>div:first-child{padding:13px}
+ .hive-page-content .hive-agent-hq-page article.glass .grid.grid-cols-4{gap:4px}
+ .hive-page-content .hive-agent-hq-page article.glass button{min-height:36px!important;padding:8px 10px!important}
+ .hive-page-content .hive-live-chat-page>div.grid{grid-template-columns:minmax(0,1fr);gap:12px}
+ .hive-page-content .hive-live-chat-page>div.grid>div{height:62vh!important;min-height:420px!important}
+ .hive-page-content .hive-trade-history-page>div.grid{gap:8px}
+ .hive-page-content .hive-trade-history-page>div.grid>div{padding:13px}
+}
