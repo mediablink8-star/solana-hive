@@ -42,3 +42,12 @@
 @media(max-width:900px){.wallet-home-assets{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.hc-wallet-home{gap:12px;padding-bottom:15px}.wallet-home-card{padding:17px 15px 14px;border-radius:17px}.wallet-home-top{margin-bottom:26px}.wallet-home-brand{font-size:9px}.wallet-home-brand i{width:27px;height:27px}.wallet-home-brand em{font-size:6px}.wallet-home-network{font-size:6px;padding:6px 8px}.wallet-home-balance{font-size:42px}.wallet-home-balance small{font-size:14px}.wallet-home-label{font-size:7px}.wallet-home-change{gap:8px 14px;font-size:7px}.wallet-home-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:18px}.wallet-home-actions a{min-width:0;flex-direction:column;gap:5px;padding:9px 3px;font-size:7px}.wallet-home-actions a b{font-size:16px}.wallet-home-foot{gap:8px 13px;font-size:6px}.wallet-home-assets{gap:7px}.wallet-home-assets>div{padding:10px 8px;gap:7px;border-radius:11px}.wallet-asset-icon{width:28px;height:28px;border-radius:9px}.wallet-home-assets b{font-size:8px}.wallet-home-assets span small{font-size:6px}.wallet-home-assets strong{font-size:8px}.wallet-home-section-head h2{font-size:16px}}
 @media(prefers-reduced-motion:reduce){.wallet-home-actions a{transition:none}}
+
+
+/* Retire the previous dashboard banner/KPI strip on the wallet home route. */
+.hc-wallet-home>.hc-hero,.hc-wallet-home>.hc-kpis{display:none}
+.hc-wallet-home>.hc-grid{margin-top:1px}
+.hc-wallet-home .hc-panel{border-radius:14px}
+.hc-wallet-home .hc-panel>header{height:48px;padding-inline:15px}
+.hc-wallet-home .hc-panel>header>b{font-family:'Space Grotesk',sans-serif;font-size:11px;letter-spacing:.015em}
+@media(max-width:760px){.hc-wallet-home>.hc-grid{gap:10px}.hc-wallet-home .hc-panel>header{height:43px}}
