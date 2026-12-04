@@ -91,7 +91,7 @@ export default function SettingsClient() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="hive-settings-page space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Settings</h1>
