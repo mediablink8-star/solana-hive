@@ -219,7 +219,7 @@ export default function HiveNetworkClient() {
   const [selectedNode, setSelectedNode] = useState<SpiderNode | null>(null);
 
   return (
-    <div className="space-y-6 lg:space-y-8 animate-fade-in-up">
+    <div className="hive-network-page space-y-6 lg:space-y-8 animate-fade-in-up">
       {/* Page Header */}
       <div className="flex items-center justify-between flex-wrap gap-4 stagger-children">
         <div>
