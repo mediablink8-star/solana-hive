@@ -58,6 +58,8 @@ function StrategyCard({ strategy, onClick }: { strategy: typeof STRATEGY_TEMPLAT
 export default function StrategyLabPage() {
   const { wsConnected } = useWebSocket();
   const [activeTab, setActiveTab] = useState('builder');
+  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
+  const selectedStrategy = STRATEGY_TEMPLATES.find((strategy) => strategy.id === selectedTemplate) || null;
 
   return (
     <div className="hive-strategy-lab-page space-y-6">
@@ -97,7 +99,8 @@ export default function StrategyLabPage() {
           {activeTab === 'builder' && (
             <div className="space-y-6">
               <div>
-                <h3 className="font-semibold text-hive-text mb-4">Visual Strategy Builder</h3>
+                <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold text-hive-text">Strategy Builder</h3><span className="text-xs font-mono text-hive-textDim">PREVIEW · NOT CONNECTED</span></div>
+                {selectedStrategy && <div className="glass rounded-xl p-4 border border-purple/30"><p className="text-xs font-mono uppercase tracking-wider text-purple">Selected template</p><p className="mt-1 text-lg font-semibold text-hive-text">{selectedStrategy.name}</p><p className="mt-1 text-sm text-hive-textDim">{selectedStrategy.description}</p><div className="flex flex-wrap gap-2 mt-3">{selectedStrategy.tags.map(tag => <span key={tag} className="text-xs px-2 py-1 rounded-full border border-hive-border/50 text-hive-textDim">{tag}</span>)}</div></div>}
                 <div className="glass rounded-xl p-8 border border-hive-border/50 text-center">
                   <svg className="w-16 h-16 mx-auto mb-4 text-hive-textDim" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <rect x="3" y="3" width="7" height="7" rx="1" strokeWidth="1.5" />
@@ -167,7 +170,7 @@ export default function StrategyLabPage() {
           {activeTab === 'templates' && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {STRATEGY_TEMPLATES.map((strategy) => (
-                <StrategyCard key={strategy.id} strategy={strategy} onClick={() => setActiveTab('builder')} />
+                <StrategyCard key={strategy.id} strategy={strategy} onClick={() => { setSelectedTemplate(strategy.id); setActiveTab('builder'); }} />
               ))}
             </div>
           )}
