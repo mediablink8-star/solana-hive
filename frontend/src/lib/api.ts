@@ -110,15 +110,15 @@ export interface RugCheckSecurityReport {
   tokenProgram?: string;
   mintAuthorityDisabled?: boolean | null;
   freezeAuthorityDisabled?: boolean | null;
-  topHoldersPercentage?: number;
-  holderCount?: number;
-  liquidityUsd?: number;
+  topHoldersPercentage?: number | null;
+  holderCount?: number | null;
+  liquidityUsd?: number | null;
   insiderNetworksDetected?: number;
   tokenMetaMutable?: boolean | null;
   creatorTokenCount?: number;
   tokenExtensions?: string[];
   markets?: Array<{ marketType?: string; lpLockedPct?: number }>;
-  risks?: Array<{ name: string; level: 'danger' | 'warn' | 'info'; description?: string }>;
+  risks?: Array<{ name: string; level: string; description?: string }>;
 }
 
 export interface TokenChartResponse {
@@ -131,6 +131,8 @@ export interface TokenChartResponse {
   poolName?: string;
   poolAddress?: string;
   updatedAt?: string;
+  unavailable?: boolean;
+  lastError?: string;
 }
 
 class ApiClient {
@@ -192,6 +194,14 @@ class ApiClient {
 
   async getTokenScore(mint: string) {
     return this.request<{ mint: string; score: number; breakdown: any; timestamp: string }>(`/score/${mint}`);
+  }
+
+  async getTokenSecurity(mint: string): Promise<{ security: RugCheckSecurityReport }> {
+    return this.request<{ security: RugCheckSecurityReport }>(`/score/${encodeURIComponent(mint)}/security`);
+  }
+
+  async getTokenChart(mint: string, timeframe: string): Promise<TokenChartResponse> {
+    return this.request<TokenChartResponse>(`/chart/${encodeURIComponent(mint)}?tf=${encodeURIComponent(timeframe)}`);
   }
 
   // Agents

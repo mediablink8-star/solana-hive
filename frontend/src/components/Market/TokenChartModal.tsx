@@ -86,7 +86,7 @@ export default function TokenChartModal({ token, onClose }: { token: Token | nul
         const result = await api.getTokenChart(token.mint, timeframe);
         if (!active) return;
         setData(result);
-        setError(result.fallback ? 'GeckoTerminal is rate-limited. Showing Solana Hive price observations instead; this fallback has no historical volume.' : result.stale ? 'Showing the last cached candles. Live provider updates are temporarily rate-limited.' : result.candles.length ? null : 'The provider has not indexed any candle history for this pair yet.');
+        setError(result.stale ? 'GeckoTerminal is unavailable. Showing the last cached candles, marked stale.' : result.unavailable || !result.candles.length ? 'GeckoTerminal has no candle history for this token and timeframe.' : null);
         const shouldFitInitialData = !candleSeriesRef.current?.data().length;
         candleSeriesRef.current?.setData(result.candles.map((candle) => ({
           time: candle.time as UTCTimestamp,

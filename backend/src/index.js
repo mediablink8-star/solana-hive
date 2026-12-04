@@ -6,8 +6,11 @@ import { WebSocket, WebSocketServer } from "ws";
 import { isCurrentDeliveryAttempt, isLeaseCurrent, isLeaseExpired, parseAgentVote, validateAgentRoster } from "./openbot-safety.js";
 import { evaluateRiskState } from "./risk.js";
 import { commitPaperTradePlan, preparePaperTrade } from "./paper-trade-safety.js";
+import { createMarketData } from "./market-data.js";
+import { mountMarketDataRoutes } from "./market-data-routes.js";
 
 const app = express();
+const marketData = createMarketData();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "256kb" }));
 
@@ -1038,7 +1041,7 @@ function requireApiKey(req,res,next) {
   next();
 }
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
-app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), durableStorageConfirmed, storageWritable, storageMode:durableStorageConfirmed ? "operator-confirmed-persistent" : "unconfirmed", time:now() }));
+app.get("/health", (_req,res) => res.status(storageWritable ? 200 : 503).json({ status:storageWritable ? "ok" : "degraded", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), durableStorageConfirmed, storageWritable, storageMode:durableStorageConfirmed ? "operator-confirmed-persistent" : "unconfirmed", time:now() }));
 const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
 const OPENBOT_JARVIS_AGENT = { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" };
 const OPENBOT_MAX_MESSAGE_CHARS = 4000;
@@ -1391,6 +1394,7 @@ app.get("/score/:mint", (req,res) => {
   });
   return res.status(404).json({error:"Token not found in the current market cache. Run a scan or wait for the discovery feed."});
 });
+mountMarketDataRoutes(app, marketData);
 
 app.post("/paper-trade", (_req,res) => {
   return res.status(403).json({

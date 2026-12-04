@@ -22,6 +22,8 @@ Do not run the Vercel frontend against a Render backend while the local backend 
    - Optional `DB_FILE` (defaults to `%DATA_DIR%\solana_hive.json`)
 4. From the repository root, run `npm ci --prefix backend` once.
 
+Market history and token checks use the public RugCheck and GeckoTerminal endpoints. They do not require a provider key in the current implementation; public rate limits and coverage apply. Provider failure is reported as unavailable (or marked stale only when a previously fetched cache entry exists). No price series is generated from spot observations.
+
 ## Each time you start Solana Hive
 
 Open three PowerShell terminals from the repository root:
@@ -45,6 +47,23 @@ Terminal 3 — HTTPS tunnel:
 ```
 
 Keep all three terminals open. The relay uses `http://127.0.0.1:4000` only. The backend binds to loopback and is not directly exposed on the LAN.
+
+To open all services with readiness checks, run:
+
+```powershell
+.\backend\scripts\start-all-local.ps1
+```
+
+This opens three separate PowerShell terminals. It waits for the backend health and storage probe before it opens the relay and tunnel terminals. The relay terminal starting does not mean OpenBot is connected; check the authenticated dashboard readiness status or `GET /openbot/health` through the proxy.
+
+## Market data endpoints
+
+- `GET /score/:mint/security` returns `{ security }` with `ok`, `stale`, or `unavailable` status. RugCheck reports are cached in memory for 10 minutes. A stale report is returned only after a prior successful fetch; missing fields remain unknown.
+- `GET /chart/:mint?tf=5m` returns real GeckoTerminal OHLCV candles. Supported `tf` values are `1m`, `5m`, `15m`, `1h`, `4h`, and `1d`. The backend resolves a pool from the token's pool list and selects the matching pool with the highest reported liquidity, using 24-hour volume as a tie-breaker. Chart responses are cached for one minute and pool lookups for ten minutes.
+- Empty candle arrays and `unavailable: true` mean the provider has no usable pool/history. Cached candles returned after an upstream failure carry `stale: true`. No synthetic candles or current-price snapshots are used.
+- Invalid mint addresses or unsupported timeframes return HTTP 400. Provider limits, timeouts, missing reports, and malformed payloads never count as a security pass.
+
+The upstream endpoint contracts follow the [RugCheck token report API](https://api.rugcheck.xyz/swagger/index.html) and [GeckoTerminal public API](https://api.geckoterminal.com/docs/index.html). GeckoTerminal's public API is rate-limited; if limits are insufficient, configure a supported paid plan through a future server-side provider change. Never put provider credentials in `NEXT_PUBLIC_*` variables.
 
 ## Vercel environment
 
@@ -74,5 +93,7 @@ Only then explicitly set `SOLANA_HIVE_PERSISTENT_STORAGE_CONFIRMED=true` in the 
 - Cloudflare Quick Tunnel URLs are temporary and change when the tunnel is recreated. Vercel's `BACKEND_API_URL` must be updated after a URL change. A stable named tunnel requires a Cloudflare account and domain.
 - If Windows sleeps, shuts down, loses power or loses internet, scanning and OpenBot decisions stop. Disable sleep while the paper-trading experiment runs.
 - The frontend uses authenticated HTTP polling. WebSocket push is deliberately disabled because the existing Next.js HTTP proxy does not forward WebSocket upgrades.
+- RugCheck and GeckoTerminal are third-party services. If either is unavailable or has not indexed a mint, the app displays unavailable data; no report is inferred from scanner scores.
+- The status of OpenBot is established by its relay heartbeat. This guide does not claim that a runtime is connected until the backend reports a current heartbeat.
 - This is not a production-grade 24/7 host. Treat it as a local paper-trading validation setup, not an always-on service.
 - Do not enable live trading or connect a funded wallet.
