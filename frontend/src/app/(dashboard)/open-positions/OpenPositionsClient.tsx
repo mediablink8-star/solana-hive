@@ -93,6 +93,7 @@ function PositionRow({
         <div className="flex items-center justify-end gap-2">
           <button
             onClick={handlePartialExit}
+            aria-label={`Close half of ${token?.symbol || position.mint}`}
             disabled={isThisPositionLoading}
             className={clsx(
               'glass px-3 py-1.5 rounded-lg border border-hive-border/50 hover:border-yellow/50 hover:text-yellow transition-colors text-xs font-medium flex items-center gap-1',
@@ -107,6 +108,7 @@ function PositionRow({
           </button>
           <button
             onClick={handleClose}
+            aria-label={`Close entire ${token?.symbol || position.mint} paper position`}
             disabled={isThisPositionLoading}
             className={clsx(
               'glass px-3 py-1.5 rounded-lg border border-hive-border/50 hover:border-red/50 hover:text-red transition-colors text-xs font-medium flex items-center gap-1',
@@ -122,7 +124,7 @@ function PositionRow({
 }
 
 export default function OpenPositionsClient() {
-  const { positions, portfolioConfig, refetch } = usePortfolio();
+  const { positions, portfolioConfig, refetch, partialExit } = usePortfolio();
   const { tokens } = useTokens();
   const [partialExitState, setPartialExitState] = useState<{ loading: boolean; positionId?: number; error?: string; success?: boolean }>({ loading: false });
 
@@ -136,7 +138,6 @@ export default function OpenPositionsClient() {
   const handlePartialExit = async (positionId: number, qty: number) => {
     setPartialExitState({ loading: true, positionId });
     try {
-      const { partialExit } = await import('@/hooks/useApi').then(m => m.usePortfolio());
       const result = await partialExit(positionId, qty);
       if (result?.ok) {
         setPartialExitState({ loading: false, positionId, success: true });
@@ -153,7 +154,6 @@ export default function OpenPositionsClient() {
   const handleClose = async (positionId: number) => {
     setPartialExitState({ loading: true, positionId });
     try {
-      const { partialExit } = await import('@/hooks/useApi').then(m => m.usePortfolio());
       // Close entire position
       const position = positions.find(p => p.id === positionId);
       if (position) {
