@@ -1571,6 +1571,15 @@ app.post("/agents/:id/stop", (req,res) => { const agent = db.agents.find(a => a.
 // Agent chat history
 app.get("/agents/chat", (req,res) => { const limit = Math.min(500, Math.max(1, num(req.query.limit, 200))); res.json((db.agent_chats || []).slice().reverse().slice(0, limit)); });
 
+app.get("/market/sol-price", async (_req,res) => {
+  try {
+    const price = await getSolUsdDex();
+    res.json({ symbol:"SOL", usd:price, updatedAt:now(), source:"DexScreener" });
+  } catch (error) {
+    res.status(503).json({ error:"SOL/USD quote unavailable", detail:error.message });
+  }
+});
+
 app.get("/tokens", (_req,res) => {
   const marketTokens = freshTokens().sort((a,b) => num(b.liquidity)-num(a.liquidity));
   const seen = new Set(marketTokens.map(token => token.mint));
