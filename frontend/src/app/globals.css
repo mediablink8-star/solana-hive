@@ -1422,3 +1422,89 @@ body {
  .hive-topbar-left .hive-workspace-context strong{display:none}
  .hive-ticker{min-height:36px}
 }
+
+
+/* Wallet-grade page surfaces across all operational routes */
+.hive-page-content .space-y-6{gap:0}
+.hive-page-content .space-y-6>*+*{margin-top:22px}
+.hive-page-content .glass,
+.hive-page-content .glass-strong,
+.hive-page-content .glass-subtle,
+.hive-page-content .glass-elevated{
+  border:1px solid rgba(176,139,230,.17)!important;
+  border-radius:14px!important;
+  background:linear-gradient(145deg,rgba(23,16,34,.94),rgba(12,9,19,.96))!important;
+  box-shadow:0 12px 32px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.025)!important;
+}
+.hive-page-content [class*="rounded-2xl"][class*="border"],
+.hive-page-content [class*="rounded-xl"][class*="border"]{
+  border-color:rgba(176,139,230,.17)!important;
+}
+.hive-page-content h2{color:#eee6fa;font-weight:650;letter-spacing:-.02em}
+.hive-page-content h3{color:#e7def3;font-weight:620}
+.hive-page-content p{line-height:1.55}
+.hive-page-content .text-hive-textDim{color:#978ba8}
+.hive-page-content .text-hive-text{color:#eee8f5}
+.hive-page-content .text-cyan{color:#a9dfff}
+.hive-page-content .text-green{color:#69e8bd}
+.hive-page-content .text-red{color:#ff829a}
+.hive-page-content .text-purple{color:#c8a4ff}
+.hive-page-content .text-yellow{color:#f4cd78}
+.hive-page-content button:not(:disabled){
+  transition:background .16s ease,border-color .16s ease,transform .16s ease,color .16s ease;
+}
+.hive-page-content button:not(:disabled):active{transform:translateY(1px)}
+.hive-page-content input:not([type="checkbox"]),
+.hive-page-content textarea,
+.hive-page-content select{
+  color:#eee8f5!important;
+  border:1px solid rgba(176,139,230,.22)!important;
+  border-radius:9px!important;
+  background:rgba(7,5,12,.72)!important;
+  outline:none;
+}
+.hive-page-content input:focus,
+.hive-page-content textarea:focus,
+.hive-page-content select:focus{border-color:rgba(180,137,255,.65)!important;box-shadow:0 0 0 3px rgba(150,95,220,.12)}
+.hive-page-content table{border-collapse:separate;border-spacing:0}
+.hive-page-content thead th{background:rgba(151,103,207,.075);color:#a99bb9;font-size:9px;letter-spacing:.1em;font-weight:650}
+.hive-page-content tbody tr{background:rgba(255,255,255,.008)}
+.hive-page-content tbody tr:hover{background:rgba(161,117,220,.055)}
+.hive-page-content tbody td{border-color:rgba(176,139,230,.11);color:#d8cfe2}
+.hive-page-content .overflow-x-auto{max-width:100%;overscroll-behavior-x:contain}
+.hive-page-content .font-mono{font-variant-numeric:tabular-nums}
+.hive-page-content .animate-spin{color:#c3a1ff}
+.hive-page-content .rounded-full.border{letter-spacing:.035em}
+.hive-page-content .text-gradient-cyan,
+.hive-page-content .text-gradient-purple,
+.hive-page-content .text-gradient-green{background:none;color:#f0e9f8;-webkit-text-fill-color:#f0e9f8}
+.hive-page-content .bg-hive-bg\/40,
+.hive-page-content .bg-hive-bg\/30,
+.hive-page-content .bg-hive-bg\/60{background:rgba(7,5,12,.52)}
+.hive-page-content .border-hive-border\/30,
+.hive-page-content .border-hive-border\/40,
+.hive-page-content .border-hive-border\/50,
+.hive-page-content .border-hive-border\/60{border-color:rgba(176,139,230,.14)}
+.hive-page-content .divide-hive-border\/30>*+*,
+.hive-page-content .divide-hive-border\/40>*+*{border-color:rgba(176,139,230,.12)}
+/* Agent command surfaces */
+.hive-page-content article.glass{overflow:hidden}
+.hive-page-content article.glass>div:first-child{background:linear-gradient(90deg,rgba(140,90,205,.09),transparent)}
+.hive-page-content article.glass button{border-radius:9px!important}
+.hive-page-content .overflow-hidden.rounded-2xl{overflow:hidden}
+/* Chat feeds and event streams */
+.hive-page-content [class*="message"],
+.hive-page-content [class*="chat-bubble"]{overflow-wrap:anywhere}
+.hive-page-content pre{max-width:100%;overflow:auto;border:1px solid rgba(176,139,230,.14);border-radius:10px;background:rgba(4,3,8,.7);padding:12px;color:#cbbce0}
+@media(max-width:760px){
+  .hive-page-content .space-y-6>*+*{margin-top:16px}
+  .hive-page-content .glass,
+  .hive-page-content .glass-strong,
+  .hive-page-content .glass-subtle,
+  .hive-page-content .glass-elevated{border-radius:12px!important}
+  .hive-page-content [class*="grid-cols-5"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hive-page-content [class*="grid-cols-4"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hive-page-content table{min-width:680px}
+  .hive-page-content .overflow-x-auto{border-radius:10px}
+  .hive-page-content button{max-width:100%}
+}
