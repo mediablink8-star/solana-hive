@@ -1589,3 +1589,73 @@ body {
  .hive-page-content .hive-trade-history-page>div.grid{gap:8px}
  .hive-page-content .hive-trade-history-page>div.grid>div{padding:13px}
 }
+
+
+/* Trading, wallet, risk and system workspaces */
+.hive-page-content .hive-trading-desk-page,
+.hive-page-content .hive-risk-management-page,
+.hive-page-content .hive-paper-wallet-page,
+.hive-page-content .hive-validation-page,
+.hive-page-content .hive-network-page,
+.hive-page-content .hive-open-positions-page{min-width:0}
+.hive-page-content .hive-trading-desk-page h1,
+.hive-page-content .hive-risk-management-page h1,
+.hive-page-content .hive-paper-wallet-page h1,
+.hive-page-content .hive-validation-page h1,
+.hive-page-content .hive-network-page h1,
+.hive-page-content .hive-open-positions-page h1{
+ color:#f1e9fb!important;font-family:'Space Grotesk',sans-serif;font-weight:700;letter-spacing:-.045em
+}
+.hive-page-content .hive-trading-desk-page>header,
+.hive-page-content .hive-risk-management-page>header,
+.hive-page-content .hive-paper-wallet-page>header,
+.hive-page-content .hive-validation-page>header,
+.hive-page-content .hive-open-positions-page>div:first-child{
+ padding:4px 2px 17px;border-bottom:1px solid rgba(184,143,242,.15);position:relative
+}
+.hive-page-content .hive-trading-desk-page .glass,
+.hive-page-content .hive-risk-management-page .glass,
+.hive-page-content .hive-paper-wallet-page .glass,
+.hive-page-content .hive-validation-page .glass,
+.hive-page-content .hive-open-positions-page .glass{
+ background:linear-gradient(150deg,rgba(23,16,35,.96),rgba(10,8,17,.98))!important;
+ box-shadow:0 14px 38px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.025)!important
+}
+.hive-page-content .hive-risk-management-page .rounded-xl.border,
+.hive-page-content .hive-paper-wallet-page .rounded-xl.border,
+.hive-page-content .hive-validation-page .rounded-xl.border{
+ background:linear-gradient(145deg,rgba(25,18,38,.9),rgba(10,8,16,.92));
+ border-color:rgba(184,143,242,.15)
+}
+.hive-page-content .hive-risk-management-page [class*="grid-cols-"]>div,
+.hive-page-content .hive-paper-wallet-page [class*="grid-cols-"]>div,
+.hive-page-content .hive-validation-page [class*="grid-cols-"]>div{
+ min-width:0
+}
+.hive-page-content .hive-paper-wallet-page [role="progressbar"],
+.hive-page-content .hive-risk-management-page [role="progressbar"]{overflow:hidden;border-radius:99px}
+.hive-page-content .hive-open-positions-page table{min-width:820px}
+.hive-page-content .hive-open-positions-page tbody tr{background:rgba(255,255,255,.008)}
+.hive-page-content .hive-open-positions-page tbody tr:hover{background:rgba(158,112,220,.075)}
+.hive-page-content .hive-open-positions-page button,
+.hive-page-content .hive-trading-desk-page button,
+.hive-page-content .hive-paper-wallet-page button{
+ border-radius:9px;letter-spacing:.025em
+}
+.hive-page-content .hive-network-page .glass{
+ background:linear-gradient(150deg,rgba(23,16,36,.94),rgba(8,7,15,.97))!important
+}
+.hive-page-content .hive-network-page .hive-web-panel,
+.hive-page-content .hive-network-page .hive-network-stage{border-radius:14px}
+.hive-page-content .hive-validation-page .font-mono,
+.hive-page-content .hive-risk-management-page .font-mono,
+.hive-page-content .hive-paper-wallet-page .font-mono{font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+ .hive-page-content .hive-trading-desk-page>header,
+ .hive-page-content .hive-risk-management-page>header,
+ .hive-page-content .hive-paper-wallet-page>header,
+ .hive-page-content .hive-validation-page>header,
+ .hive-page-content .hive-open-positions-page>div:first-child{padding-bottom:13px}
+ .hive-page-content .hive-open-positions-page [class*="grid-cols-"]{gap:9px}
+ .hive-page-content .hive-network-page .hive-web-panel{min-height:450px}
+}
