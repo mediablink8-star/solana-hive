@@ -5,6 +5,7 @@ import { Play, Square, RefreshCw, Zap, Activity, CheckCircle2, AlertCircle } fro
 import { useAgents, useDecisions, useTokens, useAnalysisCycle, useAgentChats } from '@/hooks/useApi';
 import { api } from '@/lib/api';
 import type { Agent } from '@/types';
+import { AgentAvatar } from '@/components/Agents/AgentAvatar';
 
 const roleColors: Record<string, string> = {
   'Token Scout': 'text-green', 'Rug Detector': 'text-red', 'Technical Analyst': 'text-purple',
@@ -40,9 +41,12 @@ function AgentCard({ agent, decisions, busy, onToggle }: {
   const rejects = rows.filter(d => d.recommendation === 'REJECT').length;
   return <article className="glass overflow-hidden rounded-2xl border border-hive-border/60">
     <div className="flex items-start justify-between gap-3 border-b border-hive-border/40 p-4">
-      <div><p className="text-[10px] font-mono uppercase tracking-widest text-hive-textDim">Specialist agent</p>
-        <h2 className={`mt-1 text-lg font-bold ${roleColors[agent.name] || 'text-cyan'}`}>{agent.name}</h2>
-        <p className="mt-1 text-xs text-hive-textDim">{agent.role}</p></div>
+      <div className="flex min-w-0 items-center gap-3">
+        <AgentAvatar name={agent.name} size={54} active={running} />
+        <div className="min-w-0"><p className="text-[10px] font-mono uppercase tracking-widest text-hive-textDim">Specialist agent</p>
+          <h2 className={`mt-1 truncate text-lg font-bold ${roleColors[agent.name] || "text-cyan"}`}>{agent.name}</h2>
+          <p className="mt-1 text-xs text-hive-textDim">{agent.role}</p></div>
+      </div>
       <span className={`rounded-full border px-2.5 py-1 text-[10px] font-mono font-bold ${running ? 'border-green/40 bg-green/10 text-green' : 'border-hive-border text-hive-textDim'}`}>{agent.status.toUpperCase()}</span>
     </div>
     <div className="grid grid-cols-4 gap-1.5 p-3">
