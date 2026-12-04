@@ -13,6 +13,7 @@ export interface Token {
   fdv?: number;
   priceSol?: number;
   solUsd?: number;
+  imageUrl?: string | null;
   organicScore?: number;
   isVerified?: boolean;
   source?: string;
