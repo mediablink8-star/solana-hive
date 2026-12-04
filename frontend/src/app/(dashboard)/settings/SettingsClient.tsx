@@ -154,7 +154,7 @@ function GeneralSettings() {
           <div className="space-y-3">
             <InfoRow label="Application" value="SOLANA HIVE Trading Terminal" />
             <InfoRow label="Version" value="2.0.0" />
-            <InfoRow label="Build Date" value={new Date().toLocaleDateString()} />
+            <InfoRow label="Frontend session" value="Browser runtime" />
             <InfoRow label="Mode" value="Paper Trading Only" highlight />
             <InfoRow label="Live Trading" value="DISABLED" />
           </div>
