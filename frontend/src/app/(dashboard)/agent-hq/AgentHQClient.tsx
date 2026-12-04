@@ -84,6 +84,7 @@ export default function AgentHQClient() {
     finally { setRefreshing(false); }
   };
   const toggle = async (agent: Agent) => {
+    if (agent.status !== 'idle' && !window.confirm(`Stop ${agent.name}? This stops its agent process; it does not close paper positions.`)) return;
     setBusyId(agent.id); setError(''); setMessage('');
     try {
       if (agent.status === 'idle') await startAgent(agent.id); else await stopAgent(agent.id);
@@ -92,6 +93,7 @@ export default function AgentHQClient() {
     finally { setBusyId(null); }
   };
   const bulk = async (start: boolean) => {
+    if (!start && !window.confirm('Stop all agents? Existing paper positions will remain open.')) return;
     setBulkBusy(true); setError(''); setMessage('');
     try {
       if (start) await startAllAgents(); else await stopAllAgents();
