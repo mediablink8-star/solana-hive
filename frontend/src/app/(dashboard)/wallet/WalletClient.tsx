@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
-import type { Portfolio, PortfolioReconciliation, Token } from '@/types';
+import type { Portfolio, PortfolioReconciliation } from '@/types';
 import PhantomWalletButton from '@/components/Wallet/PhantomWalletButton';
 
 function usd(value: number | undefined, rate: number | null) {
@@ -36,6 +36,7 @@ export default function WalletClient() {
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [solUsd, setSolUsd] = useState<number | null>(null);
+  const [solUsdUpdatedAt, setSolUsdUpdatedAt] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -46,13 +47,12 @@ export default function WalletClient() {
       setPortfolio(portfolioData);
       setReconciliation(ledgerData);
       try {
-        const marketTokens = await api.getTokens();
-        const quote = marketTokens.filter((token: Token) => typeof token.solUsd === 'number' && Number.isFinite(token.solUsd) && token.solUsd > 0)
-          .sort((a: Token, b: Token) => Date.parse(b.updated_at || '') - Date.parse(a.updated_at || ''))[0];
-        const quoteAge = quote ? Date.now() - Date.parse(quote.updated_at) : Infinity;
-        setSolUsd(quote && quoteAge >= 0 && quoteAge <= 30 * 60 * 1000 ? quote.solUsd as number : null);
+        const quote = await api.getSolUsdQuote();
+        setSolUsd(Number.isFinite(quote.usd) && quote.usd > 0 ? quote.usd : null);
+        setSolUsdUpdatedAt(quote.updatedAt || null);
       } catch {
         setSolUsd(null);
+        setSolUsdUpdatedAt(null);
       }
       setLastUpdated(new Date());
       setError(null);
@@ -87,7 +87,8 @@ export default function WalletClient() {
         <div className="flex items-center gap-3">
           <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">PAPER ONLY</span>
           <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-hive-textDim">{lastUpdated ? `UPDATED ${lastUpdated.toLocaleTimeString()}` : 'WAITING FOR DATA'}</span>
-          <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-hive-textDim">{solUsd ? `1 SOL = ${usd(1, solUsd)}` : 'SOL/USD QUOTE PENDING'}</span>
+          <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-hive-textDim">{solUsd ? `1 SOL = ${usd(1, solUsd)}` : 'SOL/USD QUOTE UNAVAILABLE'}</span>
+          {solUsdUpdatedAt && <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-[10px] font-mono text-hive-textDim">QUOTE {new Date(solUsdUpdatedAt).toLocaleTimeString()}</span>}
           <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-hive-textDim">REST POLLING · 15S</span>
           <button type="button" onClick={async () => { setRefreshing(true); try { await refresh(); } finally { setRefreshing(false); } }} disabled={refreshing} className="px-3 py-2 rounded-lg border border-hive-border/50 text-sm text-hive-text disabled:opacity-50">{refreshing ? 'Refreshing…' : 'Refresh'}</button>
         </div>
@@ -168,7 +169,7 @@ export default function WalletClient() {
         <PhantomWalletButton />
       </section>
 
-      <p className="text-xs text-hive-textDim">No real deposits, withdrawals, or on-chain trades are performed by this paper wallet. Values above come from the backend ledger and current market marks. USD equivalents use the latest SOL/USD quote attached to live market data; stale or missing quotes are shown as unavailable rather than estimated.</p>
+      <p className="text-xs text-hive-textDim">No real deposits, withdrawals, or on-chain trades are performed by this paper wallet. Values above come from the backend ledger and current market marks. USD equivalents use the backend SOL/USD reference quote, cached for up to 30 minutes; if the provider cannot supply a valid quote, USD is shown as unavailable rather than estimated.</p>
     </div>
   );
 }
