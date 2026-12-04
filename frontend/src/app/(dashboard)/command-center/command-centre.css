@@ -59,3 +59,57 @@
 .hc-comms-footer{padding:10px 12px;border-top:1px solid #ffffff0d}
 .hc-comms-footer a{color:#c39bff;text-decoration:none;font:7px 'JetBrains Mono',monospace;letter-spacing:.1em}
 .hc-comms-footer a:hover{color:#eadbff}
+
+
+/* Command Center final composition: an intentional 12-column operations dashboard. */
+.hc-operational-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;padding:4px 2px 0}
+.hc-operational-heading small{color:#9e87bc;font:8px 'JetBrains Mono',monospace;letter-spacing:.16em}
+.hc-operational-heading h2{margin:4px 0 0;color:#f1e9fb;font:600 20px 'Space Grotesk',sans-serif;letter-spacing:-.04em}
+.hc-operational-heading p{margin:4px 0 0;color:#8f849e;font-size:10px}
+.hc-operational-heading>span{padding:6px 9px;border:1px solid #b68bff24;border-radius:20px;color:#a994c3;font:7px 'JetBrains Mono',monospace;white-space:nowrap}
+.hc-wallet-home>.hc-grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:13px;align-items:stretch}
+.hc-wallet-home .hc-grid>.hc-panel{grid-row:auto;min-width:0}
+.hc-wallet-home .hc-grid>.hc-performance{grid-column:span 8}
+.hc-wallet-home .hc-grid>.hc-velocity{grid-column:span 4}
+.hc-wallet-home .hc-grid>.hc-topology{grid-column:span 7}
+.hc-wallet-home .hc-grid>.hc-agents{grid-column:span 5}
+.hc-wallet-home .hc-grid>.hc-agent-control{grid-column:span 5}
+.hc-wallet-home .hc-grid>.hc-positions{grid-column:span 7}
+.hc-wallet-home .hc-grid>.hc-decisions,
+.hc-wallet-home .hc-grid>.hc-team-comms,
+.hc-wallet-home .hc-grid>.hc-market,
+.hc-wallet-home .hc-grid>.hc-events{grid-column:span 6}
+.hc-wallet-home .hc-panel{border-color:rgba(174,132,226,.2);background:linear-gradient(150deg,rgba(24,17,37,.98),rgba(10,8,17,.99));box-shadow:0 15px 38px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.025)}
+.hc-wallet-home .hc-panel>header{background:linear-gradient(90deg,rgba(173,125,240,.055),transparent 72%)}
+.hc-wallet-home .hc-panel>header>span{width:26px;height:26px;border:1px solid rgba(180,137,239,.2);border-radius:8px;background:rgba(151,99,220,.1)}
+.hc-wallet-home .hc-panel>header>b{font-size:10px;letter-spacing:.07em}
+.hc-wallet-home .hc-map{height:430px}
+.hc-wallet-home .hc-map>div{height:100%!important;min-height:430px!important}
+.hc-wallet-home .hc-agent-list{max-height:430px}
+.hc-wallet-home .hc-list{max-height:360px}
+.hc-wallet-home .hc-positions .hc-table-wrap{max-height:390px}
+.hc-wallet-home .hc-positions tbody tr:hover{background:rgba(172,126,236,.07)}
+.hc-wallet-home .hc-foot{border-color:rgba(174,132,226,.17);background:linear-gradient(110deg,#100c19,#0b0a12);line-height:1.6}
+@media(max-width:1100px){
+ .hc-wallet-home>.hc-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .hc-wallet-home .hc-grid>.hc-performance,
+ .hc-wallet-home .hc-grid>.hc-topology,
+ .hc-wallet-home .hc-grid>.hc-positions{grid-column:span 6}
+ .hc-wallet-home .hc-grid>.hc-velocity,
+ .hc-wallet-home .hc-grid>.hc-agents,
+ .hc-wallet-home .hc-grid>.hc-agent-control,
+ .hc-wallet-home .hc-grid>.hc-decisions,
+ .hc-wallet-home .hc-grid>.hc-team-comms,
+ .hc-wallet-home .hc-grid>.hc-market,
+ .hc-wallet-home .hc-grid>.hc-events{grid-column:span 3}
+}
+@media(max-width:760px){
+ .hc-operational-heading{align-items:flex-start;flex-direction:column;gap:7px}
+ .hc-operational-heading h2{font-size:17px}
+ .hc-operational-heading>span{font-size:6px}
+ .hc-wallet-home>.hc-grid{display:flex;flex-direction:column;gap:10px}
+ .hc-wallet-home .hc-map,.hc-wallet-home .hc-map>div{height:330px!important;min-height:330px!important}
+ .hc-wallet-home .hc-agent-list{max-height:340px}
+ .hc-wallet-home .hc-list{max-height:300px}
+ .hc-wallet-home .hc-positions .hc-table-wrap{max-height:340px}
+}
