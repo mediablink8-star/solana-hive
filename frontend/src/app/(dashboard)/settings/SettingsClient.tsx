@@ -524,7 +524,6 @@ function SettingInput({ label, value, type, step, min, max, readonly, disabled }
         step={step}
         min={min}
         max={max}
-        readOnly={readonly}
         disabled={disabled}
         className={`w-full bg-hive-bgCardHover/50 rounded-xl px-4 py-3 text-hive-text placeholder-hive-textDim border border-hive-border/50 focus:outline-none focus:border-cyan/50 ${readonly ? 'bg-hive-bg/50 text-hive-textDim' : ''} ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
       />
