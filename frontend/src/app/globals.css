@@ -1773,3 +1773,103 @@ body {
  .hive-page-content .hive-open-positions-page>div:first-child{align-items:flex-start;flex-direction:column}
  .hive-page-content .hive-open-positions-page .overflow-x-auto{border-radius:10px;scrollbar-width:thin}
 }
+
+
+/* Intelligence, agent operations and observability page composition pass. */
+.hive-page-content .hive-token-scanner-page,
+.hive-page-content .hive-token-intelligence-page,
+.hive-page-content .hive-agent-hq-page,
+.hive-page-content .hive-validation-page,
+.hive-page-content .hive-system-logs-page,
+.hive-page-content .hive-trade-history-page,
+.hive-page-content .hive-live-chat-page,
+.hive-page-content .hive-network-page{min-width:0}
+.hive-page-content .hive-token-scanner-page>header,
+.hive-page-content .hive-token-intelligence-page>header,
+.hive-page-content .hive-agent-hq-page>header,
+.hive-page-content .hive-validation-page>header,
+.hive-page-content .hive-system-logs-page>header,
+.hive-page-content .hive-trade-history-page>header{
+ padding:20px 22px;border:1px solid rgba(183,139,239,.2);border-radius:13px;
+ background:radial-gradient(ellipse at 92% 8%,rgba(153,93,222,.13),transparent 40%),linear-gradient(125deg,rgba(24,17,37,.97),rgba(10,8,16,.98))
+}
+.hive-page-content .hive-token-scanner-page h1,
+.hive-page-content .hive-token-intelligence-page h1,
+.hive-page-content .hive-agent-hq-page h1,
+.hive-page-content .hive-validation-page h1,
+.hive-page-content .hive-system-logs-page h1,
+.hive-page-content .hive-trade-history-page h1,
+.hive-page-content .hive-live-chat-page h1,
+.hive-page-content .hive-network-page h1{letter-spacing:-.045em}
+.hive-page-content .hive-token-scanner-page section,
+.hive-page-content .hive-token-intelligence-page section,
+.hive-page-content .hive-agent-hq-page section,
+.hive-page-content .hive-validation-page section,
+.hive-page-content .hive-system-logs-page section,
+.hive-page-content .hive-trade-history-page section{
+ border-color:rgba(183,139,239,.17)
+}
+.hive-page-content .hive-token-scanner-page table,
+.hive-page-content .hive-trade-history-page table{border-collapse:separate;border-spacing:0}
+.hive-page-content .hive-token-scanner-page thead th,
+.hive-page-content .hive-trade-history-page thead th{
+ position:sticky;top:0;z-index:2;background:#171023;color:#a99bb9;font-size:10px;letter-spacing:.09em
+}
+.hive-page-content .hive-token-scanner-page tbody tr,
+.hive-page-content .hive-trade-history-page tbody tr{transition:background .15s ease}
+.hive-page-content .hive-token-scanner-page tbody tr:hover,
+.hive-page-content .hive-trade-history-page tbody tr:hover{background:rgba(172,126,236,.075)}
+.hive-page-content .hive-token-intelligence-page>div:nth-child(2){
+ align-items:start
+}
+.hive-page-content .hive-token-intelligence-page button,
+.hive-page-content .hive-agent-hq-page button,
+.hive-page-content .hive-token-scanner-page button{transition:border-color .15s ease,background .15s ease,transform .15s ease}
+.hive-page-content .hive-agent-hq-page article{
+ border-color:rgba(183,139,239,.18);background:linear-gradient(145deg,rgba(24,17,37,.97),rgba(10,8,16,.98));border-radius:13px
+}
+.hive-page-content .hive-agent-hq-page article>div:first-child{background:linear-gradient(90deg,rgba(172,126,236,.07),transparent)}
+.hive-page-content .hive-agent-hq-page article button{min-height:38px}
+.hive-page-content .hive-network-page>div:first-of-type{
+ padding:18px;border:1px solid rgba(183,139,239,.18);border-radius:14px;
+ background:linear-gradient(145deg,rgba(24,17,37,.72),rgba(10,8,16,.88))
+}
+.hive-page-content .hive-network-page .glass{border-color:rgba(183,139,239,.18)}
+.hive-page-content .hive-validation-page>section,
+.hive-page-content .hive-system-logs-page>section{border-radius:12px}
+.hive-page-content .hive-validation-page>section:first-of-type,
+.hive-page-content .hive-system-logs-page>section:first-of-type{
+ background:linear-gradient(145deg,rgba(24,17,37,.96),rgba(10,8,16,.97))
+}
+.hive-page-content .hive-system-logs-page pre,
+.hive-page-content .hive-validation-page pre{
+ max-width:100%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere
+}
+.hive-page-content .hive-live-chat-page>div:first-child{
+ padding:18px 20px;border:1px solid rgba(183,139,239,.2);border-radius:13px;
+ background:radial-gradient(ellipse at 90% 10%,rgba(153,93,222,.12),transparent 42%),linear-gradient(125deg,#181126,#0b0913)
+}
+.hive-page-content .hive-live-chat-page .h-[80vh]{min-height:480px}
+.hive-page-content .hive-trade-history-page>div:nth-of-type(2)>div{
+ border-color:rgba(183,139,239,.16);border-radius:11px;background:linear-gradient(145deg,rgba(24,17,37,.94),rgba(10,8,16,.96))
+}
+.hive-page-content .hive-trade-history-page>section,
+.hive-page-content .hive-token-intelligence-page section{overflow:hidden}
+@media(max-width:760px){
+ .hive-page-content .hive-token-scanner-page>header,
+ .hive-page-content .hive-token-intelligence-page>header,
+ .hive-page-content .hive-agent-hq-page>header,
+ .hive-page-content .hive-validation-page>header,
+ .hive-page-content .hive-system-logs-page>header,
+ .hive-page-content .hive-trade-history-page>header{padding:15px}
+ .hive-page-content .hive-token-intelligence-page>div:nth-child(2){display:flex;flex-direction:column}
+ .hive-page-content .hive-token-intelligence-page>div:nth-child(2)>*{width:100%;max-width:none}
+ .hive-page-content .hive-live-chat-page>div:nth-child(2){display:flex;flex-direction:column}
+ .hive-page-content .hive-live-chat-page>div:nth-child(2)>div{height:auto;min-height:480px}
+ .hive-page-content .hive-network-page>div:first-of-type{padding:12px}
+}
+@media(prefers-reduced-motion:reduce){
+ .hive-page-content .hive-token-scanner-page *,
+ .hive-page-content .hive-token-intelligence-page *,
+ .hive-page-content .hive-agent-hq-page *{transition:none!important}
+}
