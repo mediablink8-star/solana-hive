@@ -63,13 +63,14 @@ const defaultAgents = [
   ["agent-c63800a9-affe-4ec4-b664-c38c65b59d8f","Execution Trader","execution_trader"],
   ["agent-093b95cf-c497-44fd-97f7-176844749e4d","Portfolio Manager","portfolio_manager"],
   ["agent-aee2f660-49d0-416f-976d-d637bd41e14f","Wallet Hunter","wallet_hunter"],
-  ["agent-06e5b684-397e-4185-b5ac-063f094c8e5d","Jarvis","jarvis"]
+  ["agent-06e5b684-397e-4185-b5ac-063f094c8e5d","Jarvis","jarvis"],
+  ["agent-web-x-scout-0001","Web & X Scout","web_x_scout"]
 ].map(([id,name,role]) => ({ id, name, role, status:"idle", lastActivity:now() }));
 
 function freshDb() {
   return {
     agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
-    portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.5, max_trade_sol:0.5, stop_loss:0.15, take_profit:0.3, trading_paused:true },
+    portfolio_config: { id:1, balance:15.55, initial_balance:15.55, max_positions:5, max_alloc:0.2, max_trade_sol:3.0, stop_loss:0.15, take_profit:0.45, trading_paused:false },
     ledger: [], heartbeat: [], downtime: [], snapshots: [],
     openbot_messages: [], openbot_cycles: [], openbot_relay: { lastSeenAt: null, rateLimitedUntil: null },
     experiment: { id:1, start_time:now() }
@@ -91,7 +92,7 @@ function loadDb() {
       openbot_messages: Array.isArray(saved.openbot_messages) ? saved.openbot_messages : [],
       openbot_cycles: Array.isArray(saved.openbot_cycles) ? saved.openbot_cycles : [],
       openbot_relay: { ...base.openbot_relay, ...(saved.openbot_relay || {}) },
-      portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}), max_alloc:0.5, max_trade_sol:0.5 }
+      portfolio_config: { ...base.portfolio_config, ...(saved.portfolio_config || {}) }
     };
   } catch (error) {
     console.error("Database file is invalid; refusing to overwrite it:", error.message);
@@ -132,7 +133,7 @@ function update(collection, predicate, changes) {
 }
 // Agent auto-run state
 const agentIntervals = new Map();
-const AGENT_CYCLE_INTERVAL = 5 * 60 * 1000; // 5 minutes; leaves headroom under OpenBot's 30 requests/hour limit
+const AGENT_CYCLE_INTERVAL = 2.5 * 60 * 1000; // 2.5 minutes for multi-coin rotation under OpenBot rate limits
 
 // Agent communication logging
 function logAgentChat(agentName, message, type = "info", relatedMint = null) {
@@ -319,14 +320,23 @@ function selectSharedAgentCycleToken(tokens) {
     );
     const ranked = [...tokens]
       .filter(t => num(t.priceSol) > 0 && !openMints.has(t.mint))
-      .map(t => ({ token: t, analysis: analyseToken(t) }))
+      .map(t => {
+        const analysis = analyseToken(t);
+        const liq = Math.max(num(t.liquidity), 1);
+        const turnover = num(t.volume24h) / liq;
+        const buys = num(t.txns24h?.buys), sells = num(t.txns24h?.sells);
+        const buyRatio = (buys + sells) > 0 ? buys / (buys + sells) : 0.5;
+        const momentumBoost = Math.max(-10, Math.min(20, num(t.priceChange24h) / 10));
+        const viralityRank = analysis.score + Math.min(20, turnover * 3) + (buyRatio - 0.5) * 20 + momentumBoost;
+        return { token: t, analysis, viralityRank };
+      })
       .sort((a, b) => {
         const recRank = r => (r === "BUY" ? 2 : r === "HOLD" ? 1 : 0);
         const recDiff = recRank(b.analysis.recommendation) - recRank(a.analysis.recommendation);
         if (recDiff !== 0) return recDiff;
         const recentDiff = Number(recentCycleMints.has(a.token.mint)) - Number(recentCycleMints.has(b.token.mint));
         if (recentDiff !== 0) return recentDiff;
-        return b.analysis.score - a.analysis.score || num(b.token.volume24h) - num(a.token.volume24h) || num(b.token.liquidity) - num(a.token.liquidity);
+        return b.viralityRank - a.viralityRank || num(b.token.volume24h) - num(a.token.volume24h);
       });
     const eligible = ranked.filter(r => r.analysis.recommendation === "BUY");
     const pool = eligible.length ? eligible : ranked.filter(r => r.analysis.score >= 55);
@@ -942,19 +952,27 @@ function executePaperExit(position, requestedQty, source = "manual") {
 function evaluateRiskExits() {
   const cfg = db.portfolio_config;
   const stopLoss = Math.abs(num(cfg.stop_loss, 0.15));
-  const takeProfit = Math.abs(num(cfg.take_profit, 0.30));
+  const takeProfit = Math.abs(num(cfg.take_profit, 0.45));
   const results = [];
   for (const pos of openPositions().slice()) {
     const token = findToken(pos.mint);
     const marketPrice = num(token?.priceSol);
     if (!(marketPrice > 0)) continue; // Never trigger an exit from stale or missing market data.
+    const prevPeak = num(pos.peak_price, num(pos.entry_price, marketPrice));
+    if (marketPrice > prevPeak) {
+      update("positions", p => p.id === pos.id, { peak_price: marketPrice });
+      pos.peak_price = marketPrice;
+    }
     const cost = num(pos.sol_invested) * (num(pos.qty) / (num(pos.original_qty) || num(pos.qty) || 1));
     if (!(cost > 0)) continue;
     const marketValue = num(pos.qty) * marketPrice;
     const pnlPct = (marketValue - cost) / cost;
+    const peakPrice = Math.max(prevPeak, marketPrice);
+    const drawdownFromPeak = peakPrice > 0 ? (peakPrice - marketPrice) / peakPrice : 0;
     let reason = null;
     if (stopLoss > 0 && pnlPct <= -stopLoss) reason = "stop_loss";
     else if (takeProfit > 0 && pnlPct >= takeProfit) reason = "take_profit";
+    else if (pnlPct >= 0.20 && drawdownFromPeak >= 0.10) reason = "trailing_stop";
     if (!reason) continue;
 
     const result = executePaperExit(pos, pos.qty, reason);
@@ -1098,7 +1116,7 @@ const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
 const OPENBOT_JARVIS_AGENT = { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" };
 const OPENBOT_MAX_MESSAGE_CHARS = 4000;
 const OPENBOT_RATE_LIMIT_COOLDOWN_MS = 60 * 60 * 1000;
-const OPENBOT_MIN_CYCLE_GAP_MS = 4.5 * 60 * 1000;
+const OPENBOT_MIN_CYCLE_GAP_MS = 2 * 60 * 1000;
 
 const OPENBOT_TRADING_AGENTS = [
   { id:"agent-aee2f660-49d0-416f-976d-d637bd41e14f", name:"Wallet Hunter", role:"wallet_hunter" },
@@ -1196,14 +1214,74 @@ function handleOpenBotCycleResult(message) {
   if (message.status === "failed") return failOpenBotCycle(cycle, message.error || "OpenBot delivery failed.");
   finalizeOpenBotCycle(cycle);
 }
+async function fetchWebAndXIntelligence(token) {
+  const socials = { x: [], telegram: [], websites: [], boosts: 0 };
+  let xMentions = 0;
+  let webSummary = null;
+  try {
+    const dex = await fetchDex(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(token.mint)}`);
+    const pairs = Array.isArray(dex?.pairs) ? dex.pairs : [];
+    const primary = pairs[0];
+    if (primary?.info) {
+      socials.websites = (primary.info.websites || []).map(w => w.url).filter(Boolean).slice(0, 2);
+      for (const s of (primary.info.socials || [])) {
+        if (s.type === "twitter" && s.url) socials.x.push(s.url);
+        if (s.type === "telegram" && s.url) socials.telegram.push(s.url);
+      }
+    }
+    socials.boosts = pairs.reduce((sum, p) => sum + num(p.boosts?.active), 0);
+  } catch {}
+  try {
+    const query = encodeURIComponent(`site:x.com "${token.symbol || ""}" OR "${token.mint.slice(0, 10)}" solana`);
+    const resp = await fetch(`https://html.duckduckgo.com/html/?q=${query}`, {
+      headers: { "User-Agent": "SolanaHive/2.0", "Accept": "text/html" },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (resp.ok) {
+      const html = await resp.text();
+      const matches = html.match(/result__a/g);
+      xMentions = matches ? matches.length : 0;
+    }
+  } catch {}
+  try {
+    const ddg = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(`${token.name || token.symbol} solana`)}&format=json&no_html=1`, {
+      signal: AbortSignal.timeout(3500),
+    });
+    if (ddg.ok) {
+      const data = await ddg.json();
+      if (data?.AbstractText) webSummary = String(data.AbstractText).slice(0, 180);
+    }
+  } catch {}
+
+  const liq = Math.max(num(token.liquidity), 1);
+  const turnover = num(token.volume24h) / liq;
+  const buys = num(token.txns24h?.buys), sells = num(token.txns24h?.sells);
+  const buyRatio = (buys + sells) > 0 ? buys / (buys + sells) : 0.5;
+  let viralityScore = 30;
+  if (socials.x.length) viralityScore += 20;
+  if (socials.telegram.length) viralityScore += 10;
+  if (socials.websites.length) viralityScore += 5;
+  if (socials.boosts > 0) viralityScore += Math.min(15, socials.boosts * 3);
+  if (xMentions > 0) viralityScore += Math.min(15, xMentions * 3);
+  if (turnover >= 2) viralityScore += Math.min(15, Math.round(turnover));
+  if (buyRatio > 0.52) viralityScore += 5;
+  viralityScore = Math.min(100, viralityScore);
+
+  const recommendation = viralityScore >= 60 ? "BUY" : viralityScore >= 40 ? "HOLD" : "REJECT";
+  const findings = `Web & X Scout: virality ${viralityScore}/100 | X links: ${socials.x.length}, TG: ${socials.telegram.length}, boosts: ${socials.boosts}, X search hits: ${xMentions}, turnover: ${turnover.toFixed(1)}x${webSummary ? ` | ${webSummary}` : ""}`;
+  return { viralityScore, socials, xMentions, webSummary, recommendation, findings };
+}
+
 async function buildEnrichedCandidate(token) {
   const analysis = analyseToken(token);
-  const [secRes, chartRes] = await Promise.allSettled([
+  const [secRes, chartRes, webRes] = await Promise.allSettled([
     marketData.getSecurity(token.mint),
     marketData.getChart(token.mint, "1h"),
+    fetchWebAndXIntelligence(token),
   ]);
   const sec = secRes.status === "fulfilled" && secRes.value && secRes.value.status !== "unavailable" ? secRes.value : null;
   const chart = chartRes.status === "fulfilled" && Array.isArray(chartRes.value?.candles) ? chartRes.value.candles : null;
+  const webAndX = webRes.status === "fulfilled" ? webRes.value : null;
   const recentCandles = chart ? chart.slice(-4).map(c => ({ t: c.time, o: c.open, h: c.high, l: c.low, c: c.close, v: Math.round(c.volume) })) : null;
   return {
     mint: token.mint, name: token.name, symbol: token.symbol,
@@ -1221,6 +1299,14 @@ async function buildEnrichedCandidate(token) {
       topHoldersPct: sec.topHoldersPct,
       lpLockedPct: sec.lpLockedPct,
       risks: Array.isArray(sec.risks) ? sec.risks.slice(0, 4).map(r => r.name || r) : [],
+    } : null,
+    webAndX: webAndX ? {
+      viralityScore: webAndX.viralityScore,
+      xLinks: webAndX.socials.x,
+      telegramLinks: webAndX.socials.telegram,
+      boosts: webAndX.socials.boosts,
+      xSearchHits: webAndX.xMentions,
+      summary: webAndX.findings,
     } : null,
     recentCandles1h: recentCandles,
     deterministicAnalysis: { score: analysis.score, recommendation: analysis.recommendation, profile: analysis.profile, flags: analysis.flags },
@@ -1252,6 +1338,23 @@ async function startOpenBotDecisionCycle(mint) {
   if (!token || !(num(token.priceSol)>0)) throw Object.assign(new Error("Token is not in the fresh verified market cache."), { status:404 });
   const candidate = await buildEnrichedCandidate(token);
   const cycle = { id:crypto.randomUUID(), mint, status:"awaiting-specialists", phase:"specialists", createdAt:now(), updatedAt:now(), votes:[], candidate };
+  if (candidate.webAndX) {
+    const wx = candidate.webAndX;
+    const wxDecision = {
+      id: Date.now() + Math.floor(Math.random() * 10000),
+      mint,
+      agent: "Web & X Scout",
+      findings: wx.summary,
+      confidence: wx.viralityScore / 100,
+      recommendation: wx.viralityScore >= 60 ? "BUY" : "HOLD",
+      source: "web-x-scout",
+      cycleId: cycle.id,
+      created_at: now(),
+    };
+    db.decisions.push(wxDecision);
+    broadcastDecision(wxDecision);
+    logAgentChat("Web & X Scout", wx.summary, "analysis", mint);
+  }
   const roles = {
     wallet_hunter:"Assess top-holder concentration and security/audit wallet fields when supplied; vote HOLD (not REJECT) if detailed wallet-cohort tracing is unavailable and no red flags appear.",
     rug_detector:"Evaluate RugCheck security, mint/freeze authority, LP lock, and audit fields. Vote BUY if authorities are disabled or no rug flags exist; REJECT only on confirmed rug/authority/concentration red flags.",
@@ -1259,7 +1362,7 @@ async function startOpenBotDecisionCycle(mint) {
     execution_trader:"Assess liquidity, volume, txns, and deterministic score for a PAPER entry; vote BUY when execution friction is acceptable.",
     risk_manager:"Identify genuine severe risks (confirmed rug flags, <$15k liquidity, extreme crash/spike). Vote HOLD or BUY when market and security metrics are acceptable; do not REJECT solely for missing optional feeds.",
     strategy_analyst:"Judge strategy fit using supplied market metrics, txns, and deterministic score.",
-    social_intelligence:"Assess social evidence when supplied; otherwise vote HOLD (not REJECT) and note unavailable.",
+    social_intelligence:"Assess social evidence and virality using candidate.webAndX (X links, boosts, X search hits, viralityScore) when supplied; vote BUY on strong virality, otherwise HOLD.",
     technical_analyst:"Assess momentum, price/volume, txns, and recentCandles1h when supplied; vote BUY on constructive flow.",
     token_scout:"Assess discovery quality across Jupiter/GeckoTerminal/DexScreener feeds (all valid Solana feeds, not only Pump.fun). Vote BUY on liquid, active tokens."
   };
