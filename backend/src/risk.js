@@ -1,8 +1,8 @@
 export const RISK_LIMITS = Object.freeze({
-  maxRiskPerTradePct: 0.005,
-  maxDailyLossPct: 0.03,
-  maxWeeklyLossPct: 0.07,
-  maxExposurePct: 0.25,
+  maxRiskPerTradePct: 0.04,
+  maxDailyLossPct: 0.15,
+  maxWeeklyLossPct: 0.30,
+  maxExposurePct: 0.75,
   maxPositions: 5,
   maxConsecutiveLosses: 3,
   cooldownMs: 60 * 60 * 1000,
@@ -95,7 +95,7 @@ export function sizePaperTrade({ requested, portfolio = {}, positions = [], ledg
   const effectiveLossPct = stopLossPct + 0.115;
   const riskSizedAmount = state.maxRiskPerTrade / effectiveLossPct;
   const exposureRemaining = Math.max(0, state.maxExposure - state.openExposure);
-  const configuredAllocation = initialBalance * Math.min(0.25, Math.max(0, number(portfolio.max_alloc, 0.1)));
+  const configuredAllocation = initialBalance * Math.min(0.25, Math.max(0, number(portfolio.max_alloc, 0.2)));
   const maxAmount = Math.max(0, Math.min(balance, riskSizedAmount, exposureRemaining, configuredAllocation));
   const amount = Math.max(0, Math.min(number(requested, maxAmount), maxAmount));
   return { ...state, stopLossPct, effectiveLossPct, riskSizedAmount, maxAmount, amount,

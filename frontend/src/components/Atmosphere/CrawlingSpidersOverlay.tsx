@@ -39,7 +39,7 @@ export function CrawlingSpidersOverlay() {
     };
     window.addEventListener('resize', onResize);
 
-    const tints = ['#00e5ff', '#b87dff', '#00ff88'];
+    const tints = ['#a855f7', '#c084fc', '#9333ea'];
     const spiders: Spider[] = Array.from({ length: 4 }, (_, i) => {
       const angle = (Math.PI * 2 * i) / 4 + Math.random() * 0.6;
       const speed = 0.45 + Math.random() * 0.35;
