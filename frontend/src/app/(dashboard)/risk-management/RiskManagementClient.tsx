@@ -80,6 +80,8 @@ export default function RiskManagementClient() {
   })), [positions]);
 
   const toggleTrading = async () => {
+    const action = riskStatus?.tradingPaused ? 'resume new paper entries' : 'pause all new paper entries';
+    if (!window.confirm(`Confirm you want to ${action}? Existing paper positions will not be liquidated.`)) return;
     setControlBusy(true);
     setControlError(null);
     try {
