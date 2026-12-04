@@ -179,6 +179,10 @@ class ApiClient {
     return this.request<Token[]>('/tokens');
   }
 
+  async getSolUsdQuote(): Promise<{ symbol: string; usd: number; updatedAt: string; source: string }> {
+    return this.request<{ symbol: string; usd: number; updatedAt: string; source: string }>('/market/sol-price');
+  }
+
   async getScannerStatus(): Promise<ScannerStatus> {
     return this.request<ScannerStatus>('/scanner/status');
   }
