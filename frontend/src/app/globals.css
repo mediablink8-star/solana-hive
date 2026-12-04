@@ -1927,3 +1927,13 @@ body {
  .hive-page-content .hive-settings-page .grid{grid-template-columns:minmax(0,1fr)}
  .hive-page-content .hive-strategy-lab-page [role="tablist"]{overflow-x:auto;white-space:nowrap}
 }
+
+
+.hive-page-content .hive-settings-page>.settings-page-heading{
+ padding:20px 22px;border:1px solid rgba(183,139,239,.2);border-radius:13px;
+ background:radial-gradient(ellipse at 92% 8%,rgba(153,93,222,.13),transparent 40%),linear-gradient(125deg,rgba(24,17,37,.97),rgba(10,8,16,.98))
+}
+.hive-page-content .hive-settings-page input[readonly]{
+ cursor:default;opacity:.76;border-style:dashed;color:#b8acc8
+}
+@media(max-width:760px){.hive-page-content .hive-settings-page>.settings-page-heading{padding:15px}}
