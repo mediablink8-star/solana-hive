@@ -92,7 +92,7 @@ export default function SettingsClient() {
 
   return (
     <div className="hive-settings-page space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="settings-page-heading flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Settings</h1>
             <p className="text-hive-textDim mt-1">Configure your trading terminal preferences</p>
@@ -517,7 +517,9 @@ function SettingInput({ label, value, type, step, min, max, readonly, disabled }
       <input
         type={type || 'text'}
         value={value}
-        onChange={() => {}}
+        readOnly={true}
+        aria-readonly="true"
+        title="This value is displayed from the current configuration; editing is not connected to a saved setting."
         step={step}
         min={min}
         max={max}
