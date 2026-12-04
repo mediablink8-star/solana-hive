@@ -46,7 +46,7 @@ function PositionRow({
   };
 
   const handleClose = () => {
-    onClose(position.id);
+    if (window.confirm(`Close the entire ${token?.symbol || position.mint.slice(0, 8)} paper position?`)) onClose(position.id);
   };
 
   return (
@@ -93,6 +93,7 @@ function PositionRow({
         <div className="flex items-center justify-end gap-2">
           <button
             onClick={handlePartialExit}
+            aria-label={`Close half of ${token?.symbol || position.mint}`}
             disabled={isThisPositionLoading}
             className={clsx(
               'glass px-3 py-1.5 rounded-lg border border-hive-border/50 hover:border-yellow/50 hover:text-yellow transition-colors text-xs font-medium flex items-center gap-1',
@@ -107,6 +108,7 @@ function PositionRow({
           </button>
           <button
             onClick={handleClose}
+            aria-label={`Close entire ${token?.symbol || position.mint} paper position`}
             disabled={isThisPositionLoading}
             className={clsx(
               'glass px-3 py-1.5 rounded-lg border border-hive-border/50 hover:border-red/50 hover:text-red transition-colors text-xs font-medium flex items-center gap-1',
@@ -122,7 +124,7 @@ function PositionRow({
 }
 
 export default function OpenPositionsClient() {
-  const { positions, portfolioConfig, refetch } = usePortfolio();
+  const { positions, portfolioConfig, refetch, partialExit } = usePortfolio();
   const { tokens } = useTokens();
   const [partialExitState, setPartialExitState] = useState<{ loading: boolean; positionId?: number; error?: string; success?: boolean }>({ loading: false });
 
@@ -136,7 +138,6 @@ export default function OpenPositionsClient() {
   const handlePartialExit = async (positionId: number, qty: number) => {
     setPartialExitState({ loading: true, positionId });
     try {
-      const { partialExit } = await import('@/hooks/useApi').then(m => m.usePortfolio());
       const result = await partialExit(positionId, qty);
       if (result?.ok) {
         setPartialExitState({ loading: false, positionId, success: true });
@@ -153,7 +154,6 @@ export default function OpenPositionsClient() {
   const handleClose = async (positionId: number) => {
     setPartialExitState({ loading: true, positionId });
     try {
-      const { partialExit } = await import('@/hooks/useApi').then(m => m.usePortfolio());
       // Close entire position
       const position = positions.find(p => p.id === positionId);
       if (position) {
@@ -172,7 +172,7 @@ export default function OpenPositionsClient() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="hive-open-positions-page space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -189,6 +189,9 @@ export default function OpenPositionsClient() {
           </button>
         </div>
       </div>
+
+      {partialExitState.error && <div role="alert" className="rounded-xl border border-red/30 bg-red/5 p-3 text-sm text-red">Position action failed: {partialExitState.error}</div>}
+      {partialExitState.success && <div role="status" className="rounded-xl border border-green/30 bg-green/5 p-3 text-sm text-green">Paper position update recorded. Portfolio data is refreshing.</div>}
 
       {/* Summary Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">

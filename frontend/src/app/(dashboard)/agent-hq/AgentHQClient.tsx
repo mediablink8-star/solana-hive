@@ -54,10 +54,10 @@ function AgentCard({ agent, decisions, busy, onToggle }: {
         <p className="text-[10px] uppercase tracking-wider text-hive-textDim">Current activity</p>
         <p className="mt-1 break-words text-xs text-hive-text">{agent.currentTask || agent.latestFindings || 'Waiting for assignment'}</p>
       </div>
-      <div className="flex items-center justify-between gap-2"><span className="text-[10px] text-hive-textDim">{running ? 'Agent running' : 'Agent stopped'}</span>
+      <div className="flex items-center justify-between gap-2"><span className="text-[10px] text-hive-textDim">{running ? 'Agent is active' : 'Agent is idle'}</span>
         <ControlButton tone={running ? 'red' : 'green'} disabled={busy} onClick={() => onToggle(agent)}>
           {busy ? <RefreshCw size={14} className="animate-spin"/> : running ? <Square size={14}/> : <Play size={14}/>}
-          {busy ? 'PLEASE WAIT' : running ? 'STOP TEAM' : 'START TEAM'}
+          {busy ? 'PLEASE WAIT' : running ? 'STOP AGENT' : 'START AGENT'}
         </ControlButton>
       </div>
     </div>
@@ -84,6 +84,7 @@ export default function AgentHQClient() {
     finally { setRefreshing(false); }
   };
   const toggle = async (agent: Agent) => {
+    if (agent.status !== 'idle' && !window.confirm(`Stop ${agent.name}? This stops its agent process; it does not close paper positions.`)) return;
     setBusyId(agent.id); setError(''); setMessage('');
     try {
       if (agent.status === 'idle') await startAgent(agent.id); else await stopAgent(agent.id);
@@ -92,6 +93,7 @@ export default function AgentHQClient() {
     finally { setBusyId(null); }
   };
   const bulk = async (start: boolean) => {
+    if (!start && !window.confirm('Stop all agents? Existing paper positions will remain open.')) return;
     setBulkBusy(true); setError(''); setMessage('');
     try {
       if (start) await startAllAgents(); else await stopAllAgents();
@@ -122,7 +124,7 @@ export default function AgentHQClient() {
     finally { setBulkBusy(false); }
   };
 
-  return <div className="space-y-5">
+  return <div className="hive-agent-hq-page space-y-5">
     <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
       <div><div className="mb-2 flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-cyan"><Activity size={14}/> Hive operations</div>
         <h1 className="text-gradient-cyan font-display text-3xl font-bold lg:text-4xl">Agent Control</h1>

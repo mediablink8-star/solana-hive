@@ -24,6 +24,17 @@ export default function TokenScannerClient() {
   const [showUnknown, setShowUnknown] = useState(false);
   const [paperTradeState, setPaperTradeState] = useState<{ loading: boolean; error?: string; success?: boolean }>({ loading: false });
   const [screeningState, setScreeningState] = useState<{ loading: boolean; error?: string; success?: boolean }>({ loading: false });
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+
+  const copyMintAddress = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.');
+      await navigator.clipboard.writeText(selectedToken?.mint || '');
+      setCopyState('copied');
+    } catch {
+      setCopyState('error');
+    }
+  };
 
   const filteredTokens = useMemo(() => {
     let result = tokens;
@@ -92,6 +103,7 @@ export default function TokenScannerClient() {
 
   const handlePaperTrade = async () => {
     if (!selectedToken || paperTradeState.loading || selectedToken.marketDataStatus === 'awaiting_market_data' || selectedToken.liquidity == null || !(Number(selectedToken.priceSol) > 0)) return;
+    if (!window.confirm(`Open a 0.1 SOL paper position in ${selectedToken.symbol || 'this token'}? This records a simulated entry only; no real wallet or on-chain transaction is involved.`)) return;
     
     setPaperTradeState({ loading: true, error: undefined, success: undefined });
     
@@ -129,7 +141,7 @@ export default function TokenScannerClient() {
   }), [tokens]);
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
+    <div className="hive-token-scanner-page space-y-6 animate-fade-in-up">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 stagger-children">
         <div>
@@ -464,14 +476,15 @@ export default function TokenScannerClient() {
                   <code className="flex-1 text-hive-text text-sm font-mono glass-subtle px-3 py-2 rounded-lg border border-hive-border/50 truncate">
                     {selectedToken.mint}
                   </code>
-                  <button className="w-10 h-10 rounded-lg glass flex items-center justify-center text-hive-textMuted hover:text-cyan transition-colors"
-                          onClick={() => navigator.clipboard.writeText(selectedToken.mint)}>
+                  <button type="button" aria-label="Copy mint address" title={copyState === 'copied' ? 'Copied' : 'Copy mint address'} className="w-10 h-10 rounded-lg glass flex items-center justify-center text-hive-textMuted hover:text-cyan transition-colors"
+                          onClick={copyMintAddress}>
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <rect x="9" y="9" width="13" height="13" rx="2" ry="2" strokeWidth="1.5" />
                       <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </button>
                 </div>
+                {copyState !== 'idle' && <p role="status" className={`mt-2 text-xs ${copyState === 'copied' ? 'text-green' : 'text-red'}`}>{copyState === 'copied' ? 'Mint address copied.' : 'Could not access clipboard. Copy the address manually.'}</p>}
               </GlassCard>
 
               <div className="flex gap-3 pt-2">
@@ -510,7 +523,7 @@ export default function TokenScannerClient() {
                   {paperTradeState.loading && 'Processing...'}
                 </button>
               </div>
-              <p className="px-1 pt-2 text-[10px] text-hive-textDim">Queues this verified candidate to nine OpenBot specialists; Jarvis synthesizes the reports. Paper-only safety gates remain in force.</p>
+              <p className="px-1 pt-2 text-[10px] text-hive-textDim">Opens a simulated 0.1 SOL paper position directly through the backend. Use Run screening to dispatch the token to the OpenBot team for analysis.</p>
             </div>
           </div>
         </div>

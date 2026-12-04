@@ -214,7 +214,7 @@ export default function TokenIntelligencePage() {
   }, [namedTokens, selectedMint]);
 
   return (
-    <div className="space-y-6">
+    <div className="hive-token-intelligence-page space-y-6">
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Token Intelligence</h1>

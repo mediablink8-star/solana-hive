@@ -80,6 +80,8 @@ export default function RiskManagementClient() {
   })), [positions]);
 
   const toggleTrading = async () => {
+    const action = riskStatus?.tradingPaused ? 'resume new paper entries' : 'pause all new paper entries';
+    if (!window.confirm(`Confirm you want to ${action}? Existing paper positions will not be liquidated.`)) return;
     setControlBusy(true);
     setControlError(null);
     try {
@@ -94,7 +96,7 @@ export default function RiskManagementClient() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="hive-risk-management-page space-y-6">
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Risk Management</h1>

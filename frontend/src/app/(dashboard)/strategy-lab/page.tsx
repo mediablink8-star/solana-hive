@@ -58,9 +58,11 @@ function StrategyCard({ strategy, onClick }: { strategy: typeof STRATEGY_TEMPLAT
 export default function StrategyLabPage() {
   const { wsConnected } = useWebSocket();
   const [activeTab, setActiveTab] = useState('builder');
+  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
+  const selectedStrategy = STRATEGY_TEMPLATES.find((strategy) => strategy.id === selectedTemplate) || null;
 
   return (
-    <div className="space-y-6">
+    <div className="hive-strategy-lab-page space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Strategy Lab</h1>
@@ -97,7 +99,8 @@ export default function StrategyLabPage() {
           {activeTab === 'builder' && (
             <div className="space-y-6">
               <div>
-                <h3 className="font-semibold text-hive-text mb-4">Visual Strategy Builder</h3>
+                <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold text-hive-text">Strategy Builder</h3><span className="text-xs font-mono text-hive-textDim">PREVIEW · NOT CONNECTED</span></div>
+                {selectedStrategy && <div className="glass rounded-xl p-4 border border-purple/30"><p className="text-xs font-mono uppercase tracking-wider text-purple">Selected template</p><p className="mt-1 text-lg font-semibold text-hive-text">{selectedStrategy.name}</p><p className="mt-1 text-sm text-hive-textDim">{selectedStrategy.description}</p><div className="flex flex-wrap gap-2 mt-3">{selectedStrategy.tags.map(tag => <span key={tag} className="text-xs px-2 py-1 rounded-full border border-hive-border/50 text-hive-textDim">{tag}</span>)}</div></div>}
                 <div className="glass rounded-xl p-8 border border-hive-border/50 text-center">
                   <svg className="w-16 h-16 mx-auto mb-4 text-hive-textDim" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <rect x="3" y="3" width="7" height="7" rx="1" strokeWidth="1.5" />
@@ -106,8 +109,8 @@ export default function StrategyLabPage() {
                     <rect x="14" y="14" width="7" height="7" rx="1" strokeWidth="1.5" />
                     <line x1="6.5" y1="6.5" x2="17.5" y2="17.5" strokeWidth="1.5" strokeDasharray="4" />
                   </svg>
-                  <p className="text-hive-textDim text-lg">Drag-and-drop strategy builder</p>
-                  <p className="text-hive-textDim text-sm mt-2">Connect indicators, logic gates, and execution nodes</p>
+                  <p className="text-hive-textDim text-lg">Strategy builder preview</p>
+                  <p className="text-hive-textDim text-sm mt-2">Visual strategy editing is not connected to a strategy engine yet. No strategy can be saved or deployed here.</p>
                   <button className="mt-4 px-6 py-2 bg-gradient-to-r from-cyan to-purple rounded-lg font-medium text-hive-bg">
                     Open Builder
                   </button>
@@ -156,23 +159,10 @@ export default function StrategyLabPage() {
                   </div>
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="glass rounded-xl p-4 text-center">
-                  <p className="text-2xl font-bold font-mono text-gradient-cyan">0.00%</p>
-                  <p className="text-hive-textDim text-xs">Total Return</p>
-                </div>
-                <div className="glass rounded-xl p-4 text-center">
-                  <p className="text-2xl font-bold font-mono text-green">0.00%</p>
-                  <p className="text-hive-textDim text-xs">Max Drawdown</p>
-                </div>
-                <div className="glass rounded-xl p-4 text-center">
-                  <p className="text-2xl font-bold font-mono text-cyan">0.00</p>
-                  <p className="text-hive-textDim text-xs">Sharpe Ratio</p>
-                </div>
-                <div className="glass rounded-xl p-4 text-center">
-                  <p className="text-2xl font-bold font-mono text-hive-text">0</p>
-                  <p className="text-hive-textDim text-xs">Total Trades</p>
-                </div>
+              <div className="glass rounded-xl border border-hive-border/50 p-5">
+                <p className="text-xs font-mono uppercase tracking-wider text-hive-textDim">Backtest status</p>
+                <p className="mt-2 text-sm text-hive-text">No backtest has been run.</p>
+                <p className="mt-1 text-xs text-hive-textDim">Performance metrics will appear here only after a real historical simulation is implemented and completed.</p>
               </div>
             </div>
           )}
@@ -180,7 +170,7 @@ export default function StrategyLabPage() {
           {activeTab === 'templates' && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {STRATEGY_TEMPLATES.map((strategy) => (
-                <StrategyCard key={strategy.id} strategy={strategy} onClick={() => setActiveTab('builder')} />
+                <StrategyCard key={strategy.id} strategy={strategy} onClick={() => { setSelectedTemplate(strategy.id); setActiveTab('builder'); }} />
               ))}
             </div>
           )}
@@ -193,7 +183,7 @@ export default function StrategyLabPage() {
                   <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" strokeWidth="1.5" />
                 </svg>
                 <p className="text-hive-textDim text-lg">No strategies deployed</p>
-                <p className="text-hive-textDim text-sm mt-2">Deploy a strategy from the builder or templates</p>
+                <p className="text-hive-textDim text-sm mt-2">Strategy deployment is not connected. This area will populate only from persisted backend strategies.</p>
               </div>
             </div>
           )}

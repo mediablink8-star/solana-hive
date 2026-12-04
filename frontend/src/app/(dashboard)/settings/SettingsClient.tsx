@@ -91,8 +91,8 @@ export default function SettingsClient() {
   };
 
   return (
-    <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="hive-settings-page space-y-6">
+        <div className="settings-page-heading flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Settings</h1>
             <p className="text-hive-textDim mt-1">Configure your trading terminal preferences</p>
@@ -101,14 +101,15 @@ export default function SettingsClient() {
 
         <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 overflow-hidden">
           <div className="flex flex-col lg:flex-row">
-            <div className="lg:w-52 border-r border-hive-border/50 p-4">
-              <nav className="space-y-1" role="navigation" aria-label="Settings sections">
+            <div className="lg:w-52 min-w-0 border-b lg:border-b-0 lg:border-r border-hive-border/50 p-3 lg:p-4">
+              <nav className="flex flex-row lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0" role="navigation" aria-label="Settings sections">
                 {sections.map((section) => (
                   <button
                     key={section.id}
                     onClick={() => setActiveSection(section.id)}
+                    aria-pressed={activeSection === section.id}
                     className={clsx(
-                      'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all duration-200',
+                      'w-auto lg:w-full shrink-0 flex items-center gap-2 lg:gap-3 px-3 py-2.5 rounded-xl text-left transition-all duration-200',
                       activeSection === section.id
                         ? 'bg-gradient-to-r from-cyan/10 to-purple/10 text-cyan border border-cyan/30 shadow-glow-cyan'
                         : 'text-hive-textDim hover:text-hive-text hover:bg-hive-bgCardHover/50'
@@ -120,7 +121,7 @@ export default function SettingsClient() {
                 ))}
               </nav>
               
-              <div className="mt-8 pt-6 border-t border-hive-border/50">
+              <div className="mt-3 lg:mt-8 pt-3 lg:pt-6 border-t border-hive-border/50">
                 <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-hive-bgCardHover/50 border border-hive-border/50">
                   <span className={`w-2 h-2 rounded-full ${wsConnected ? 'bg-green animate-pulse' : 'bg-red'}`} />
                   <span className={`text-xs font-mono ${wsConnected ? 'text-green' : 'text-red'}`}>
@@ -130,7 +131,7 @@ export default function SettingsClient() {
               </div>
             </div>
 
-            <div className="flex-1 p-6 lg:p-8 overflow-y-auto">
+            <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
               {renderSection()}
             </div>
           </div>
@@ -153,7 +154,7 @@ function GeneralSettings() {
           <div className="space-y-3">
             <InfoRow label="Application" value="SOLANA HIVE Trading Terminal" />
             <InfoRow label="Version" value="2.0.0" />
-            <InfoRow label="Build Date" value={new Date().toLocaleDateString()} />
+            <InfoRow label="Frontend session" value="Browser runtime" />
             <InfoRow label="Mode" value="Paper Trading Only" highlight />
             <InfoRow label="Live Trading" value="DISABLED" />
           </div>
@@ -517,11 +518,12 @@ function SettingInput({ label, value, type, step, min, max, readonly, disabled }
       <input
         type={type || 'text'}
         value={value}
-        onChange={() => {}}
+        readOnly={true}
+        aria-readonly="true"
+        title="This value is displayed from the current configuration; editing is not connected to a saved setting."
         step={step}
         min={min}
         max={max}
-        readOnly={readonly}
         disabled={disabled}
         className={`w-full bg-hive-bgCardHover/50 rounded-xl px-4 py-3 text-hive-text placeholder-hive-textDim border border-hive-border/50 focus:outline-none focus:border-cyan/50 ${readonly ? 'bg-hive-bg/50 text-hive-textDim' : ''} ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
       />

@@ -16,6 +16,8 @@ export default function ValidationProgressClient() {
   const [errors, setErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const refresh = useCallback(async () => {
     const tasks = await Promise.allSettled([
@@ -41,6 +43,7 @@ export default function ValidationProgressClient() {
       else nextErrors.push(`${labels[index]}: ${result.reason instanceof Error ? result.reason.message : 'request failed'}`);
     });
     setErrors(nextErrors);
+    setLastUpdated(new Date());
     setLoading(false);
   }, []);
 
@@ -62,13 +65,13 @@ export default function ValidationProgressClient() {
   const scannerLabel = scanner?.status === 'healthy' ? 'HEALTHY' : scanner?.status === 'scanning' ? 'SCANNING' : scanner?.status === 'error' ? 'ERROR' : 'WAITING';
 
   return (
-    <div className="space-y-6">
+    <div className="hive-validation-page space-y-6">
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">System Validation</h1>
           <p className="mt-1 text-hive-textDim">Live backend checks and persisted trading records — no synthetic milestones</p>
         </div>
-        <label className="flex items-center gap-2 text-sm text-hive-textDim"><input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} /> Auto-refresh · 15s</label>
+        <div className="flex flex-wrap items-center gap-3"><span className="text-[10px] font-mono text-hive-textDim">{lastUpdated ? `UPDATED ${lastUpdated.toLocaleTimeString()}` : 'WAITING FOR DATA'}</span><button type="button" onClick={async () => { setRefreshing(true); try { await refresh(); } finally { setRefreshing(false); } }} disabled={refreshing} className="rounded-lg border border-hive-border/50 px-3 py-2 text-sm text-hive-text disabled:opacity-50">{refreshing ? 'Refreshing…' : 'Refresh checks'}</button><label className="flex items-center gap-2 text-sm text-hive-textDim"><input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} /> Auto-refresh · 15s</label></div>
       </header>
 
       {errors.length > 0 && <div className="rounded-xl border border-red/30 p-4 text-sm text-red space-y-1">{errors.map((error) => <p key={error}>{error}</p>)}</div>}

@@ -29,6 +29,8 @@ export default function WalletClient() {
   const [reconciliation, setReconciliation] = useState<PortfolioReconciliation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -38,6 +40,7 @@ export default function WalletClient() {
       ]);
       setPortfolio(portfolioData);
       setReconciliation(ledgerData);
+      setLastUpdated(new Date());
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load paper wallet data');
@@ -61,7 +64,7 @@ export default function WalletClient() {
   const ledger = useMemo(() => reconciliation?.ledger || [], [reconciliation]);
 
   return (
-    <div className="space-y-6">
+    <div className="hive-paper-wallet-page space-y-6">
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Paper Wallet</h1>
@@ -69,8 +72,9 @@ export default function WalletClient() {
         </div>
         <div className="flex items-center gap-3">
           <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">PAPER ONLY</span>
+          <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-hive-textDim">{lastUpdated ? `UPDATED ${lastUpdated.toLocaleTimeString()}` : 'WAITING FOR DATA'}</span>
           <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-hive-textDim">REST POLLING · 15S</span>
-          <button onClick={() => void refresh()} className="px-3 py-2 rounded-lg border border-hive-border/50 text-sm text-hive-text">Refresh</button>
+          <button type="button" onClick={async () => { setRefreshing(true); try { await refresh(); } finally { setRefreshing(false); } }} disabled={refreshing} className="px-3 py-2 rounded-lg border border-hive-border/50 text-sm text-hive-text disabled:opacity-50">{refreshing ? 'Refreshing…' : 'Refresh'}</button>
         </div>
       </header>
 
