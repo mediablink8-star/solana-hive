@@ -122,7 +122,7 @@ export default function AgentHQClient() {
     finally { setBulkBusy(false); }
   };
 
-  return <div className="space-y-5">
+  return <div className="hive-agent-hq-page space-y-5">
     <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
       <div><div className="mb-2 flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-cyan"><Activity size={14}/> Hive operations</div>
         <h1 className="text-gradient-cyan font-display text-3xl font-bold lg:text-4xl">Agent Control</h1>
