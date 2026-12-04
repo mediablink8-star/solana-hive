@@ -340,8 +340,10 @@ function selectSharedAgentCycleToken(tokens) {
         // Anti-top-buying: penalize tokens already up >120% in 24h without strong (>52%) active buy pressure
         const overextendedPenalty = change24h > 120 && buyRatio < 0.52 ? -35 : 0;
         const sweetSpotMomentum = change24h >= 5 && change24h <= 95 ? 12 : Math.max(-10, Math.min(10, change24h / 12));
-        const viralityRank = analysis.score + Math.min(20, turnover * 3) + (buyRatio - 0.5) * 30 + sweetSpotMomentum + overextendedPenalty;
-        return { token: t, analysis, viralityRank, overextendedPenalty };
+        const isNewLaunchPair = isNewPair(t) || String(t.source || "").includes("GeckoTerminal");
+        const newPairBoost = isNewLaunchPair ? 18 : 0;
+        const viralityRank = analysis.score + Math.min(20, turnover * 3) + (buyRatio - 0.5) * 30 + sweetSpotMomentum + newPairBoost + overextendedPenalty;
+        return { token: t, analysis, viralityRank, overextendedPenalty, isNewLaunchPair };
       })
       .filter(r => r.overextendedPenalty === 0)
       .sort((a, b) => {
@@ -352,8 +354,12 @@ function selectSharedAgentCycleToken(tokens) {
         if (recentDiff !== 0) return recentDiff;
         return b.viralityRank - a.viralityRank || num(b.token.volume24h) - num(a.token.volume24h);
       });
+    const newPairPool = ranked.filter(r => r.isNewLaunchPair && r.analysis.score >= 55);
     const eligible = ranked.filter(r => r.analysis.recommendation === "BUY");
-    const pool = eligible.length ? eligible : ranked.filter(r => r.analysis.score >= 55);
+    // Alternate between newly launched pairs (even slots) and top viral runners (odd slots)
+    const pool = (slot % 2 === 0 && newPairPool.length)
+      ? newPairPool
+      : (eligible.length ? eligible : ranked.filter(r => r.analysis.score >= 55));
     if (pool.length === 0) return null;
     sharedAgentCycleMint = pool[slot % Math.min(pool.length, 6)].token.mint;
     sharedAgentCycleSlot = slot;

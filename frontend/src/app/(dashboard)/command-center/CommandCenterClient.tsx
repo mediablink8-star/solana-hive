@@ -21,7 +21,97 @@ const EMPTY:Telemetry={snapshots:[],events:[],metrics:null,agentStats:[],scanner
 
 function Status({value}:{value:string}){return <span className={'hc-status hc-'+value.toLowerCase()}><i/>{value.toUpperCase()}</span>}
 
-function Line({values}:{values:number[]}){if(values.length<2)return <div className="hc-empty">WAITING FOR REAL PORTFOLIO SNAPSHOTS</div>;const lo=Math.min(...values),hi=Math.max(...values),range=hi-lo||1;const pts=values.map((v,i)=>[8+i/(values.length-1)*284,78-(v-lo)/range*62]);const path=pts.map((p,i)=>(i?'L':'M')+p[0]+' '+p[1]).join(' ');return <svg viewBox="0 0 300 88" preserveAspectRatio="none" className="hc-line"><defs><linearGradient id="hc-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#ad7aff" stopOpacity=".4"/><stop offset="1" stopColor="#ad7aff" stopOpacity="0"/></linearGradient></defs>{[20,42,64].map(y=><line key={y} x1="8" x2="292" y1={y} y2={y} stroke="#ffffff16" strokeDasharray="3 5"/>)}<path d={path+' L 292 84 L 8 84 Z'} fill="url(#hc-area)"/><path d={path} fill="none" stroke="#c39bff" strokeWidth="2.2"/><circle cx={pts[pts.length-1][0]} cy={pts[pts.length-1][1]} r="3" fill="#e1caff"/></svg>}
+function AdvancedPerformanceChart({ snapshots, solUsd, initialBalance }: { snapshots: Snapshot[]; solUsd: number | null; initialBalance: number }) {
+  const [range, setRange] = useState<'1H' | '6H' | '24H' | 'ALL'>('ALL');
+  const [unit, setUnit] = useState<'SOL' | 'USD'>('SOL');
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const filtered = useMemo(() => {
+    const nowMs = Date.now();
+    const cutoff = range === '1H' ? nowMs - 3600000 : range === '6H' ? nowMs - 6 * 3600000 : range === '24H' ? nowMs - 24 * 3600000 : 0;
+    const pts = snapshots
+      .map(s => ({ ts: Date.parse(s.ts || ''), val: s.equity ?? (s.balance + (s.pnl || 0)) }))
+      .filter(p => Number.isFinite(p.ts) && Number.isFinite(p.val) && p.ts >= cutoff);
+    return pts.length >= 2 ? pts : snapshots.map(s => ({ ts: Date.parse(s.ts || ''), val: s.equity ?? (s.balance + (s.pnl || 0)) })).filter(p => Number.isFinite(p.val));
+  }, [snapshots, range]);
+
+  const mul = unit === 'USD' && solUsd ? solUsd : 1;
+  const values = filtered.map(p => p.val * mul);
+  const baseline = initialBalance * mul;
+
+  if (values.length < 2) {
+    return <div className="hc-empty" style={{ padding: '44px 16px' }}>WAITING FOR REAL PORTFOLIO SNAPSHOTS</div>;
+  }
+
+  const lo = Math.min(...values, baseline) * 0.995;
+  const hi = Math.max(...values, baseline) * 1.005;
+  const span = hi - lo || 1;
+  const W = 640, H = 200, padL = 56, padR = 14, padT = 14, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const pts = values.map((v, i) => ({
+    x: padL + (i / (values.length - 1)) * plotW,
+    y: padT + plotH - ((v - lo) / span) * plotH,
+    v,
+    ts: filtered[i].ts,
+  }));
+  const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const baseY = padT + plotH - ((baseline - lo) / span) * plotH;
+  const activePt = hoverIdx !== null && pts[hoverIdx] ? pts[hoverIdx] : pts[pts.length - 1];
+  const delta = activePt.v - baseline;
+  const deltaPct = baseline > 0 ? (delta / baseline) * 100 : 0;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 4 }}>
+          {(['1H', '6H', '24H', 'ALL'] as const).map(tf => (
+            <button key={tf} type="button" onClick={() => setRange(tf)} style={{ padding: '3px 8px', fontSize: 10, fontFamily: 'JetBrains Mono, monospace', borderRadius: 5, border: `1px solid ${range === tf ? '#a855f7' : 'rgba(168,85,247,0.2)'}`, background: range === tf ? 'rgba(168,85,247,0.22)' : 'rgba(12,8,22,0.7)', color: range === tf ? '#f3e8ff' : '#8b82a3', cursor: 'pointer' }}>{tf}</button>
+          ))}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}>
+          <span style={{ color: delta >= 0 ? '#c084fc' : '#ff718d' }}>
+            {unit === 'USD' ? `$${activePt.v.toFixed(2)}` : `${activePt.v.toFixed(4)} SOL`} ({delta >= 0 ? '+' : ''}{deltaPct.toFixed(2)}%)
+          </span>
+          <div style={{ display: 'flex', gap: 4 }}>
+            {(['SOL', 'USD'] as const).map(u => (
+              <button key={u} type="button" disabled={u === 'USD' && !solUsd} onClick={() => setUnit(u)} style={{ padding: '3px 7px', fontSize: 10, borderRadius: 5, border: `1px solid ${unit === u ? '#c084fc' : 'rgba(168,85,247,0.2)'}`, background: unit === u ? 'rgba(192,132,252,0.2)' : 'transparent', color: unit === u ? '#f5efff' : '#7a7191', cursor: u === 'USD' && !solUsd ? 'not-allowed' : 'pointer' }}>{u}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="hc-line" style={{ width: '100%', height: 200 }} onMouseLeave={() => setHoverIdx(null)}>
+        <defs>
+          <linearGradient id="hc-area-adv" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="#a855f7" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="#a855f7" stopOpacity="0.0" />
+          </linearGradient>
+        </defs>
+        {[0, 0.5, 1].map((t, idx) => {
+          const y = padT + plotH * (1 - t);
+          const val = lo + span * t;
+          return (
+            <g key={idx}>
+              <line x1={padL} x2={W - padR} y1={y} y2={y} stroke="rgba(168,85,247,0.14)" strokeDasharray="3 5" />
+              <text x={padL - 6} y={y + 3} textAnchor="end" fill="#7c7394" fontSize="9" fontFamily="JetBrains Mono, monospace">
+                {unit === 'USD' ? `$${val.toFixed(0)}` : val.toFixed(2)}
+              </text>
+            </g>
+          );
+        })}
+        <line x1={padL} x2={W - padR} y1={baseY} y2={baseY} stroke="rgba(192,132,252,0.35)" strokeDasharray="4 4" />
+        <path d={`${path} L ${(W - padR).toFixed(1)} ${(padT + plotH).toFixed(1)} L ${padL} ${(padT + plotH).toFixed(1)} Z`} fill="url(#hc-area-adv)" />
+        <path d={path} fill="none" stroke="#c084fc" strokeWidth="2.4" />
+        {hoverIdx !== null && <line x1={activePt.x} x2={activePt.x} y1={padT} y2={padT + plotH} stroke="rgba(216,180,254,0.45)" strokeDasharray="2 3" />}
+        <circle cx={activePt.x} cy={activePt.y} r="4.5" fill="#e9d5ff" stroke="#9333ea" strokeWidth="2" />
+        {pts.map((p, i) => (
+          <rect key={i} x={p.x - plotW / pts.length / 2} y={padT} width={Math.max(6, plotW / pts.length)} height={plotH} fill="transparent" onMouseEnter={() => setHoverIdx(i)} />
+        ))}
+        <text x={padL} y={H - 6} fill="#7c7394" fontSize="9" fontFamily="JetBrains Mono, monospace">{Number.isFinite(pts[0].ts) ? new Date(pts[0].ts).toLocaleTimeString() : ''}</text>
+        <text x={W - padR} y={H - 6} textAnchor="end" fill="#c084fc" fontSize="9" fontFamily="JetBrains Mono, monospace">{Number.isFinite(activePt.ts) ? new Date(activePt.ts).toLocaleTimeString() : 'LIVE'}</text>
+      </svg>
+    </div>
+  );
+}
 
 function Panel({icon:Icon,title,meta,children,className=''}:{icon:React.ElementType,title:string,meta?:string,children:React.ReactNode,className?:string}){return <section className={'hc-panel '+className}><header><span><Icon size={15}/></span><b>{title}</b><small>{meta}</small></header>{children}</section>}
 
@@ -32,6 +122,7 @@ export default function CommandCenterClient(){
  const [tele,setTele]=useState<Telemetry>(EMPTY),[selected,setSelected]=useState<string|null>(null),[error,setError]=useState('');
  useEffect(()=>{let alive=true;const load=async()=>{const r=await Promise.allSettled([api.getSnapshots(),api.getEvents(80),api.getPerformanceMetrics(),api.getAgentPerformance(),api.getScannerStatus(),api.getSystemReadiness()] as const);if(!alive)return;const t={...EMPTY};if(r[0].status==='fulfilled')t.snapshots=r[0].value;if(r[1].status==='fulfilled')t.events=r[1].value;if(r[2].status==='fulfilled')t.metrics=r[2].value;if(r[3].status==='fulfilled')t.agentStats=r[3].value;if(r[4].status==='fulfilled')t.scanner=r[4].value;if(r[5].status==='fulfilled')t.ready=r[5].value;setTele(t);const fails=r.filter(x=>x.status==='rejected').length;setError(fails===6?'Backend telemetry unavailable':fails?fails+' telemetry source(s) unavailable':'');};void load();const id=window.setInterval(()=>void load(),15000);return()=>{alive=false;window.clearInterval(id);};},[]);
  const active=agents.filter(a=>a.status!=='idle'),open=positions.filter(p=>p.status==='open'),priced=open.filter(p=>p.mark_status==='available'&&typeof p.market_value==='number'&&p.unrealized_pnl!=null),unreal=priced.reduce((s,p)=>s+(p.unrealized_pnl||0),0),invested=open.reduce((s,p)=>s+(p.sol_invested||0),0),marketValue=priced.reduce((s,p)=>s+(p.market_value||0),0),equity=config&&priced.length===open.length?config.balance+marketValue:null;
+ const solUsd=tokens.find(t=>typeof t.solUsd==='number'&&t.solUsd>0)?.solUsd??null;
  const history=tele.snapshots.map(s=>s.equity??(s.balance+(s.pnl||0))).filter(Number.isFinite),selectedAgent=agents.find(a=>a.id===selected);
  const buckets=useMemo(()=>{const a=Array(12).fill(0);decisions.forEach(d=>{const i=11-Math.floor((Date.now()-new Date(d.created_at).getTime())/300000);if(i>=0&&i<12)a[i]++;});return a;},[decisions]),barMax=Math.max(1,...buckets);
 
@@ -40,7 +131,7 @@ export default function CommandCenterClient(){
   <div className="wallet-home-top"><span className="wallet-home-brand"><i>◈</i> SOLANA HIVE <em>AGENT WALLET</em></span><span className="wallet-home-network"><i/> SOLANA · PAPER MODE</span></div>
   <div className="wallet-home-label">TOTAL PAPER PORTFOLIO VALUE <span>◉ LIVE DATA</span></div>
   <div className="wallet-home-balance">{equity==null?'—':fmt(equity,4)} <small>SOL</small></div>
-  <div className="wallet-home-usd">USD conversion unavailable in this view</div>
+  <div className="wallet-home-usd">{equity!=null&&solUsd!=null?`$${(equity*solUsd).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})} USD · @$${solUsd.toFixed(2)}/SOL`:'Resolving live SOL/USD quote…'}</div>
   <div className="wallet-home-change"><span className={unreal>=0?'up':'down'}>{sol(unreal)} unrealized</span><span>{open.length} OPEN POSITIONS</span><span>{config?fmt(config.balance,4)+' SOL CASH':'CASH —'}</span></div>
   <div className="wallet-home-actions"><a href="/wallet"><b>↗</b> Wallet</a><a href="/token-scanner"><b>⌕</b> Discover</a><a href="/agent-hq"><b>⌘</b> Agents</a><a href="/live-chat"><b>◌</b> Comms</a></div>
   <div className="wallet-home-foot"><span><i className={ws?'connected':''}/>{ws?'LIVE CONNECTION':'POLLING CONNECTION'}</span><span>{active.length}/{agents.length} AGENTS ACTIVE</span><span>{tele.ready?.paperTradingOnly?'PAPER SAFETY VERIFIED':'SAFETY STATUS UNKNOWN'}</span></div>
@@ -56,7 +147,7 @@ export default function CommandCenterClient(){
  <div className="hc-kpis"><div className="hc-kpi purple"><small>PORTFOLIO EQUITY <Wallet size={14}/></small><strong>{equity==null?'—':fmt(equity,4)+' SOL'}</strong><span>{equity==null?'Waiting for complete fresh marks':'Paper balance + marked positions'}</span><footer>UNREALIZED P&L <b className={unreal>=0?'up':'down'}>{sol(unreal)}</b></footer></div><div className="hc-kpi cyan"><small>MARKET UNIVERSE <Radar size={14}/></small><strong>{tokens.length}</strong><span>Assets in scanner state</span><footer>SCANNER <b><Status value={tele.scanner?.status||'waiting'}/></b></footer></div><div className="hc-kpi green"><small>OPEN EXPOSURE <Zap size={14}/></small><strong>{fmt(invested,3)} SOL</strong><span>{open.length} open paper positions</span><footer>UNPRICED <b>{open.length-priced.length}</b></footer></div><div className="hc-kpi gold"><small>AGENT DECISIONS <BrainCircuit size={14}/></small><strong>{decisions.length}</strong><span>{active.length} agents non-idle</span><footer>WIN RATE <b>{tele.metrics?fmt(tele.metrics.winRate,1)+'%':'—'}</b></footer></div></div>
  <div className="hc-operational-heading"><div><small>REAL-TIME OPERATIONS</small><h2>Inside the Hive</h2><p>Live portfolio state, agent activity, risk decisions and market intelligence.</p></div><span>REFRESHES EVERY 15 SECONDS</span></div>
  <div className="hc-grid">
- <Panel icon={LineChart} title="PORTFOLIO PERFORMANCE" meta="BACKEND SNAPSHOTS" className="hc-performance"><div className="hc-equity"><div><small>CURRENT EQUITY</small><strong>{equity==null?'—':fmt(equity,4)+' SOL'}</strong></div><b>{tele.metrics?.netROI==null?'ROI —':fmt(tele.metrics.netROI,2)+'% ROI'}</b></div><Line values={history}/><div className="hc-axis"><span>{tele.snapshots[0]?.ts?new Date(tele.snapshots[0].ts).toLocaleTimeString():'NO HISTORY'}</span><span>{history.length} REAL SNAPSHOTS</span><span>{tele.snapshots.length?new Date(tele.snapshots[tele.snapshots.length-1].ts).toLocaleTimeString():'WAITING'}</span></div><div className="hc-stats">{[['REALIZED P&L',sol(tele.metrics?.totalRealizedPnl)],['MAX DRAWDOWN',tele.metrics?fmt(tele.metrics.maxDrawdown,2)+'%':'—'],['PROFIT FACTOR',tele.metrics?fmt(tele.metrics.profitFactor,2):'—'],['CLOSED TRADES',tele.metrics?.totalTrades??'—']].map(([k,v])=><div key={k}><small>{k}</small><b>{v}</b></div>)}</div></Panel>
+ <Panel icon={LineChart} title="PORTFOLIO PERFORMANCE" meta="INTERACTIVE TERMINAL CHART" className="hc-performance"><div className="hc-equity"><div><small>CURRENT EQUITY</small><strong>{equity==null?'—':fmt(equity,4)+' SOL'}</strong></div><b>{tele.metrics?.netROI==null?'ROI —':fmt(tele.metrics.netROI,2)+'% ROI'}</b></div><AdvancedPerformanceChart snapshots={tele.snapshots} solUsd={solUsd} initialBalance={config?.initial_balance??15.55}/><div className="hc-stats">{[['REALIZED P&L',sol(tele.metrics?.totalRealizedPnl)],['MAX DRAWDOWN',tele.metrics?fmt(tele.metrics.maxDrawdown,2)+'%':'—'],['PROFIT FACTOR',tele.metrics?fmt(tele.metrics.profitFactor,2):'—'],['CLOSED TRADES',tele.metrics?.totalTrades??'—']].map(([k,v])=><div key={k}><small>{k}</small><b>{v}</b></div>)}</div></Panel>
  <Panel icon={Activity} title="AGENT DECISION VELOCITY" meta="12 × 5 MIN WINDOWS" className="hc-velocity"><div className="hc-velocity-total"><strong>{decisions.length}</strong><small>DECISIONS IN LOCAL FEED</small></div><div className="hc-bars">{buckets.map((v,i)=><div key={i}><i style={{height:Math.max(3,v/barMax*100)+'%'}}/><small>{i+1}</small></div>)}</div><div className="hc-verdict-counts"><span>BUY <b>{decisions.filter(d=>d.recommendation==='BUY').length}</b></span><span>HOLD <b>{decisions.filter(d=>d.recommendation==='HOLD').length}</b></span><span>REJECT <b>{decisions.filter(d=>d.recommendation==='REJECT').length}</b></span></div></Panel>
  <Panel icon={BrainCircuit} title="LIVE HIVE TOPOLOGY" meta="SELECT AN AGENT" className="hc-topology"><div className="hc-map"><SpiderHive onNodeClick={node=>setSelected(node.id)}/></div>{selectedAgent&&<div className="hc-selected"><b>{selectedAgent.name}</b><span>{selectedAgent.currentTask||selectedAgent.latestFindings||selectedAgent.role}</span><Status value={selectedAgent.status}/><button onClick={()=>setSelected(null)}>×</button></div>}<div className="hc-map-legend"><span>● ACTIVE / EXECUTING</span><span>● ANALYZING</span><span>● IDLE</span><small>BACKEND AGENT REGISTRY</small></div></Panel>
  <Panel icon={Bot} title="AGENT OPERATIONS" meta={agents.length+' REGISTERED'} className="hc-agents"><div className="hc-agent-counts"><div><b>{active.length}</b><small>ACTIVE</small></div><div><b>{agents.length-active.length}</b><small>STANDING BY</small></div><div><b>{tele.agentStats.length}</b><small>PERFORMANCE RECORDS</small></div></div><div className="hc-agent-list">{agents.length?agents.map(a=>{const stat=tele.agentStats.find(s=>s.agent===a.name||s.agent===a.id);return <button key={a.id} onClick={()=>setSelected(selected===a.id?null:a.id)} className={selected===a.id?'selected':''}><i>{a.name.slice(0,1)}</i><span><b>{a.name}</b><small>{a.currentTask||a.role}</small></span><label>{stat?fmt(stat.avgReturnAfterFees,1)+'%':'—'}<small>AVG RETURN</small></label><Status value={a.status}/></button>}):<p className="hc-empty">No agents returned by backend.</p>}</div></Panel>
