@@ -61,7 +61,7 @@ export default function WalletClient() {
   const ledger = useMemo(() => reconciliation?.ledger || [], [reconciliation]);
 
   return (
-    <div className="space-y-6">
+    <div className="hive-paper-wallet-page space-y-6">
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Paper Wallet</h1>
