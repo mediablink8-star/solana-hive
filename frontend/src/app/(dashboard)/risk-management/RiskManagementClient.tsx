@@ -94,7 +94,7 @@ export default function RiskManagementClient() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="hive-risk-management-page space-y-6">
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <h1 className="text-gradient-cyan font-display font-bold text-3xl lg:text-4xl">Risk Management</h1>
