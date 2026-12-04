@@ -39,12 +39,15 @@ export interface OpenBotMessage {
   status: 'queued' | 'sending' | 'completed' | 'failed';
   answer: string | null;
   error: string | null;
+  retrying?: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface OpenBotBridgeHealth {
   configured: boolean;
+  relayConfigured?: boolean;
+  chatConfigured?: boolean;
   connected: boolean;
   lastSeenAt: string | null;
 }
@@ -110,15 +113,15 @@ export interface RugCheckSecurityReport {
   tokenProgram?: string;
   mintAuthorityDisabled?: boolean | null;
   freezeAuthorityDisabled?: boolean | null;
-  topHoldersPercentage?: number;
-  holderCount?: number;
-  liquidityUsd?: number;
+  topHoldersPercentage?: number | null;
+  holderCount?: number | null;
+  liquidityUsd?: number | null;
   insiderNetworksDetected?: number;
   tokenMetaMutable?: boolean | null;
   creatorTokenCount?: number;
   tokenExtensions?: string[];
   markets?: Array<{ marketType?: string; lpLockedPct?: number }>;
-  risks?: Array<{ name: string; level: 'danger' | 'warn' | 'info'; description?: string }>;
+  risks?: Array<{ name: string; level: string; description?: string }>;
 }
 
 export interface TokenChartResponse {
@@ -131,6 +134,8 @@ export interface TokenChartResponse {
   poolName?: string;
   poolAddress?: string;
   updatedAt?: string;
+  unavailable?: boolean;
+  lastError?: string;
 }
 
 class ApiClient {
@@ -192,6 +197,14 @@ class ApiClient {
 
   async getTokenScore(mint: string) {
     return this.request<{ mint: string; score: number; breakdown: any; timestamp: string }>(`/score/${mint}`);
+  }
+
+  async getTokenSecurity(mint: string): Promise<{ security: RugCheckSecurityReport }> {
+    return this.request<{ security: RugCheckSecurityReport }>(`/score/${encodeURIComponent(mint)}/security`);
+  }
+
+  async getTokenChart(mint: string, timeframe: string): Promise<TokenChartResponse> {
+    return this.request<TokenChartResponse>(`/chart/${encodeURIComponent(mint)}?tf=${encodeURIComponent(timeframe)}`);
   }
 
   // Agents
@@ -352,33 +365,35 @@ class ApiClient {
     durableStorageConfirmed: boolean;
   }> {
     try {
-      const [health, agents] = await Promise.all([
-        this.request<{ status: string; time: string; durableStorageConfirmed?: boolean }>('/health'),
+      const [health, agents, bridge] = await Promise.all([
+        this.request<{ status: string; durableStorageConfirmed?: boolean }>('/health'),
         this.request<{ id: string; name: string; role: string; status: string }[]>('/agents'),
+        this.getOpenBotHealth().catch(() => ({ configured:false, connected:false, lastSeenAt:null })),
       ]);
-      let bridgeReady = false;
-      try {
-        const bridge = await this.getOpenBotHealth();
-        bridgeReady = bridge.configured && bridge.connected;
-      } catch {
-        bridgeReady = false;
-      }
       return {
-        paperTradingOnly: true,
-        liveExecutionEnabled: false,
-        agentRuntime: agents.length > 0 ? 'BACKEND_REGISTRY' : 'NOT_CONFIGURED',
-        externalAgentBridgeConfigured: bridgeReady,
-        durableStorageConfirmed: health.durableStorageConfirmed === true,
+        paperTradingOnly:true,
+        liveExecutionEnabled:false,
+        agentRuntime:agents.length > 0 ? 'BACKEND_REGISTRY' : 'NOT_CONFIGURED',
+        externalAgentBridgeConfigured:bridge.configured && bridge.connected,
+        durableStorageConfirmed:health.durableStorageConfirmed === true,
       };
     } catch {
       return {
-        paperTradingOnly: true,
-        liveExecutionEnabled: false,
-        agentRuntime: 'UNKNOWN',
-        externalAgentBridgeConfigured: false,
-        durableStorageConfirmed: false,
+        paperTradingOnly:true,
+        liveExecutionEnabled:false,
+        agentRuntime:'UNKNOWN',
+        externalAgentBridgeConfigured:false,
+        durableStorageConfirmed:false,
       };
     }
+  }
+
+  async killSwitch(): Promise<{ ok:boolean; tradingPaused:boolean }> {
+    return this.request('/risk/kill-switch', { method:'POST' });
+  }
+
+  async resumePaperTrading(): Promise<{ ok:boolean; tradingPaused:boolean }> {
+    return this.request('/risk/resume', { method:'POST' });
   }
 
   async getRiskStatus(): Promise<RiskStatus> {
@@ -386,44 +401,27 @@ class ApiClient {
       return await this.request<RiskStatus>('/risk/status');
     } catch {
       return {
-        totalExposurePct: 0,
-        positionCount: 0,
-        maxPositions: 5,
-        maxAllocPct: 0,
-        stopLossPct: 15,
-        takeProfitPct: 30,
-        breached: true,
-        breachedRules: ['Risk status unavailable; paper trading is blocked'],
-        canOpenTrade: false,
-        tradingPaused: true,
-        maxRiskPerTrade: null,
-        dailyLossLimitSol: null,
-        dailyNetPnl: null,
-        weeklyLossLimitSol: null,
-        weeklyNetPnl: null,
-        openExposure: 0,
-        maxExposure: 0,
-        blockedReasons: ['Risk status unavailable; paper trading is blocked'],
+        totalExposurePct:0,
+        positionCount:0,
+        maxPositions:5,
+        maxAllocPct:50,
+        stopLossPct:15,
+        takeProfitPct:30,
+        breached:true,
+        breachedRules:['Authoritative backend risk status unavailable'],
+        canOpenTrade:false,
+        tradingPaused:true,
+        maxRiskPerTrade:null,
+        dailyLossLimitSol:null,
+        dailyNetPnl:null,
+        weeklyLossLimitSol:null,
+        weeklyNetPnl:null,
+        openExposure:0,
+        maxExposure:0,
+        blockedReasons:['Risk status unavailable; entries must remain blocked'],
       };
     }
   }
-
-  async resumePaperTrading(): Promise<{ ok: boolean }> {
-    return this.request<{ ok: boolean }>('/resume-paper-trading', { method: 'POST' });
-  }
-
-  async killSwitch(): Promise<{ ok: boolean }> {
-    return this.request<{ ok: boolean }>('/kill-switch', { method: 'POST' });
-  }
-
-  async getTokenSecurity(mint: string): Promise<{ security: RugCheckSecurityReport }> {
-    return this.request<{ security: RugCheckSecurityReport }>(`/score/${mint}/security`);
-  }
-
-  async getTokenChart(mint: string, timeframe: string): Promise<TokenChartResponse> {
-    return this.request<TokenChartResponse>(`/chart/${mint}?tf=${timeframe}`);
-  }
-
 }
 
 export const api = new ApiClient();

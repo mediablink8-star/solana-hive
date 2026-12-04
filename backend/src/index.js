@@ -1,11 +1,17 @@
 import express from "express";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
-import { evaluateRiskState, sizePaperTrade } from "./risk.js";
+import { classifyDeliveryResult, isCurrentDeliveryAttempt, isLeaseCurrent, isLeaseExpired, parseAgentVote, validateAgentRoster } from "./openbot-safety.js";
+import { evaluateRiskState } from "./risk.js";
+import { commitPaperTradePlan, preparePaperTrade } from "./paper-trade-safety.js";
+import { createMarketData } from "./market-data.js";
+import { mountMarketDataRoutes } from "./market-data-routes.js";
+import { buildOpenBotHealth } from "./openbot-health.js";
 
 const app = express();
+const marketData = createMarketData();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "256kb" }));
 
@@ -26,9 +32,24 @@ app.use((req, res, next) => {
 const DATA_DIR = process.env.DATA_DIR || process.cwd();
 mkdirSync(DATA_DIR, { recursive: true });
 const DB_FILE = process.env.DB_FILE || path.join(DATA_DIR, "solana_hive.json");
-// Paper trading stays disabled until the operator confirms that this data path is persistent.
-const durableStorageConfirmed = process.env.PERSISTENT_STORAGE_CONFIRMED === "1"
-  && Boolean(process.env.DATA_DIR || process.env.DB_FILE);
+const storageWritable = (() => {
+  const probeFile = DB_FILE + ".storage-probe";
+  const probeValue = crypto.randomUUID();
+  try {
+    writeFileSync(probeFile, probeValue, { flag:"wx", mode:0o600 });
+    const verified = readFileSync(probeFile, "utf8") === probeValue;
+    unlinkSync(probeFile);
+    return verified;
+  } catch (error) {
+    try { if (existsSync(probeFile)) unlinkSync(probeFile); } catch {}
+    console.error("Persistent storage write probe failed:", error.message);
+    return false;
+  }
+})();
+// This explicit operator attestation is required because a successful filesystem write
+// cannot prove that a hosting provider's disk survives service restarts/redeploys.
+const durableStorageConfirmed =
+  process.env.SOLANA_HIVE_PERSISTENT_STORAGE_CONFIRMED === "true" && storageWritable;
 const now = () => new Date().toISOString();
 const num = (v, fallback = 0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
 const round = (v, places = 9) => Number(Number(v).toFixed(places));
@@ -48,7 +69,7 @@ const defaultAgents = [
 function freshDb() {
   return {
     agents: defaultAgents, messages: [], events: [], tokens: [], positions: [], decisions: [],
-    portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.5, max_trade_sol:0.5, stop_loss:0.15, take_profit:0.3 },
+    portfolio_config: { id:1, balance:1, initial_balance:1, max_positions:5, max_alloc:0.5, max_trade_sol:0.5, stop_loss:0.15, take_profit:0.3, trading_paused:true },
     ledger: [], heartbeat: [], downtime: [], snapshots: [],
     openbot_messages: [], openbot_cycles: [], openbot_relay: { lastSeenAt: null, rateLimitedUntil: null },
     experiment: { id:1, start_time:now() }
@@ -78,10 +99,13 @@ function loadDb() {
   }
 }
 let db = loadDb();
-function saveDb() {
+function persistDbState(state) {
   const temp = DB_FILE + ".tmp";
-  writeFileSync(temp, JSON.stringify(db, null, 2), { mode: 0o600 });
+  writeFileSync(temp, JSON.stringify(state, null, 2), { mode:0o600 });
   renameSync(temp, DB_FILE);
+}
+function saveDb() {
+  persistDbState(db);
 }
 // Rate-limit failures are persisted so a Render restart cannot immediately repeat them.
 const lastStartupRateLimit = db.openbot_cycles.filter(item => /HTTP 429|requests in the last hour/i.test(item.error || "")).sort((a,b) => Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || ""))[0];
@@ -269,25 +293,6 @@ async function runAgentCycle(agent, token) {
     // Broadcast decision
     broadcastDecision(decision);
     
-    // If Execution Trader recommends BUY, submit through the risk-checked paper executor.
-    if (agent.role === "execution_trader" && recommendation === "BUY") {
-      if (openPositions().length < db.portfolio_config.max_positions) {
-        logAgentChat(agent.name, `Executing paper trade for ${token.symbol}...`, "trade", token.mint);
-        update("agents", a => a.id === agent.id, { status: "executing", currentTask: `Executing trade for ${token.symbol}`, lastActivity: now() });
-        broadcastAgentStatus(agent.id, "executing", `Executing trade for ${token.symbol}`);
-        
-        const result = executePaperTrade(token, "agent-consensus");
-        if (result.executed) {
-          logAgentChat(agent.name, `✅ Paper trade executed: ${result.qty.toFixed(4)} ${token.symbol} (${result.amount.toFixed(4)} SOL)`, "trade", token.mint);
-        } else {
-          logAgentChat(agent.name, `Paper trade blocked by risk checks: ${result.reason}`, "warning", token.mint);
-        }
-        
-        update("agents", a => a.id === agent.id, { status: "idle", currentTask: null, lastActivity: now() });
-        broadcastAgentStatus(agent.id, "idle", null);
-      }
-    }
-    
     saveDb();
     return decision;
   } catch (e) {
@@ -306,9 +311,27 @@ let sharedAgentCycleMint = null;
 function selectSharedAgentCycleToken(tokens) {
   const slot = Math.floor(Date.now() / AGENT_CYCLE_INTERVAL);
   if (slot !== sharedAgentCycleSlot || !sharedAgentCycleMint) {
-    const ordered = [...tokens].sort((a, b) => b.liquidity - a.liquidity || a.mint.localeCompare(b.mint));
-    if (ordered.length === 0) return null;
-    sharedAgentCycleMint = ordered[slot % ordered.length].mint;
+    const openMints = new Set(openPositions().map(p => p.mint));
+    const recentCycleMints = new Set(
+      db.openbot_cycles
+        .filter(c => Date.now() - Date.parse(c.createdAt || "") < 30 * 60 * 1000)
+        .map(c => c.mint)
+    );
+    const ranked = [...tokens]
+      .filter(t => num(t.priceSol) > 0 && !openMints.has(t.mint))
+      .map(t => ({ token: t, analysis: analyseToken(t) }))
+      .sort((a, b) => {
+        const recRank = r => (r === "BUY" ? 2 : r === "HOLD" ? 1 : 0);
+        const recDiff = recRank(b.analysis.recommendation) - recRank(a.analysis.recommendation);
+        if (recDiff !== 0) return recDiff;
+        const recentDiff = Number(recentCycleMints.has(a.token.mint)) - Number(recentCycleMints.has(b.token.mint));
+        if (recentDiff !== 0) return recentDiff;
+        return b.analysis.score - a.analysis.score || num(b.token.volume24h) - num(a.token.volume24h) || num(b.token.liquidity) - num(a.token.liquidity);
+      });
+    const eligible = ranked.filter(r => r.analysis.recommendation === "BUY");
+    const pool = eligible.length ? eligible : ranked.filter(r => r.analysis.score >= 55);
+    if (pool.length === 0) return null;
+    sharedAgentCycleMint = pool[slot % Math.min(pool.length, 5)].token.mint;
     sharedAgentCycleSlot = slot;
   }
   return tokens.find(token => token.mint === sharedAgentCycleMint) || null;
@@ -319,17 +342,18 @@ function selectSharedAgentCycleToken(tokens) {
 let openBotAutoRunInterval = null;
 function startAgentAutoRun(agentId) {
   if (!db.agents.some(agent => agent.id === agentId)) return false;
+  if (!process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32 || !openBotRelayConnected()) return false;
   if (Date.parse(db.openbot_relay.rateLimitedUntil || "") > Date.now()) return false;
   for (const agent of db.agents) {
     update("agents", item => item.id === agent.id, { status:"active", autoRun:true, lastActivity:now() });
     broadcastAgentStatus(agent.id, "active");
   }
   if (!openBotAutoRunInterval) {
-    const queueCycle = () => {
-      const candidates = freshTokens().filter(token => num(token.liquidity) > 10000);
+    const queueCycle = async () => {
+      const candidates = freshTokens().filter(token => num(token.liquidity) >= 15000 && num(token.volume24h) >= 5000);
       const token = selectSharedAgentCycleToken(candidates);
       if (!token) return;
-      try { startOpenBotDecisionCycle(token.mint); }
+      try { await startOpenBotDecisionCycle(token.mint); }
       catch (error) { recordEvent("openbot_decision_cycle_blocked", { mint:token.mint, reason:error.message }); console.warn("OpenBot paper decision cycle could not start:", error.message); }
     };
     queueCycle();
@@ -704,37 +728,70 @@ async function scanTokens() {
   scannerStatus.status = "scanning";
   scannerStatus.lastStartedAt = now();
   scannerStatus.lastError = null;
-  let pairs = [], source = "GeckoTerminal", primaryError = null;
-  try {
-    pairs = await scanGeckoTerminal();
-    if (!pairs.length) throw new Error("No Solana pools created in the last 24 hours were returned by GeckoTerminal");
-  } catch (error) {
-    primaryError = error;
-    console.warn("GeckoTerminal new-pair feed unavailable; trying DexScreener recent pairs:", error.message);
-    source = "DexScreener";
+  let pairs = [], sources = [];
+  const errors = [];
+
+  const [geckoRes, jupiterRes] = await Promise.allSettled([
+    scanGeckoTerminal(),
+    scanJupiter(),
+  ]);
+
+  if (geckoRes.status === "fulfilled" && geckoRes.value.length) {
+    pairs.push(...geckoRes.value);
+    sources.push("GeckoTerminal");
+  } else if (geckoRes.status === "rejected") {
+    errors.push(`GeckoTerminal: ${geckoRes.reason?.message || geckoRes.reason}`);
+  }
+
+  if (jupiterRes.status === "fulfilled" && jupiterRes.value.length) {
+    const jupPairs = jupiterRes.value.filter(token =>
+      num(token.price) > 0 && num(token.priceSol) > 0 && num(token.liquidity) > 0
+    );
+    pairs.push(...jupPairs);
+    if (jupPairs.length) sources.push("Jupiter");
+  } else if (jupiterRes.status === "rejected") {
+    errors.push(`Jupiter: ${jupiterRes.reason?.message || jupiterRes.reason}`);
+  }
+
+  if (!pairs.length) {
     try {
-      pairs = await scanDexScreener();
-      if (!pairs.length) throw new Error("DexScreener returned no pairs created in the last 24 hours");
-    } catch (fallbackError) {
-      console.warn("DexScreener recent-pair feed unavailable; using Jupiter market-data fallback:", fallbackError.message);
-      source = "Jupiter fallback (not a new-launch feed)";
-      try {
-        // Jupiter restores a usable, independently priced market list during
-        // upstream new-pair outages. It is not represented as newly launched.
-        pairs = (await scanJupiter()).filter(token =>
-          num(token.price) > 0 && num(token.priceSol) > 0 && num(token.liquidity) > 0
-        ).map(token => ({ ...token, source, marketDataStatus:"verified" }));
-        if (!pairs.length) throw new Error("Jupiter returned no tokens with verified price and liquidity");
-      } catch (jupiterError) {
-        throw new Error(`All market feeds unavailable. GeckoTerminal: ${primaryError.message}. DexScreener: ${fallbackError.message}. Jupiter: ${jupiterError.message}`);
+      const dexPairs = await scanDexScreener();
+      if (dexPairs.length) {
+        pairs.push(...dexPairs);
+        sources.push("DexScreener");
       }
+    } catch (fallbackError) {
+      errors.push(`DexScreener: ${fallbackError.message}`);
     }
   }
+
+  if (!pairs.length) {
+    throw new Error(`All market feeds unavailable. ${errors.join(". ")}`);
+  }
+  const source = sources.join(" + ");
   const best = new Map();
   for (const token of pairs) {
     if (!token) continue;
     const old = best.get(token.mint);
-    if (!old || token.liquidity > old.liquidity) best.set(token.mint, token);
+    if (!old) {
+      best.set(token.mint, token);
+    } else {
+      // Merge so Jupiter audit/holderCount/organicScore enriches GeckoTerminal pool data or vice versa
+      best.set(token.mint, {
+        ...old,
+        ...token,
+        liquidity: Math.max(num(old.liquidity), num(token.liquidity)),
+        volume1h: Math.max(num(old.volume1h), num(token.volume1h)),
+        volume24h: Math.max(num(old.volume24h), num(token.volume24h)),
+        holderCount: num(token.holderCount) || num(old.holderCount) || undefined,
+        organicScore: num(token.organicScore) || num(old.organicScore) || undefined,
+        isVerified: token.isVerified ?? old.isVerified,
+        audit: token.audit || old.audit,
+        txns1h: token.txns1h || old.txns1h,
+        txns24h: token.txns24h || old.txns24h,
+        poolCreatedAt: token.poolCreatedAt || old.poolCreatedAt,
+      });
+    }
   }
   const scanned = [];
   for (const token of best.values()) {
@@ -762,47 +819,69 @@ async function scanTokens() {
   return scanned.length;
 }
 
-function executePaperTrade(token, source = "analysis", requestedAmount) {
-  const cfg = db.portfolio_config;
-  const risk = analyseToken(token);
-  const reject = reason => {
-    const result = { executed:false, status:"blocked", reason, mint:token.mint, source };
-    recordEvent("paper_trade_blocked", result);
+function executePaperTrade(token, source = "analysis") {
+  const reject = (reason, risk = null) => {
+    const result = { executed:false, status:"blocked", reason, mint:token?.mint || null, source, risk };
+    try { recordEvent("paper_trade_blocked", result); }
+    catch (error) { console.warn("Could not persist paper-trade rejection event:", error.message); }
     return result;
   };
 
-  if (risk.recommendation !== "BUY") return reject("Risk engine did not approve this token (BUY required)");
-  if (!(num(token.priceSol) > 0)) return reject("Missing valid SOL-denominated reference price");
-  if (openPositions().some(position => position.mint === token.mint)) return reject("An open paper position already exists for this token");
-  const sizing = sizePaperTrade({ requested:requestedAmount, portfolio:cfg, positions:db.positions, ledger:db.ledger, tokens:db.tokens, storageConfirmed:durableStorageConfirmed });
-  if (!sizing.canOpenTrade) return reject(sizing.blockedReasons.join("; ") || "Risk sizing did not approve this trade");
-  const amount = sizing.amount;
-  if (!(amount > 0)) return reject("Insufficient paper SOL balance");
+  if (source !== "openbot-all-agent-consensus") {
+    return reject("Only a completed, validated OpenBot consensus cycle may open a paper position");
+  }
+  if (!durableStorageConfirmed) {
+    return reject("Persistent storage is not confirmed; paper entries are disabled");
+  }
 
-  const slippageRate = 0.005;
-  const feeRate = 0.0025;
-  const execPrice = num(token.priceSol) * (1 + slippageRate);
-  const fee = amount * feeRate;
-  const qty = (amount - fee) / execPrice;
-  if (!Number.isFinite(qty) || qty <= 0) return reject("Calculated paper order quantity is invalid");
-
-  const id = Date.now() + Math.floor(Math.random() * 10000);
-  const position = {
-    id, mint:token.mint, symbol:token.symbol, qty, original_qty:qty,
-    entry_price:execPrice, sol_invested:amount, entry_fee:fee, exit_qty:0,
-    realized_pnl:0, status:"open", created_at:now()
-  };
-  cfg.balance = round(cfg.balance - amount);
-  db.positions.push(position);
-  addLedger("paper_buy", -amount, {
-    positionId:id, mint:token.mint, qty, price:execPrice, fee, slippageRate,
-    slippageCost:round(qty * (execPrice - num(token.priceSol)))
+  const analysis = analyseToken(token);
+  if (analysis.recommendation !== "BUY") return reject("Deterministic token analysis did not approve this candidate");
+  const plan = preparePaperTrade({
+    token,
+    source,
+    portfolio:db.portfolio_config,
+    positions:db.positions,
+    ledger:db.ledger,
+    tokens:freshTokens(),
+    storageConfirmed:durableStorageConfirmed,
+    now:Date.now(),
+    id:Date.now() + Math.floor(Math.random() * 10000),
   });
-  saveDb();
-  recordEvent("paper_trade_opened", { positionId:id, mint:token.mint, amount, qty, source });
-  createSnapshot();
-  const trade = { executed:true, status:"executed", mint:token.mint, positionId:id, amount, qty, source, position:publicPosition(position) };
-  broadcastTrade({ position:publicPosition(position), action:"open", agent:"Solana Hive Paper Executor", source });
+  if (!plan.ok) return reject(plan.reason, plan.risk);
+
+  // Build a detached next state. The live in-memory portfolio is not touched until
+  // the complete balance/position/ledger/event state has been atomically persisted.
+  try {
+    const nextDb = commitPaperTradePlan({
+      currentState:db,
+      plan,
+      eventId:crypto.randomUUID(),
+      createdAt:now(),
+      persist:persistDbState,
+    });
+    db = nextDb;
+  } catch (error) {
+    console.error("Paper trade persistence failed; in-memory portfolio was not changed:", error.message);
+    return reject("Paper trade was not opened because the portfolio state could not be persisted");
+  }
+
+  // Snapshot telemetry is secondary; a snapshot failure must not undo or misreport
+  // a trade whose portfolio, position and ledger have already been durably committed.
+  try { createSnapshot(); }
+  catch (error) { console.warn("Paper trade committed, but snapshot creation failed:", error.message); }
+
+  const trade = {
+    executed:true,
+    status:"executed",
+    mint:plan.position.mint,
+    positionId:plan.position.id,
+    amount:plan.amount,
+    qty:plan.position.qty,
+    source,
+    risk:plan.risk,
+    position:publicPosition(plan.position),
+  };
+  broadcastTrade({ position:publicPosition(plan.position), action:"open", agent:"Solana Hive Paper Executor", source });
   broadcastPnLUpdate();
   return trade;
 }
@@ -1014,8 +1093,9 @@ function requireApiKey(req,res,next) {
   next();
 }
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
-app.get("/health", (_req,res) => res.json({ status:"ok", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), durableStorageConfirmed, storageMode:durableStorageConfirmed ? "operator-confirmed-persistent-file" : "ephemeral-or-unconfirmed", scheduledScannerEnabled:process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1", time:now() }));
+app.get("/health", (_req,res) => res.status(storageWritable ? 200 : 503).json({ status:storageWritable ? "ok" : "degraded", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), durableStorageConfirmed, storageWritable, storageMode:durableStorageConfirmed ? "operator-confirmed-persistent" : "unconfirmed", time:now() }));
 const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
+const OPENBOT_JARVIS_AGENT = { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" };
 const OPENBOT_MAX_MESSAGE_CHARS = 4000;
 const OPENBOT_RATE_LIMIT_COOLDOWN_MS = 60 * 60 * 1000;
 const OPENBOT_MIN_CYCLE_GAP_MS = 4.5 * 60 * 1000;
@@ -1031,17 +1111,7 @@ const OPENBOT_TRADING_AGENTS = [
   { id:"agent-5e982c93-a0ff-420e-b1d6-4f6c56c265af", name:"Technical Analyst", role:"technical_analyst" },
   { id:"agent-219320a1-8849-418f-ade4-0af69aadf256", name:"Token Scout", role:"token_scout" }
 ];
-function parseAgentVote(answer) {
-  if (typeof answer !== "string") return null;
-  try {
-    const value = JSON.parse(answer.trim());
-    const recommendation = String(value.recommendation || value.decision || "").toUpperCase();
-    const confidence = Number(value.confidence);
-    const findings = String(value.findings || value.reason || "").trim();
-    if (!["BUY","HOLD","REJECT"].includes(recommendation) || !Number.isFinite(confidence) || confidence < 0 || confidence > 100 || !findings) return null;
-    return { recommendation, confidence, findings:findings.slice(0,2000) };
-  } catch { return null; }
-}
+
 function queueOpenBotCycleMessage(cycle, agent, text, stage) {
   const createdAt = now();
   const message = { id:crypto.randomUUID(), requestId:crypto.randomUUID(), cycleId:cycle.id, kind:"trade-analysis",
@@ -1074,34 +1144,46 @@ function finalizeOpenBotCycle(cycle) {
   if (!token || !(num(token.priceSol)>0)) return failOpenBotCycle(cycle, "Candidate no longer has fresh verified market data.");
   const specialists = db.openbot_messages.filter(item => item.cycleId === cycle.id && item.stage === "specialist");
   if (specialists.some(item => item.status === "failed")) return failOpenBotCycle(cycle, "At least one OpenBot specialist failed.");
-  if (!specialists.length || specialists.some(item => item.status !== "completed")) return;
-  const votes = specialists.map(item => ({ item, vote:parseAgentVote(item.answer) }));
+  if (specialists.length !== OPENBOT_TRADING_AGENTS.length) {
+    return failOpenBotCycle(cycle, "Specialist roster mismatch: expected exactly nine specialist messages.");
+  }
+  if (specialists.some(item => item.status !== "completed")) return;
+  const roster = validateAgentRoster(specialists, OPENBOT_TRADING_AGENTS);
+  if (!roster.ok) return failOpenBotCycle(cycle, roster.error);
+  const votes = roster.ordered.map(item => ({ item, vote:parseAgentVote(item.answer) }));
   if (votes.some(item => !item.vote)) return failOpenBotCycle(cycle, "A specialist response did not match the required decision schema.");
   if (cycle.phase === "specialists") {
     const summary = votes.map(({item,vote}) => ({ agent:item.agentName, role:item.role, ...vote }));
     cycle.votes = summary; cycle.phase = "jarvis"; cycle.status = "awaiting-jarvis"; cycle.updatedAt = now();
-    const candidate = { mint:token.mint, name:token.name, symbol:token.symbol, price:token.price, priceSol:token.priceSol, liquidity:token.liquidity, volume1h:token.volume1h, volume24h:token.volume24h, priceChange24h:token.priceChange24h, marketCap:token.marketCap, fdv:token.fdv, holderCount:token.holderCount, source:token.source, updated_at:token.updated_at };
-    queueOpenBotCycleMessage(cycle, { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" },
-      "You are Jarvis, the final coordinator for a PAPER-TRADING decision. Review candidate data and all nine specialist reports. Make the final decision. Risk Manager REJECT is a hard veto. Require at least 6 BUY votes out of 9, including Execution Trader, before BUY. You cannot send transactions or access wallets. Reply ONLY with JSON matching {\"decision\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"reason\":\"...\"}.\n\nCANDIDATE:\n"+JSON.stringify(candidate)+"\n\nREPORTS:\n"+JSON.stringify(summary), "jarvis");
+    const analysis = analyseToken(token);
+    const candidate = cycle.candidate || { mint:token.mint, name:token.name, symbol:token.symbol, price:token.price, priceSol:token.priceSol, liquidity:token.liquidity, volume1h:token.volume1h, volume24h:token.volume24h, priceChange24h:token.priceChange24h, marketCap:token.marketCap, fdv:token.fdv, holderCount:token.holderCount, txns1h:token.txns1h || null, txns24h:token.txns24h || null, source:token.source, deterministicScore:analysis.score, deterministicRecommendation:analysis.recommendation, updated_at:token.updated_at };
+    queueOpenBotCycleMessage(cycle, OPENBOT_JARVIS_AGENT,
+      "You are Jarvis, the final coordinator for a PAPER-TRADING decision. Review candidate data and all nine specialist reports. Make the final decision for simulated paper execution. Risk Manager REJECT is a hard veto. Require at least 4 BUY votes out of 9, including Execution Trader, before BUY. Missing optional external feeds (such as social buzz or wallet-flow history) should not block a strong liquid candidate. Reply ONLY with JSON matching {\"decision\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"reason\":\"...\"}.\n\nCANDIDATE:\n"+JSON.stringify(candidate)+"\n\nREPORTS:\n"+JSON.stringify(summary), "jarvis");
     recordEvent("openbot_decision_cycle_submitted", { cycleId:cycle.id, mint:cycle.mint, specialists:summary.length }); saveDb(); return;
   }
   if (cycle.phase !== "jarvis") return;
-  const jarvis = db.openbot_messages.find(item => item.cycleId === cycle.id && item.stage === "jarvis");
-  if (!jarvis || jarvis.status !== "completed") return;
+  const jarvisMessages = db.openbot_messages.filter(item => item.cycleId === cycle.id && item.stage === "jarvis");
+  if (jarvisMessages.length !== 1) return failOpenBotCycle(cycle, "Jarvis response is missing or duplicated.");
+  const jarvis = jarvisMessages[0];
+  if (jarvis.agentId !== OPENBOT_JARVIS_AGENT.id || jarvis.role !== OPENBOT_JARVIS_AGENT.role || jarvis.agentName !== OPENBOT_JARVIS_AGENT.name) {
+    return failOpenBotCycle(cycle, "Jarvis identity validation failed.");
+  }
+  if (jarvis.status === "failed") return failOpenBotCycle(cycle, "Jarvis delivery failed.");
+  if (jarvis.status !== "completed") return;
   const finalVote = parseAgentVote(jarvis.answer);
   if (!finalVote) return failOpenBotCycle(cycle, "Jarvis response did not match the required decision schema.");
   const veto = votes.some(({item,vote}) => item.role === "risk_manager" && vote.recommendation === "REJECT");
   const execution = votes.some(({item,vote}) => item.role === "execution_trader" && vote.recommendation === "BUY");
   const buys = votes.filter(({vote}) => vote.recommendation === "BUY").length;
   const safe = analyseToken(token).recommendation === "BUY";
-  const approved = finalVote.recommendation === "BUY" && buys >= 6 && execution && !veto && safe;
+  const approved = finalVote.recommendation === "BUY" && buys >= 4 && execution && !veto && safe;
   for (const {item,vote} of votes) {
     const d = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:item.agentName, findings:vote.findings, confidence:vote.confidence, recommendation:vote.recommendation, source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
     db.decisions.push(d); broadcastDecision(d);
   }
   const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:"Jarvis", findings:finalVote.findings, confidence:finalVote.confidence, recommendation:approved ? "BUY" : (finalVote.recommendation === "REJECT" || veto ? "REJECT" : "HOLD"), source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
   db.decisions.push(decision); broadcastDecision(decision);
-  const trade = approved ? executePaperTrade(token, "openbot-all-agent-consensus") : { executed:false, status:"not_eligible", reason:veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 6 ? "Fewer than 6 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : "Jarvis did not approve", mint:cycle.mint };
+  const trade = approved ? executePaperTrade(token, "openbot-all-agent-consensus") : { executed:false, status:"not_eligible", reason:veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 4 ? "Fewer than 4 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : "Jarvis did not approve", mint:cycle.mint };
   cycle.status = trade.executed ? "paper-traded" : "completed"; cycle.trade = trade; cycle.updatedAt = now();
   recordEvent("openbot_decision_cycle_completed", { cycleId:cycle.id, mint:cycle.mint, decision:decision.recommendation, buyVotes:buys, tradeStatus:trade.status });
   broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, votes:cycle.votes, finalVote, trade }, timestamp:now() });
@@ -1114,8 +1196,40 @@ function handleOpenBotCycleResult(message) {
   if (message.status === "failed") return failOpenBotCycle(cycle, message.error || "OpenBot delivery failed.");
   finalizeOpenBotCycle(cycle);
 }
-function startOpenBotDecisionCycle(mint) {
+async function buildEnrichedCandidate(token) {
+  const analysis = analyseToken(token);
+  const [secRes, chartRes] = await Promise.allSettled([
+    marketData.getSecurity(token.mint),
+    marketData.getChart(token.mint, "1h"),
+  ]);
+  const sec = secRes.status === "fulfilled" && secRes.value && secRes.value.status !== "unavailable" ? secRes.value : null;
+  const chart = chartRes.status === "fulfilled" && Array.isArray(chartRes.value?.candles) ? chartRes.value.candles : null;
+  const recentCandles = chart ? chart.slice(-4).map(c => ({ t: c.time, o: c.open, h: c.high, l: c.low, c: c.close, v: Math.round(c.volume) })) : null;
+  return {
+    mint: token.mint, name: token.name, symbol: token.symbol,
+    price: token.price, priceSol: token.priceSol, liquidity: token.liquidity,
+    volume1h: token.volume1h, volume24h: token.volume24h, priceChange24h: token.priceChange24h,
+    marketCap: token.marketCap, fdv: token.fdv, holderCount: token.holderCount ?? null,
+    organicScore: token.organicScore ?? null, isVerified: token.isVerified ?? null,
+    txns1h: token.txns1h || null, txns24h: token.txns24h || null,
+    poolCreatedAt: token.poolCreatedAt || null, dexId: token.dexId || null,
+    audit: token.audit || null,
+    security: sec ? {
+      score: sec.score,
+      mintAuthorityDisabled: sec.mintAuthorityDisabled,
+      freezeAuthorityDisabled: sec.freezeAuthorityDisabled,
+      topHoldersPct: sec.topHoldersPct,
+      lpLockedPct: sec.lpLockedPct,
+      risks: Array.isArray(sec.risks) ? sec.risks.slice(0, 4).map(r => r.name || r) : [],
+    } : null,
+    recentCandles1h: recentCandles,
+    deterministicAnalysis: { score: analysis.score, recommendation: analysis.recommendation, profile: analysis.profile, flags: analysis.flags },
+    source: token.source, updated_at: token.updated_at,
+  };
+}
+async function startOpenBotDecisionCycle(mint) {
   if (!process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32) throw Object.assign(new Error("OpenBot relay is not configured on the backend."), { status:503 });
+  if (!openBotRelayConnected()) throw Object.assign(new Error("OpenBot relay heartbeat is not current. Connect the local relay before starting a decision cycle."), { status:503 });
   const lastRateLimitFailure = db.openbot_cycles.filter(item => /HTTP 429|requests in the last hour/i.test(item.error || "")).sort((a,b) => Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || ""))[0];
   const storedCooldown = Date.parse(db.openbot_relay.rateLimitedUntil || "");
   const derivedCooldown = lastRateLimitFailure ? Date.parse(lastRateLimitFailure.updatedAt || "") + OPENBOT_RATE_LIMIT_COOLDOWN_MS : 0;
@@ -1136,21 +1250,21 @@ function startOpenBotDecisionCycle(mint) {
   }
   const token = findToken(mint);
   if (!token || !(num(token.priceSol)>0)) throw Object.assign(new Error("Token is not in the fresh verified market cache."), { status:404 });
-  const cycle = { id:crypto.randomUUID(), mint, status:"awaiting-specialists", phase:"specialists", createdAt:now(), updatedAt:now(), votes:[] };
-  const candidate = { mint:token.mint, name:token.name, symbol:token.symbol, price:token.price, priceSol:token.priceSol, liquidity:token.liquidity, volume1h:token.volume1h, volume24h:token.volume24h, priceChange24h:token.priceChange24h, marketCap:token.marketCap, fdv:token.fdv, holderCount:token.holderCount, source:token.source, updated_at:token.updated_at };
+  const candidate = await buildEnrichedCandidate(token);
+  const cycle = { id:crypto.randomUUID(), mint, status:"awaiting-specialists", phase:"specialists", createdAt:now(), updatedAt:now(), votes:[], candidate };
   const roles = {
-    wallet_hunter:"Find wallet-flow evidence; say when unavailable.",
-    rug_detector:"Identify rug, liquidity, authority, holder concentration, and manipulation risks; do not claim unsupported checks.",
-    portfolio_manager:"Assess open positions, paper balance, concentration, and limits.",
-    execution_trader:"Assess whether conditions justify a PAPER entry; do not execute.",
-    risk_manager:"Independently identify downside, liquidity, volatility, and data-quality risks; reject severe risks.",
-    strategy_analyst:"Judge strategy fit using supplied market metrics.",
-    social_intelligence:"Assess social evidence only when supplied; otherwise say unavailable.",
-    technical_analyst:"Assess momentum and price/volume from this snapshot; state limits.",
-    token_scout:"Assess token discovery quality and whether it merits consideration."
+    wallet_hunter:"Assess top-holder concentration and security/audit wallet fields when supplied; vote HOLD (not REJECT) if detailed wallet-cohort tracing is unavailable and no red flags appear.",
+    rug_detector:"Evaluate RugCheck security, mint/freeze authority, LP lock, and audit fields. Vote BUY if authorities are disabled or no rug flags exist; REJECT only on confirmed rug/authority/concentration red flags.",
+    portfolio_manager:"Assess open positions, paper balance, concentration, and limits. Vote BUY if slots and paper budget are available.",
+    execution_trader:"Assess liquidity, volume, txns, and deterministic score for a PAPER entry; vote BUY when execution friction is acceptable.",
+    risk_manager:"Identify genuine severe risks (confirmed rug flags, <$15k liquidity, extreme crash/spike). Vote HOLD or BUY when market and security metrics are acceptable; do not REJECT solely for missing optional feeds.",
+    strategy_analyst:"Judge strategy fit using supplied market metrics, txns, and deterministic score.",
+    social_intelligence:"Assess social evidence when supplied; otherwise vote HOLD (not REJECT) and note unavailable.",
+    technical_analyst:"Assess momentum, price/volume, txns, and recentCandles1h when supplied; vote BUY on constructive flow.",
+    token_scout:"Assess discovery quality across Jupiter/GeckoTerminal/DexScreener feeds (all valid Solana feeds, not only Pump.fun). Vote BUY on liquid, active tokens."
   };
   db.openbot_cycles.push(cycle);
-  const instruction = "Analyze for paper trading as one specialist in a ten-agent OpenBot round. Use provided evidence and your role. You cannot send transactions or change settings. Return ONLY JSON: {\"recommendation\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"findings\":\"...\"}.\n";
+  const instruction = "Analyze for PAPER TRADING as one specialist in a ten-agent OpenBot round. Evaluate the provided market, security, and candle evidence fairly for simulated trading; use HOLD (not REJECT) if your optional feed is absent without red flags. You cannot send transactions or change settings. Return ONLY JSON: {\"recommendation\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"findings\":\"...\"}.\n";
   for (const agent of OPENBOT_TRADING_AGENTS) {
     const portfolio = agent.role === "portfolio_manager" ? { balance:db.portfolio_config.balance, initialBalance:db.portfolio_config.initial_balance, maxPositions:db.portfolio_config.max_positions, maxPerTradeSol:db.portfolio_config.max_trade_sol, openPositions:openPositions().map(p => ({ mint:p.mint, symbol:p.symbol, investedSol:p.sol_invested })) } : undefined;
     queueOpenBotCycleMessage(cycle, agent, instruction + "ROLE: " + roles[agent.role] + "\nCANDIDATE:\n" + JSON.stringify(candidate) + (portfolio ? "\nPAPER PORTFOLIO:\n" + JSON.stringify(portfolio) : ""), "specialist");
@@ -1190,15 +1304,16 @@ function publicOpenBotMessage(message) {
     status: message.status,
     answer: message.answer,
     error: message.error,
+    retrying: Boolean(message.retrying),
     createdAt: message.createdAt,
     updatedAt: message.updatedAt
   };
 }
-app.get("/openbot/health", (_req,res) => res.json({
-  configured: Boolean(process.env.OPENBOT_RELAY_KEY?.length >= 32 && process.env.OPENBOT_CHAT_ACCESS_KEY?.length >= 32),
-  connected: openBotRelayConnected(),
-  lastSeenAt: db.openbot_relay?.lastSeenAt || null
-}));
+app.get("/openbot/health", (_req,res) => res.json(buildOpenBotHealth({
+  relayKey: process.env.OPENBOT_RELAY_KEY,
+  chatKey: process.env.OPENBOT_CHAT_ACCESS_KEY,
+  lastSeenAt: db.openbot_relay?.lastSeenAt,
+})));
 app.post("/openbot/relay/heartbeat", requireOpenBotRelayKey, (_req,res) => {
   db.openbot_relay.lastSeenAt = now();
   saveDb();
@@ -1209,7 +1324,7 @@ app.post("/openbot/relay/claim", requireOpenBotRelayKey, (_req,res) => {
   db.openbot_relay.lastSeenAt = now();
   const message = db.openbot_messages.find(item =>
     item.status === "queued" ||
-    (item.status === "sending" && Date.parse(item.leaseUntil || "") <= currentTime)
+    (item.status === "sending" && isLeaseExpired(item.leaseUntil, currentTime))
   );
   if (!message) return res.sendStatus(204);
   message.status = "sending";
@@ -1222,19 +1337,74 @@ app.post("/openbot/relay/claim", requireOpenBotRelayKey, (_req,res) => {
     agentId: message.agentId,
     text: message.text,
     clientMessageId: message.clientMessageId,
+    attempts: message.attempts,
+    deliveryId: message.deliveryId || null,
+    providerSubmissionStartedAt: message.providerSubmissionStartedAt || null,
     kind: message.kind || "chat",
     cycleId: message.cycleId || null
   });
+});
+app.post("/openbot/relay/delivery", requireOpenBotRelayKey, (req,res) => {
+  const message = db.openbot_messages.find(item => item.id === req.body?.id);
+  const deliveryId = typeof req.body?.deliveryId === "string" ? req.body.deliveryId.trim() : "";
+  if (!message) return res.status(404).json({ error:"Bridge message not found." });
+  if (!deliveryId || deliveryId.length > 200 || req.body?.clientMessageId !== message.clientMessageId) {
+    return res.status(400).json({ error:"Invalid OpenBot delivery correlation." });
+  }
+  if (message.deliveryId && message.deliveryId !== deliveryId) return res.status(409).json({ error:"A different OpenBot delivery is already recorded." });
+  if (!["sending", "queued"].includes(message.status)) return res.status(409).json({ error:"Message is no longer recoverable." });
+  message.deliveryId = deliveryId;
+  message.retrying = false;
+  message.updatedAt = now();
+  saveDb();
+  res.json({ ok:true });
+});
+app.post("/openbot/relay/submission", requireOpenBotRelayKey, (req,res) => {
+  const message = db.openbot_messages.find(item => item.id === req.body?.id);
+  if (!message) return res.status(404).json({ error:"Bridge message not found." });
+  if (message.status !== "sending" || !isLeaseCurrent(message.leaseUntil) || !isCurrentDeliveryAttempt(message, req.body?.attempts) ||
+      req.body?.clientMessageId !== message.clientMessageId) {
+    return res.status(409).json({ error:"Message delivery lease or correlation is stale." });
+  }
+  if (!message.providerSubmissionStartedAt) message.providerSubmissionStartedAt = now();
+  saveDb();
+  res.json({ startedAt:message.providerSubmissionStartedAt });
+});
+app.post("/openbot/relay/retry", requireOpenBotRelayKey, (req,res) => {
+  const message = db.openbot_messages.find(item => item.id === req.body?.id);
+  if (!message) return res.status(404).json({ error:"Bridge message not found." });
+  if (message.status !== "sending" || !isLeaseCurrent(message.leaseUntil) || !isCurrentDeliveryAttempt(message, req.body?.attempts)) {
+    return res.status(409).json({ error:"Message delivery lease is stale." });
+  }
+  message.status = "queued";
+  message.retrying = true;
+  message.error = "OpenBot is still processing this request; checking again.";
+  message.leaseUntil = null;
+  message.updatedAt = now();
+  db.openbot_relay.lastSeenAt = now();
+  saveDb();
+  res.json({ ok:true });
 });
 app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
   const message = db.openbot_messages.find(item => item.id === req.body?.id);
   if (!message) return res.status(404).json({ error:"Bridge message not found." });
   const status = req.body?.status;
   if (status !== "completed" && status !== "failed") return res.status(400).json({ error:"Invalid bridge message status." });
-  message.status = status;
-  message.answer = typeof req.body.answer === "string" ? req.body.answer.slice(0, 12000) : null;
-  message.error = typeof req.body.error === "string" ? req.body.error.replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 1000) : null;
+  const resultDisposition = classifyDeliveryResult(message, req.body);
+  if (resultDisposition === "duplicate") {
+    return res.json({ ok:true, duplicate:true });
+  }
+  if (resultDisposition !== "accept") {
+    return res.status(409).json({ error:"Stale or mismatched delivery attempt." });
+  }
+  const answer = typeof req.body.answer === "string" ? req.body.answer.trim() : "";
+  const finalStatus = status === "completed" && !answer ? "failed" : status;
+  message.status = finalStatus;
+  message.answer = finalStatus === "completed" ? answer.slice(0, 12000) : null;
+  message.error = typeof req.body.error === "string" ? req.body.error.replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 1000) :
+    (finalStatus === "failed" && status === "completed" ? "OpenBot delivery completed without answer text." : null);
   message.leaseUntil = null;
+  message.retrying = false;
   message.updatedAt = now();
   db.openbot_relay.lastSeenAt = now();
   saveDb();
@@ -1243,11 +1413,11 @@ app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
 });
 app.use(requireApiKey);
 
-app.get("/openbot/status", requireOpenBotChatKey, (_req,res) => res.json({
-  configured: Boolean(process.env.OPENBOT_RELAY_KEY?.length >= 32),
-  connected: openBotRelayConnected(),
-  lastSeenAt: db.openbot_relay?.lastSeenAt || null
-}));
+app.get("/openbot/status", requireOpenBotChatKey, (_req,res) => res.json(buildOpenBotHealth({
+  relayKey: process.env.OPENBOT_RELAY_KEY,
+  chatKey: process.env.OPENBOT_CHAT_ACCESS_KEY,
+  lastSeenAt: db.openbot_relay?.lastSeenAt,
+})));
 app.get("/openbot/messages", requireOpenBotChatKey, (req,res) => {
   const limit = Math.min(100, Math.max(1, num(req.query.limit, 50)));
   res.json(db.openbot_messages.filter(item => (item.kind || "chat") === "chat").slice(-limit).map(publicOpenBotMessage));
@@ -1289,9 +1459,9 @@ app.post("/openbot/messages", requireOpenBotChatKey, (req,res) => {
 app.get("/agents", (_req,res) => res.json(db.agents));
 
 // Agent control endpoints
-app.post("/agents/start", (_req,res) => { if (!startAllAgents()) return res.status(429).json({ error:"OpenBot team is paused by its request limit. Wait for the cooldown to expire, then start the team again." }); res.json({ ok:true, message:"All ten OpenBot agents started" }); });
+app.post("/agents/start", (_req,res) => { if (!startAllAgents()) return res.status(503).json({ error:"OpenBot relay is not connected/configured or the team is paused by its request limit. Check relay health and cooldown before starting." }); res.json({ ok:true, message:"All ten OpenBot agents started" }); });
 app.post("/agents/stop", (_req,res) => { stopAllAgents(); res.json({ ok: true, message: "All agents stopped" }); });
-app.post("/agents/:id/start", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error:"Agent not found" }); if (!startAgentAutoRun(req.params.id)) return res.status(429).json({ error:"OpenBot team is paused by its request limit. Wait for the cooldown to expire, then start the team again." }); res.json({ ok:true, agent:{ ...agent, status:"active", autoRun:true } }); });
+app.post("/agents/:id/start", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error:"Agent not found" }); if (!startAgentAutoRun(req.params.id)) return res.status(503).json({ error:"OpenBot relay is not connected/configured or the team is paused by its request limit. Check relay health and cooldown before starting." }); res.json({ ok:true, agent:{ ...agent, status:"active", autoRun:true } }); });
 app.post("/agents/:id/stop", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error: "Agent not found" }); stopAgentAutoRun(req.params.id); res.json({ ok: true, agent: { ...agent, status: "idle", autoRun: false } }); });
 
 // Agent chat history
@@ -1324,10 +1494,10 @@ app.post("/scan", async (_req,res,next) => {
   }
 });
 app.get("/decisions", (req,res) => { const limit=Math.min(500,Math.max(1,num(req.query.limit,200))); res.json(db.decisions.slice().reverse().slice(0,limit)); });
-app.post("/analysis-cycle", (req,res,next) => {
+app.post("/analysis-cycle", async (req,res,next) => {
   try {
     if(!req.body?.mint) return res.status(400).json({error:"mint is required"});
-    const cycle = startOpenBotDecisionCycle(String(req.body.mint));
+    const cycle = await startOpenBotDecisionCycle(String(req.body.mint));
     res.status(202).json({ ok:true, queued:true, status:cycle.status, cycleId:cycle.id, mint:cycle.mint, agents:OPENBOT_TRADING_AGENTS.length+1 });
   } catch(e) { next(e); }
 });
@@ -1335,7 +1505,7 @@ app.get("/openbot/decision-cycles/:id", (req,res) => {
   const cycle = db.openbot_cycles.find(item => item.id === req.params.id);
   if (!cycle) return res.status(404).json({error:"Decision cycle not found"});
   const messages = db.openbot_messages.filter(item => item.cycleId === cycle.id);
-  const agents = [...OPENBOT_TRADING_AGENTS, { id:"agent-06e5b684-397e-4185-b5ac-063f094c8e5d", name:"Jarvis", role:"jarvis" }].map(agent => {
+  const agents = [...OPENBOT_TRADING_AGENTS, OPENBOT_JARVIS_AGENT].map(agent => {
     const message = messages.find(item => item.agentId === agent.id);
     const vote = message?.status === "completed" ? parseAgentVote(message.answer) : null;
     return { id:agent.id, name:agent.name, role:agent.role, status:message?.status || "queued", recommendation:vote?.recommendation || null };
@@ -1355,15 +1525,39 @@ app.get("/score/:mint", (req,res) => {
   });
   return res.status(404).json({error:"Token not found in the current market cache. Run a scan or wait for the discovery feed."});
 });
+mountMarketDataRoutes(app, marketData);
 
-app.post("/paper-trade", (req,res) => {
-  const mint=String(req.body?.mint || ""), token=findToken(mint);
-  const requested=num(req.body?.solAmount, db.portfolio_config.balance * db.portfolio_config.max_alloc);
-  if(!token) return res.status(404).json({error:"Token not found in the fresh verified market cache"});
+app.post("/paper-trade", (_req,res) => {
+  return res.status(403).json({
+    error:"Manual paper entries are disabled. Positions can only be opened by a completed, validated OpenBot consensus cycle."
+  });
+  /* Legacy manual-entry implementation intentionally disabled.
+  const mint=String(req.body?.mint || ""), token=findToken(mint), cfg=db.portfolio_config;
+  const requested=num(req.body?.solAmount, cfg.balance*cfg.max_alloc);
+  if(!token) return res.status(404).json({error:"Token not found"});
+  if(!(token.priceSol>0)) return res.status(400).json({error:"Token is missing a valid SOL-denominated reference price. Run a fresh market scan."});
   if(!Number.isFinite(requested) || requested<=0) return res.status(400).json({error:"solAmount must be positive"});
-  const trade=executePaperTrade(token,"manual",requested);
-  if(!trade.executed) return res.status(400).json({error:trade.reason,status:trade.status});
-  return res.status(201).json({ok:true,mint,positionId:trade.positionId,qty:trade.qty,execPrice:trade.position?.entry_price,fee:trade.position?.entry_fee,slippage:0.005,position:trade.position,balance:db.portfolio_config.balance});
+  if(openPositions().length>=cfg.max_positions) return res.status(400).json({error:"Maximum open positions reached"});
+  const risk=analyseToken(token);
+  if (risk.recommendation === "REJECT") return res.status(400).json({error:"Paper trade blocked by risk checks",risk});
+  const maxAmount=Math.min(cfg.balance,cfg.initial_balance*cfg.max_alloc,num(cfg.max_trade_sol,0.5));
+  const amount=Math.min(requested,maxAmount);
+  if(amount<=0 || amount>cfg.balance+1e-12) return res.status(400).json({error:"Insufficient paper SOL balance"});
+  const feeRate=0.0025, slippageRate=0.005, execPrice=token.priceSol*(1+slippageRate);
+  const fee=amount*feeRate, qty=(amount-fee)/execPrice;
+  const slippageCost=qty*(execPrice-token.priceSol);
+  if(!Number.isFinite(qty) || qty<=0) return res.status(400).json({error:"Invalid calculated order quantity"});
+  const id=Date.now()+Math.floor(Math.random()*10000);
+  const pos={id,mint,symbol:token.symbol,qty,original_qty:qty,entry_price:execPrice,sol_invested:amount,entry_fee:fee,exit_qty:0,realized_pnl:0,status:"open",created_at:now()};
+  cfg.balance=round(cfg.balance-amount);
+  db.positions.push(pos);
+  addLedger("paper_buy",-amount,{positionId:id,mint,qty,price:execPrice,fee,slippageRate,slippageCost:round(slippageCost)});
+  saveDb();
+  recordEvent("paper_trade_opened",{positionId:id,mint,amount,qty});
+  createSnapshot();
+  broadcast({type:"trade_executed",payload:{position:publicPosition(pos)},timestamp:now()});
+  res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
+  */
 });
 app.post("/partial-exit", (req,res) => {
   const positionId = num(req.body?.positionId, -1);
@@ -1372,6 +1566,55 @@ app.post("/partial-exit", (req,res) => {
   const result = executePaperExit(pos, req.body?.qty, "manual");
   if (!result.ok) return res.status(400).json({error:result.reason});
   res.json(result);
+});
+app.get("/risk/status", (_req,res) => {
+  const state = evaluateRiskState({
+    portfolio:db.portfolio_config,
+    positions:db.positions,
+    ledger:db.ledger,
+    tokens:freshTokens(),
+    storageConfirmed:durableStorageConfirmed,
+  });
+  res.json({ ...state, storageWritable, durableStorageConfirmed, tradingPaused:db.portfolio_config.trading_paused === true });
+});
+app.post("/risk/kill-switch", (_req,res) => {
+  const nextDb = structuredClone(db);
+  nextDb.portfolio_config.trading_paused = true;
+  nextDb.agents = nextDb.agents.map(agent => ({ ...agent, status:"idle", autoRun:false, currentTask:null, lastActivity:now() }));
+  try {
+    persistDbState(nextDb);
+    db = nextDb;
+  } catch (error) {
+    return res.status(503).json({ error:"Could not persist the kill switch; verify storage before continuing." });
+  }
+  if (openBotAutoRunInterval) clearInterval(openBotAutoRunInterval);
+  openBotAutoRunInterval = null;
+  broadcast({ type:"hive_status", payload:{ status:"idle", reason:"Paper-trading kill switch" }, timestamp:now() });
+  res.json({ ok:true, tradingPaused:true });
+});
+app.post("/risk/resume", (_req,res) => {
+  if (!durableStorageConfirmed) {
+    return res.status(503).json({ error:"Cannot resume: persistent storage is not confirmed." });
+  }
+  const nextDb = structuredClone(db);
+  nextDb.portfolio_config.trading_paused = false;
+  const state = evaluateRiskState({
+    portfolio:nextDb.portfolio_config,
+    positions:nextDb.positions,
+    ledger:nextDb.ledger,
+    tokens:freshTokens(),
+    storageConfirmed:durableStorageConfirmed,
+  });
+  if (!state.canOpenTrade) {
+    return res.status(409).json({ error:"Cannot resume while risk controls are blocking entries.", blockedReasons:state.blockedReasons });
+  }
+  try {
+    persistDbState(nextDb);
+    db = nextDb;
+  } catch (error) {
+    return res.status(503).json({ error:"Could not persist the resume state; paper entries remain paused." });
+  }
+  res.json({ ok:true, tradingPaused:false });
 });
 app.post("/risk-veto", (req,res) => { const mint=String(req.body?.mint||""); const decision={id:Date.now(),mint,agent:"Risk Manager",findings:String(req.body?.reason||"Manual risk veto"),confidence:100,recommendation:"REJECT",created_at:now()}; db.decisions.push(decision); saveDb(); res.json({vetoed:true,mint}); });
 
@@ -1467,7 +1710,8 @@ app.post("/snapshot", (_req,res) => res.json({ok:true,snapshot:createSnapshot()}
 app.use((err,req,res,_next) => { console.error("API error",req.method,req.path,err.message); res.status(err.status || 502).json({error:err.message || "Internal server error"}); });
 
 const PORT=process.env.PORT || 4000;
-const server=app.listen(PORT,()=>{
+const HOST=process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
+const server=app.listen(PORT,HOST,()=>{
   console.log(`SOLANA HIVE API listening on ${PORT}`);
   console.log("API authentication configured:",Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32));
 });
@@ -1551,8 +1795,42 @@ async function scheduledScan() {
 if (process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
   console.log("Scheduled scanner enabled for this backend instance.");
   setTimeout(scheduledScan,5000);
-  setInterval(scheduledScan,180000);
-} else {
-  console.log("Scheduled scanner disabled. Set ENABLE_SCHEDULED_SCAN=1 on exactly one canonical backend.");
+  setInterval(scheduledScan, 90000);
+  let positionPriceRefreshing = false;
+  setInterval(async () => {
+    const open = openPositions();
+    if (!open.length || positionPriceRefreshing) return;
+    positionPriceRefreshing = true;
+    try {
+      const mints = [...new Set([...open.map(p => p.mint), WRAPPED_SOL_MINT])];
+      const priceData = await fetchJupiter(`https://api.jup.ag/price/v3?ids=${mints.map(encodeURIComponent).join(",")}`);
+      const prices = priceData?.data || priceData || {};
+      const solUsd = num(prices?.[WRAPPED_SOL_MINT]?.usdPrice) || cachedSolUsd();
+      if (!(solUsd > 0)) return;
+      rememberSolUsd(solUsd);
+      let updated = false;
+      const updatedTokens = [];
+      for (const mint of open.map(p => p.mint)) {
+        const usd = num(prices?.[mint]?.usdPrice);
+        if (!(usd > 0)) continue;
+        const idx = db.tokens.findIndex(t => t.mint === mint);
+        if (idx >= 0) {
+          db.tokens[idx] = { ...db.tokens[idx], price: usd, priceSol: usd / solUsd, solUsd, updated_at: now() };
+          updatedTokens.push(db.tokens[idx]);
+          updated = true;
+        }
+      }
+      if (updated) {
+        saveDb();
+        evaluateRiskExits();
+        broadcast({ type: "market_update", payload: { tokens: updatedTokens, scanner: { ...scannerStatus } }, timestamp: now() });
+        broadcastPnLUpdate();
+      }
+    } catch (e) {
+      // Non-fatal; scheduledScan remains authoritative fallback
+    } finally {
+      positionPriceRefreshing = false;
+    }
+  }, 8000);
 }
 export { db, broadcast };

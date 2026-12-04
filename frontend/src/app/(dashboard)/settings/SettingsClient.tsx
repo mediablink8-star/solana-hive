@@ -182,14 +182,28 @@ function GeneralSettings() {
 }
 
 function ConnectionSettings() {
-  const [apiUrl, setApiUrl] = useState('https://solana-hive-api.onrender.com');
-  const [wsUrl, setWsUrl] = useState('wss://solana-hive-api.onrender.com');
-  
+  const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'unavailable'>('checking');
+  const { wsConnected, connectionMode } = useWebSocket();
+  React.useEffect(() => {
+    let active = true;
+    const check = async () => {
+      try {
+        const health = await api.health();
+        if (active) setBackendStatus(health.status === 'ok' ? 'connected' : 'unavailable');
+      } catch {
+        if (active) setBackendStatus('unavailable');
+      }
+    };
+    void check();
+    const interval = window.setInterval(() => void check(), 30000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, []);
+
   return (
     <div className="space-y-6 max-w-2xl">
       <div>
         <h2 className="text-gradient-cyan font-display font-bold text-2xl mb-2">Connection Settings</h2>
-        <p className="text-hive-textDim">Configure backend API and WebSocket connections</p>
+        <p className="text-hive-textDim">Backend connectivity is provided through the authenticated server-side proxy.</p>
       </div>
 
       <div className="bg-hive-bgCardHover/50 rounded-2xl border border-hive-border/50 p-6 space-y-6">
@@ -197,26 +211,14 @@ function ConnectionSettings() {
           <h3 className="font-semibold text-hive-text mb-4">API Endpoint</h3>
           <div className="space-y-4">
             <div>
-              <label className="block text-hive-textDim text-sm mb-2">API Base URL</label>
-              <input
-                type="url"
-                value={apiUrl}
-                onChange={(e) => setApiUrl(e.target.value)}
-                className="w-full bg-hive-bgCardHover/50 rounded-xl px-4 py-3 text-hive-text placeholder-hive-textDim border border-hive-border/50 focus:outline-none focus:border-cyan/50 bg-transparent"
-                placeholder="https://api.example.com"
-              />
-              <p className="text-hive-textDim text-xs">REST API endpoint for all HTTP requests</p>
+              <label className="block text-hive-textDim text-sm mb-2">Dashboard API route</label>
+              <input type="text" value="Same-origin /api/backend" readOnly className="w-full rounded-xl px-4 py-3 text-hive-text border border-hive-border/50 bg-transparent" />
+              <p className="text-hive-textDim text-xs">The destination is configured server-side with BACKEND_API_URL. Its value and credentials are not exposed in the browser.</p>
             </div>
             <div>
-              <label className="block text-hive-textDim text-sm mb-2">WebSocket URL</label>
-              <input
-                type="url"
-                value={wsUrl}
-                onChange={(e) => setWsUrl(e.target.value)}
-                className="w-full bg-hive-bgCardHover/50 rounded-xl px-4 py-3 text-hive-text placeholder-hive-textDim border border-hive-border/50 focus:outline-none focus:border-cyan/50 bg-transparent"
-                placeholder="wss://api.example.com"
-              />
-              <p className="text-hive-textDim text-xs">WebSocket endpoint for real-time updates</p>
+              <label className="block text-hive-textDim text-sm mb-2">Realtime updates</label>
+              <input type="text" value={wsConnected ? 'WebSocket connected' : 'HTTP polling active · WebSocket disabled'} readOnly className="w-full rounded-xl px-4 py-3 text-hive-text border border-hive-border/50 bg-transparent" />
+              <p className="text-hive-textDim text-xs">Current connection mode: {connectionMode}. WebSocket upgrades are not forwarded by the HTTP proxy.</p>
             </div>
           </div>
         </div>
@@ -226,21 +228,17 @@ function ConnectionSettings() {
           <div className="bg-hive-bgCardHover/50 rounded-xl p-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-3 h-3 rounded-full bg-green animate-pulse" />
+                <div className={`w-3 h-3 rounded-full ${backendStatus === 'connected' ? 'bg-green animate-pulse' : backendStatus === 'checking' ? 'bg-yellow animate-pulse' : 'bg-red'}`} />
                 <span className="font-medium text-hive-text">Backend API</span>
               </div>
-              <span className="text-green font-mono text-sm">● CONNECTED</span>
+              <span className={`font-mono text-sm ${backendStatus === 'connected' ? 'text-green' : backendStatus === 'checking' ? 'text-yellow' : 'text-red'}`}>● {backendStatus.toUpperCase()}</span>
             </div>
           </div>
         </div>
 
         <div className="pt-6 border-t border-hive-border/50">
-          <h3 className="font-semibold text-hive-text mb-4">CORS & Security</h3>
-          <div className="space-y-3">
-            <SettingToggle label="Allow localhost" description="Allow connections from localhost for development" defaultChecked />
-            <SettingToggle label="Enforce HTTPS" description="Require HTTPS for production connections" defaultChecked />
-            <SettingToggle label="WebSocket auto-reconnect" description="Automatically reconnect on disconnect" defaultChecked />
-          </div>
+          <h3 className="font-semibold text-hive-text mb-2">Server-side configuration</h3>
+          <p className="text-sm text-hive-textDim">Set BACKEND_API_URL and BACKEND_API_SECRET in the Vercel server environment. API_SECRET remains on the backend PC. This page does not store or edit connection secrets.</p>
         </div>
       </div>
     </div>
