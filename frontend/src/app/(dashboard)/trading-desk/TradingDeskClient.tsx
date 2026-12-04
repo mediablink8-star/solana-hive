@@ -91,7 +91,7 @@ export default function TradingDeskClient() {
   };
 
   return (
-    <div className="trading-desk">
+    <div className="trading-desk hive-trading-desk-page">
       <section className="td-hero">
         <div>
           <div className="td-eyebrow"><span /> SOLANA HIVE / PAPER MARKETS</div>
