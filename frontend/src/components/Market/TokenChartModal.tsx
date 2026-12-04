@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createChart, type IChartApi, type ISeriesApi, type CandlestickData, type HistogramData, type UTCTimestamp } from 'lightweight-charts';
 import type { Token } from '@/types';
 import { api, type TokenChartResponse } from '@/lib/api';
+import TokenLogo from '@/components/Market/TokenLogo';
 
 const TIMEFRAMES = ['1m', '5m', '15m', '1h', '4h', '1d'] as const;
 
@@ -137,7 +138,7 @@ export default function TokenChartModal({ token, onClose }: { token: Token | nul
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-violet-400/15 px-5 py-4 sm:px-7">
           <div className="min-w-0">
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-400/20 bg-cyan-400/10 font-bold text-cyan-300">{token.symbol?.slice(0, 1) || '$'}</span>
+              <TokenLogo mint={token.mint} symbol={token.symbol} imageUrl={token.imageUrl} size={44} />
               <div className="min-w-0">
                 <h2 className="truncate text-lg font-bold text-white">{token.name || token.symbol} <span className="text-sm font-normal text-violet-200/60">${token.symbol}</span></h2>
                 <p className="truncate font-mono text-[10px] text-violet-200/45">{token.mint}</p>

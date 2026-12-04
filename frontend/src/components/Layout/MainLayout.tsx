@@ -10,6 +10,7 @@ import { Activity, Bot, BrainCircuit, Clock3, Cpu, Database, LineChart, Menu, Ra
 import type { Token } from '@/types';
 import TokenChartModal from '@/components/Market/TokenChartModal';
 import { CrawlingSpidersOverlay } from '@/components/Atmosphere/CrawlingSpidersOverlay';
+import SystemExperience from '@/components/SystemExperience';
 
 const NAV = [
   { id: 'command-center', label: 'Command Center', group: 'OPERATIONS', icon: Cpu },
@@ -206,6 +207,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
             <div className="hive-top-stat"><span>LIVE PNL</span><b className={livePnl !== null && livePnl > 0 ? 'text-emerald-400' : livePnl !== null && livePnl < 0 ? 'text-rose-400' : ''}>{livePnl !== null ? `${livePnl >= 0 ? '+' : ''}${livePnl.toFixed(5)} SOL` : '—'}</b></div>
             <div className="hive-top-stat"><span>CASH</span><b>{portfolioConfig ? `${portfolioConfig.balance.toFixed(4)} SOL` : '—'}</b></div>
             <button type="button" className={`hive-connect-button ${connected ? 'is-connected' : ''}`} onClick={() => setVisible(true)} disabled={connected} aria-label={connected ? 'Wallet connected' : 'Connect wallet'}>{connected ? 'WALLET CONNECTED' : 'CONNECT WALLET'}</button>
+            <SystemExperience />
           </div>
         </header>
         <MarketTicker onSelect={setSelectedMarketToken} />

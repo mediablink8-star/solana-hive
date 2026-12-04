@@ -664,6 +664,7 @@ function normalizePair(p, solUsd) {
   if (p.chainId !== "solana" || !p.baseToken?.address || !(price > 0) || !(solUsd > 0)) return null;
   return {
     mint:p.baseToken.address, symbol:p.baseToken.symbol || "UNKNOWN", name:p.baseToken.name || p.baseToken.symbol || "Unknown",
+    imageUrl:p.info?.imageUrl || p.baseToken?.info?.imageUrl || null,
     price, priceSol:price/solUsd, solUsd, liquidity, volume24h:num(p.volume?.h24), volume1h:num(p.volume?.h1), priceChange24h:num(p.priceChange?.h24),
     marketCap:num(p.marketCap || p.fdv), fdv:num(p.fdv), pairAddress:p.pairAddress || null, pairCreatedAt:p.pairCreatedAt || null,
     dexId:p.dexId || null,
@@ -696,7 +697,7 @@ async function scanJupiter() {
       price, priceSol:price/solUsd, solUsd, liquidity:num(token.liquidity),
       volume24h:num(stats.buyVolume)+num(stats.sellVolume), priceChange24h:num(stats.priceChange),
       marketCap:num(token.mcap), fdv:num(token.fdv), holderCount:num(token.holderCount),
-      organicScore:num(token.organicScore), isVerified:Boolean(token.isVerified), audit,
+      organicScore:num(token.organicScore), isVerified:Boolean(token.isVerified), imageUrl:token.icon || token.logoURI || null, audit,
       pairAddress:null, dexId:"Jupiter", txns24h:{buys:num(stats.numBuys),sells:num(stats.numSells)},
       updated_at:now(), source:"Jupiter"
     };
@@ -722,7 +723,7 @@ async function scanGeckoTerminal() {
     if (!mint || !(price > 0) || !(solUsd > 0)) return null;
     return {
       mint, symbol:base.symbol || String(attrs.name || "UNKNOWN").split("/")[0].trim(),
-      name:base.name || attrs.name || "Unknown",
+      name:base.name || attrs.name || "Unknown", imageUrl:base.image_url || base.imageUrl || null,
       price, priceSol:price/solUsd, solUsd, liquidity:num(attrs.reserve_in_usd),
       volume1h:num(attrs.volume_usd?.h1), volume24h:num(attrs.volume_usd?.h24),
       priceChange24h:num(attrs.price_change_percentage?.h24),
@@ -1569,6 +1570,15 @@ app.post("/agents/:id/stop", (req,res) => { const agent = db.agents.find(a => a.
 
 // Agent chat history
 app.get("/agents/chat", (req,res) => { const limit = Math.min(500, Math.max(1, num(req.query.limit, 200))); res.json((db.agent_chats || []).slice().reverse().slice(0, limit)); });
+
+app.get("/market/sol-price", async (_req,res) => {
+  try {
+    const price = await getSolUsdDex();
+    res.json({ symbol:"SOL", usd:price, updatedAt:now(), source:"DexScreener" });
+  } catch (error) {
+    res.status(503).json({ error:"SOL/USD quote unavailable", detail:error.message });
+  }
+});
 
 app.get("/tokens", (_req,res) => {
   const marketTokens = freshTokens().sort((a,b) => num(b.liquidity)-num(a.liquidity));

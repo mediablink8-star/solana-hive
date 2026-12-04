@@ -5,6 +5,10 @@ import { api } from '@/lib/api';
 import type { Portfolio, PortfolioReconciliation } from '@/types';
 import PhantomWalletButton from '@/components/Wallet/PhantomWalletButton';
 
+function usd(value: number | undefined, rate: number | null) {
+  return typeof value === 'number' && Number.isFinite(value) && rate && Number.isFinite(rate) ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value * rate) : 'USD quote unavailable';
+}
+
 function sol(value: number | undefined) {
   return typeof value === 'number' && Number.isFinite(value) ? `${value >= 0 ? '' : '−'}${Math.abs(value).toFixed(4)} SOL` : '—';
 }
@@ -31,6 +35,8 @@ export default function WalletClient() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [solUsd, setSolUsd] = useState<number | null>(null);
+  const [solUsdUpdatedAt, setSolUsdUpdatedAt] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -40,6 +46,14 @@ export default function WalletClient() {
       ]);
       setPortfolio(portfolioData);
       setReconciliation(ledgerData);
+      try {
+        const quote = await api.getSolUsdQuote();
+        setSolUsd(Number.isFinite(quote.usd) && quote.usd > 0 ? quote.usd : null);
+        setSolUsdUpdatedAt(quote.updatedAt || null);
+      } catch {
+        setSolUsd(null);
+        setSolUsdUpdatedAt(null);
+      }
       setLastUpdated(new Date());
       setError(null);
     } catch (err) {
@@ -73,6 +87,8 @@ export default function WalletClient() {
         <div className="flex items-center gap-3">
           <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-cyan">PAPER ONLY</span>
           <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-hive-textDim">{lastUpdated ? `UPDATED ${lastUpdated.toLocaleTimeString()}` : 'WAITING FOR DATA'}</span>
+          <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-hive-textDim">{solUsd ? `1 SOL = ${usd(1, solUsd)}` : 'SOL/USD QUOTE UNAVAILABLE'}</span>
+          {solUsdUpdatedAt && <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-[10px] font-mono text-hive-textDim">QUOTE {new Date(solUsdUpdatedAt).toLocaleTimeString()}</span>}
           <span className="px-3 py-2 rounded-full glass border border-hive-border/50 text-xs font-mono text-hive-textDim">REST POLLING · 15S</span>
           <button type="button" onClick={async () => { setRefreshing(true); try { await refresh(); } finally { setRefreshing(false); } }} disabled={refreshing} className="px-3 py-2 rounded-lg border border-hive-border/50 text-sm text-hive-text disabled:opacity-50">{refreshing ? 'Refreshing…' : 'Refresh'}</button>
         </div>
@@ -82,13 +98,14 @@ export default function WalletClient() {
 
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {[
-          ['Total paper equity', equity === null ? '—' : sol(equity), 'Cash + current marked positions'],
-          ['Available balance', config ? sol(config.balance) : '—', 'Unallocated paper SOL'],
-          ['Open position value', reconciliation ? sol(marketValue) : '—', `${positions.length} open positions`],
-          ['Unrealized P&L', positions.length ? sol(unrealizedPnl) : '—', 'Only marked open positions'],
-        ].map(([label, value, detail]) => <div key={label} className="glass rounded-2xl border border-hive-border/50 p-5">
+          ['Total paper equity', equity, 'Cash + current marked positions'],
+          ['Available balance', config?.balance, 'Unallocated paper SOL'],
+          ['Open position value', reconciliation ? marketValue : undefined, `${positions.length} open positions`],
+          ['Unrealized P&L', positions.length ? unrealizedPnl : undefined, 'Only marked open positions'],
+        ].map(([label, amount, detail]) => <div key={label} className="glass rounded-2xl border border-hive-border/50 p-5">
           <p className="text-xs font-mono uppercase tracking-wider text-hive-textDim">{label}</p>
-          <p className="mt-2 text-2xl font-bold font-mono text-hive-text">{value}</p>
+          <p className="mt-2 text-2xl font-bold font-mono text-hive-text">{typeof amount === 'number' ? sol(amount) : '—'}</p>
+          <p className="mt-1 text-sm font-mono text-cyan">{typeof amount === 'number' ? usd(amount, solUsd) : '—'}</p>
           <p className="mt-1 text-xs text-hive-textDim">{detail}</p>
         </div>)}
       </section>
@@ -108,7 +125,9 @@ export default function WalletClient() {
                 </div>
                 <div className="text-right">
                   <p className={`font-mono text-sm ${entry.amount >= 0 ? 'text-green' : 'text-red'}`}>{sol(entry.amount)}</p>
+                  <p className="text-xs font-mono text-cyan">{usd(entry.amount, solUsd)}</p>
                   <p className="text-xs text-hive-textDim">Balance after: {sol(entry.balance)}</p>
+                  <p className="text-[11px] font-mono text-hive-textDim">{usd(entry.balance, solUsd)} after</p>
                 </div>
               </div>
             ))}
@@ -120,7 +139,7 @@ export default function WalletClient() {
             <h2 className="font-semibold text-hive-text mb-4">Wallet Configuration</h2>
             <div className="space-y-3 text-sm">
               <div className="flex justify-between gap-3"><span className="text-hive-textDim">Starting capital</span><b className="font-mono">{config ? sol(config.initial_balance) : '—'}</b></div>
-              <div className="flex justify-between gap-3"><span className="text-hive-textDim">Current equity</span><b className="font-mono">{equity === null ? '—' : sol(equity)}</b></div>
+              <div className="flex justify-between gap-3"><span className="text-hive-textDim">Current equity</span><b className="font-mono">{equity === null ? '—' : sol(equity)}</b><small className="block font-mono text-cyan">{equity === null ? '—' : usd(equity, solUsd)}</small></div>
               <div className="flex justify-between gap-3"><span className="text-hive-textDim">Position slots</span><b className="font-mono">{config ? `${positions.length} / ${config.max_positions}` : '—'}</b></div>
               <div className="flex justify-between gap-3"><span className="text-hive-textDim">Max allocation</span><b className="font-mono">{config ? `${(config.max_alloc * 100).toFixed(1)}%` : '—'}</b></div>
               <div className="flex justify-between gap-3"><span className="text-hive-textDim">Stop loss</span><b className="font-mono">{config ? `${(config.stop_loss * 100).toFixed(1)}%` : '—'}</b></div>
@@ -150,7 +169,7 @@ export default function WalletClient() {
         <PhantomWalletButton />
       </section>
 
-      <p className="text-xs text-hive-textDim">No real deposits, withdrawals, or on-chain trades are performed by this paper wallet. Values above come from the backend ledger and current market marks.</p>
+      <p className="text-xs text-hive-textDim">No real deposits, withdrawals, or on-chain trades are performed by this paper wallet. Values above come from the backend ledger and current market marks. USD equivalents use the backend SOL/USD reference quote, cached for up to 30 minutes; if the provider cannot supply a valid quote, USD is shown as unavailable rather than estimated.</p>
     </div>
   );
 }

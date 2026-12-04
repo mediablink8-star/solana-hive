@@ -12,6 +12,7 @@ import {
   StatusBadge 
 } from '@/components/UI';
 import { AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
+import TokenLogo from '@/components/Market/TokenLogo';
 
 export default function TokenScannerClient() {
   const { tokens, refetch, error: tokensError, lastUpdate } = useTokens();
@@ -356,9 +357,9 @@ export default function TokenScannerClient() {
                     >
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-green/20 to-cyan/20 flex items-center justify-center relative">
-                            <GlowRing size={32} color="green" intensity={0.3} className="absolute" />
-                            <span className="text-xs font-bold text-green relative z-10">{token.symbol?.charAt(0) || '$'}</span>
+                          <div className="relative">
+                            <TokenLogo mint={token.mint} symbol={token.symbol} imageUrl={token.imageUrl} size={40} />
+                            <GlowRing size={40} color="green" intensity={0.18} className="pointer-events-none absolute inset-0" />
                           </div>
                           <div>
                             <p className="font-medium text-hive-text truncate max-w-[150px]">{token.symbol || 'Unknown'}</p>
@@ -426,9 +427,9 @@ export default function TokenScannerClient() {
                onClick={(e) => e.stopPropagation()}>
             <div className="px-6 py-4 border-b border-hive-border/50 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-green/20 to-cyan/20 flex items-center justify-center relative">
-                  <GlowRing size={48} color="green" intensity={0.3} className="absolute" />
-                  <span className="text-xl font-bold text-green relative z-10">{selectedToken.symbol?.charAt(0) || '$'}</span>
+                <div className="relative">
+                  <TokenLogo mint={selectedToken.mint} symbol={selectedToken.symbol} imageUrl={selectedToken.imageUrl} size={52} />
+                  <GlowRing size={52} color="green" intensity={0.2} className="pointer-events-none absolute inset-0" />
                 </div>
                 <div>
                   <h3 className="font-semibold text-hive-text text-lg">{selectedToken.symbol}</h3>
