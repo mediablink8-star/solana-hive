@@ -33,6 +33,8 @@ export default function SystemExperience() {
   const positions = useDataStore((state) => state.positions);
   const portfolioConfig = useDataStore((state) => state.portfolioConfig);
   const addNotification = useUIStore((state) => state.addNotification);
+  const notifications = useUIStore((state) => state.notifications);
+  const removeNotification = useUIStore((state) => state.removeNotification);
   const previous = useRef<Map<number, { pnl: number | null; symbol: string; mint: string }>>(new Map());
   const initialized = useRef(false);
   const [prefs, setPrefs] = useState<Preferences>({ sound: false, desktop: false });
@@ -140,6 +142,15 @@ export default function SystemExperience() {
       </button>
       {menuOpen && <div className="absolute right-0 top-12 z-[100] w-[min(88vw,330px)] rounded-2xl border border-hive-border bg-[#100b1d] p-4 shadow-2xl">
         <div className="mb-3 flex items-center justify-between"><div><p className="text-sm font-bold">Hive alerts</p><p className="text-[10px] text-hive-textDim">Paper trading activity only</p></div><button onClick={() => setMenuOpen(false)} aria-label="Close alert settings"><X size={16}/></button></div>
+        <div className="mb-3 max-h-44 space-y-2 overflow-y-auto">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-hive-textDim">Recent system alerts</p>
+          {notifications.slice(-5).reverse().map((notice) => <div key={notice.id} className="flex items-start gap-2 rounded-lg border border-hive-border/50 bg-black/20 p-2">
+            <span className={notice.type === 'error' || notice.type === 'warning' ? 'mt-1 h-2 w-2 shrink-0 rounded-full bg-rose-400' : 'mt-1 h-2 w-2 shrink-0 rounded-full bg-cyan'} />
+            <span className="min-w-0 flex-1 text-[11px] leading-relaxed text-hive-text">{notice.message}</span>
+            <button type="button" onClick={() => removeNotification(notice.id)} aria-label="Dismiss alert" className="text-hive-textDim hover:text-hive-text"><X size={13}/></button>
+          </div>)}
+          {!notifications.length && <p className="rounded-lg border border-hive-border/40 p-3 text-[11px] text-hive-textDim">No alerts recorded yet.</p>}
+        </div>
         <button type="button" onClick={toggleSound} className="flex w-full items-center justify-between rounded-xl border border-hive-border/60 p-3 text-left">
           <span className="flex items-center gap-2 text-sm">{prefs.sound ? <Volume2 size={16} className="text-cyan"/> : <VolumeX size={16}/>} Trade sounds</span><span className="text-xs text-hive-textDim">{prefs.sound ? 'ON' : 'OFF'}</span>
         </button>
