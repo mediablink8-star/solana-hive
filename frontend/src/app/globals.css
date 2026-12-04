@@ -1413,3 +1413,12 @@ body {
  .hive-terminal-dock{bottom:82px!important;z-index:70!important}
  .hive-terminal-dock.terminal-open{max-height:42vh;overflow:auto}
 }
+
+
+@media(max-width:760px){
+ .hive-topbar-right{width:auto!important;margin-left:auto;justify-content:flex-end!important}
+ .hive-topbar-right .hive-top-stat{display:none!important}
+ .hive-topbar-right .hive-connect-button{width:auto!important;padding:8px 10px;font-size:7px}
+ .hive-topbar-left .hive-workspace-context strong{display:none}
+ .hive-ticker{min-height:36px}
+}
