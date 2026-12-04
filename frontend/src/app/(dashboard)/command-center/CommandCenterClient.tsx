@@ -34,7 +34,23 @@ export default function CommandCenterClient(){
  const history=tele.snapshots.map(s=>s.equity??(s.balance+(s.pnl||0))).filter(Number.isFinite),selectedAgent=agents.find(a=>a.id===selected);
  const buckets=useMemo(()=>{const a=Array(12).fill(0);decisions.forEach(d=>{const i=11-Math.floor((Date.now()-new Date(d.created_at).getTime())/300000);if(i>=0&&i<12)a[i]++;});return a;},[decisions]),barMax=Math.max(1,...buckets);
 
- return <div className="hive-command-center hc">
+ return <div className="hive-command-center hc hc-wallet-home">
+ <section className="wallet-home-card">
+  <div className="wallet-home-top"><span className="wallet-home-brand"><i>◈</i> SOLANA HIVE <em>AGENT WALLET</em></span><span className="wallet-home-network"><i/> SOLANA · PAPER MODE</span></div>
+  <div className="wallet-home-label">TOTAL PAPER PORTFOLIO VALUE <span>◉ LIVE DATA</span></div>
+  <div className="wallet-home-balance">{equity==null?'—':fmt(equity,4)} <small>SOL</small></div>
+  <div className="wallet-home-usd">USD conversion unavailable in this view</div>
+  <div className="wallet-home-change"><span className={unreal>=0?'up':'down'}>{sol(unreal)} unrealized</span><span>{open.length} OPEN POSITIONS</span><span>{config?fmt(config.balance,4)+' SOL CASH':'CASH —'}</span></div>
+  <div className="wallet-home-actions"><a href="/wallet"><b>↗</b> Wallet</a><a href="/token-scanner"><b>⌕</b> Discover</a><a href="/agent-hq"><b>⌘</b> Agents</a><a href="/live-chat"><b>◌</b> Comms</a></div>
+  <div className="wallet-home-foot"><span><i className={ws?'connected':''}/>{ws?'LIVE CONNECTION':'POLLING CONNECTION'}</span><span>{active.length}/{agents.length} AGENTS ACTIVE</span><span>{tele.ready?.paperTradingOnly?'PAPER SAFETY VERIFIED':'SAFETY STATUS UNKNOWN'}</span></div>
+ </section>
+ <div className="wallet-home-section-head"><div><small>YOUR AI-OPERATED WALLET</small><h2>Portfolio overview</h2></div><a href="/portfolio-analytics">Analytics ↗</a></div>
+ <div className="wallet-home-assets">
+  <div><span className="wallet-asset-icon sol-icon">◎</span><span><b>Solana</b><small>Paper cash balance</small></span><strong>{config?fmt(config.balance,4)+' SOL':'—'}</strong></div>
+  <div><span className="wallet-asset-icon pos-icon">◈</span><span><b>Open positions</b><small>Marked positions only</small></span><strong>{open.length} <small>positions</small></strong></div>
+  <div><span className="wallet-asset-icon agent-icon">⌘</span><span><b>Agent team</b><small>Working for your wallet</small></span><strong>{active.length}<small> / {agents.length}</small></strong></div>
+  <div><span className="wallet-asset-icon trade-icon">⇄</span><span><b>Agent decisions</b><small>Recorded backend decisions</small></span><strong>{decisions.length}</strong></div>
+ </div>
  <div className="hc-hero"><div className="hc-hero-copy"><small><i/> AUTONOMOUS INTELLIGENCE / SOLANA MAINNET DATA</small><h2>THE HIVE <em>IS THINKING.</em></h2><p>Market discovery. Agent reasoning. Risk authority. Paper execution. One operational picture.</p><div className="hc-chips"><span><ShieldCheck size={12}/> PAPER EXECUTION ONLY</span><span><i className={ws?'live':''}/>{ws?'WEBSOCKET CONNECTED':'REST / POLLING MODE'}</span><span><Clock3 size={12}/> UPDATED {updated?ago(new Date(updated).toISOString())+' AGO':'WAITING'}</span></div></div><div className="hc-orb"><div className="hc-orb-ring"/><div className="hc-orb-ring second"/><b>H</b></div><div className="hc-runtime"><small>AGENT RUNTIME</small><strong>{active.length.toString().padStart(2,'0')}<i> / {agents.length.toString().padStart(2,'0')}</i></strong><span>AGENTS CURRENTLY ACTIVE</span><div><i style={{width:agents.length?active.length/agents.length*100+'%':'0%'}}/></div><small>{tele.ready?.paperTradingOnly?'PAPER MODE VERIFIED':'EXECUTION MODE UNCONFIRMED'}</small></div></div>
  <div className="hc-kpis"><div className="hc-kpi purple"><small>PORTFOLIO EQUITY <Wallet size={14}/></small><strong>{equity==null?'—':fmt(equity,4)+' SOL'}</strong><span>{equity==null?'Waiting for complete fresh marks':'Paper balance + marked positions'}</span><footer>UNREALIZED P&L <b className={unreal>=0?'up':'down'}>{sol(unreal)}</b></footer></div><div className="hc-kpi cyan"><small>MARKET UNIVERSE <Radar size={14}/></small><strong>{tokens.length}</strong><span>Assets in scanner state</span><footer>SCANNER <b><Status value={tele.scanner?.status||'waiting'}/></b></footer></div><div className="hc-kpi green"><small>OPEN EXPOSURE <Zap size={14}/></small><strong>{fmt(invested,3)} SOL</strong><span>{open.length} open paper positions</span><footer>UNPRICED <b>{open.length-priced.length}</b></footer></div><div className="hc-kpi gold"><small>AGENT DECISIONS <BrainCircuit size={14}/></small><strong>{decisions.length}</strong><span>{active.length} agents non-idle</span><footer>WIN RATE <b>{tele.metrics?fmt(tele.metrics.winRate,1)+'%':'—'}</b></footer></div></div>
  <div className="hc-grid">
