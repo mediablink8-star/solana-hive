@@ -47,7 +47,8 @@ export function preparePaperTrade({ token, source, portfolio = {}, positions = [
   };
   const expectedPortfolio = Object.fromEntries(["balance","initial_balance","max_positions","max_alloc","max_trade_sol","stop_loss","trading_paused"].map(key => [key, portfolio[key] ?? null]));
   const expectedOpenPositions = open.map(item => ({ id:item.id, mint:item.mint, qty:number(item.qty), sol_invested:number(item.sol_invested) }));
-  return { ok:true, amount, expectedBalance:number(portfolio.balance), expectedPortfolio, expectedOpenPositions, storageConfirmed, newBalance:Number(newBalance.toFixed(9)), position, ledgerEntry, risk:{ ...sizing, execution:fill } };
+  const expectedOpenMarks = open.map(item => { const mark = tokens.find(candidate => candidate.mint === item.mint); return { mint:item.mint, priceSol:number(mark?.priceSol, NaN), updated_at:mark?.updated_at || null }; });
+  return { ok:true, amount, expectedBalance:number(portfolio.balance), expectedPortfolio, expectedOpenPositions, expectedOpenMarks, storageConfirmed, newBalance:Number(newBalance.toFixed(9)), position, ledgerEntry, risk:{ ...sizing, execution:fill } };
 }
 
 export function preparePaperExit({ position, requestedQty, source = "manual", tokens = [], executionFill = null, positionUpdates = {}, now = Date.now() }) {
@@ -87,7 +88,7 @@ export function preparePaperExit({ position, requestedQty, source = "manual", to
       payload:{ positionId:position.id, mint:position.mint, qty, proceeds, realizedPnl, source }, created_at:new Date(now).toISOString() } };
 }
 
-export function commitPaperTradePlan({ currentState, plan, persist, eventId, createdAt }) {
+export function commitPaperTradePlan({ currentState, plan, persist, eventId, createdAt, now = Date.now() }) {
   if (!plan?.ok) throw new Error("Cannot commit a rejected paper-trade plan");
   if (typeof persist !== "function") throw new TypeError("A persistence function is required");
   if (plan.storageConfirmed !== true) throw new Error("Persistent storage confirmation is missing from the paper entry plan");
@@ -103,6 +104,10 @@ export function commitPaperTradePlan({ currentState, plan, persist, eventId, cre
   if (!Number.isFinite(currentBalance) || Math.abs(currentBalance - number(plan.expectedBalance, NaN)) > 1e-9) throw new Error("Portfolio balance changed before entry could be committed");
   if (!plan.position?.mint || !(number(plan.position.qty) > 0) || !(number(plan.amount) > 0)) throw new Error("Paper entry plan is invalid");
   if (currentState.positions.some(item => item.mint === plan.position.mint && item.status === "open" && number(item.qty) > 0)) throw new Error("An open paper position already exists for this token");
+  const currentTokens = Array.isArray(currentState.tokens) ? currentState.tokens : (plan.expectedOpenMarks || []);
+  const revalidatedRisk = sizePaperTrade({ requested:plan.amount, portfolio:currentState.portfolio_config, positions:currentState.positions,
+    ledger:currentState.ledger, tokens:currentTokens, storageConfirmed:plan.storageConfirmed, now });
+  if (!revalidatedRisk.canOpenTrade || revalidatedRisk.amount + 1e-9 < plan.amount) throw new Error("Risk controls changed while the Jupiter quote was pending; entry was rejected");
   if (currentState.positions.some(item => item.id === plan.position.id)) throw new Error("Paper position ID already exists");
   if (currentState.ledger.some(item => item.id === plan.ledgerEntry.id)) throw new Error("Paper ledger entry ID already exists");
   const nextState = structuredClone(currentState);
