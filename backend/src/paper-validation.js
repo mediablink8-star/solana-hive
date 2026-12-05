@@ -56,7 +56,8 @@ export function buildPaperValidationReport({
   const blockedEvents = events.filter(event => event.type === "paper_trade_blocked" || event.type === "paper_exit_blocked");
   const reasons = blockedEvents.map(eventReason).filter(Boolean);
   const countReason = pattern => reasons.filter(reason => pattern.test(reason)).length;
-  const slippageValues = quoteFills.map(entry => numeric(entry.reference?.simulatedSlippageBps, NaN)).filter(Number.isFinite);
+  const slippageValues = quoteFills.filter(entry => entry.reference?.simulatedSlippageBps !== null && entry.reference?.simulatedSlippageBps !== undefined)
+    .map(entry => numeric(entry.reference.simulatedSlippageBps, NaN)).filter(Number.isFinite);
   const slippageCostSol = [...buys, ...sells].reduce((sum, entry) => sum + numeric(entry.reference?.slippageCost), 0);
   const explicitFeeRows = [...buys, ...sells].filter(entry => entry.reference?.fee !== null && entry.reference?.fee !== undefined).length;
   const integrity = { ok:failures.length === 0, failureCount:failures.length, failures };
