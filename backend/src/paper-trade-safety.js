@@ -79,7 +79,7 @@ export function preparePaperExit({ position, requestedQty, source = "manual", to
     id:Date.now() + Math.floor(Math.random() * 1000), type:"paper_sell", amount:Number(proceeds.toFixed(9)),
     reference:{ positionId:position.id, mint:position.mint, qty, price:fill.executionPriceSol, fee:fill.feeSol, feeAccounting:fill.feeAccounting || "explicit_execution_fee",
       realizedPnl:Number(realizedPnl.toFixed(9)), slippageCost:Number((qty * (number(marketToken.priceSol) - fill.executionPriceSol)).toFixed(9)),
-      priceImpactRate:fill.priceImpactRate, executionModel:fill.model, source },
+      priceImpactRate:fill.priceImpactRate, executionModel:fill.model, quoteSource:fill.quoteSource || null, quotedAt:fill.quotedAt || null, quoteId:fill.quoteId || null, quoteInputAtomic:fill.quoteInputAtomic || null, quoteOutputAtomic:fill.quoteOutputAtomic || null, router:fill.router || null, priceImpact:fill.priceImpact ?? null, feeAccounting:fill.feeAccounting || "explicit_execution_fee", source },
     created_at:new Date(now).toISOString(),
   };
   return { ok:true, expectedPosition:{ id:position.id, mint:position.mint, status:position.status, qty:currentQty, sol_invested:number(position.sol_invested), original_qty:number(position.original_qty, currentQty), entry_price:number(position.entry_price), entry_fee:position.entry_fee ?? null, exit_fee:position.exit_fee ?? null, exit_qty:number(position.exit_qty), realized_pnl:number(position.realized_pnl), tp1_hit:Boolean(position.tp1_hit), exit_reason:position.exit_reason ?? null, peak_price:number(position.peak_price), updated_at:position.updated_at ?? null }, position:nextPosition, proceeds:Number(proceeds.toFixed(9)), realizedPnl:Number(realizedPnl.toFixed(9)), fill, ledgerEntry,
