@@ -2158,7 +2158,6 @@ body {
 @media(max-width:760px){
   .hive-route-transition{animation-duration:240ms}
   .hive-terminal-dock{right:10px;bottom:calc(68px + env(safe-area-inset-bottom));width:calc(100vw - 20px)}
-  .hive-mobile-tabbar{padding-bottom:env(safe-area-inset-bottom)}
 }
 @media(prefers-reduced-motion:reduce){
   .hive-route-transition,
