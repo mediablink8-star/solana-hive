@@ -66,7 +66,7 @@ test("returns stale security cache after provider timeout and rate limit", async
     let time = 0, calls = 0;
     const provider = createMarketData({now:() => time,fetchImpl:async () => { calls++; return calls === 1 ? ok(report(MINT)) : error ? Promise.reject(error) : fail(429); }});
     assert.equal((await provider.getSecurity(MINT)).status,"ok");
-    time += 11 * 60 * 1000;
+    time += 2 * 60 * 1000 + 1;
     const stale = await provider.getSecurity(MINT);
     assert.equal(stale.status,"stale");
     assert.equal(stale.lastError,error ? "provider_timeout" : "provider_rate_limited");
