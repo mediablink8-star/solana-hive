@@ -1195,16 +1195,17 @@ async function finalizeOpenBotCycle(cycle) {
   const safe = analyseToken(token).recommendation === "BUY";
   const securityReport = await marketData.getSecurity(token.mint);
   const securityGate = evaluatePaperTradeSecurity(securityReport, { mint:token.mint, now:Date.now() });
-  const approved = finalVote.recommendation === "BUY" && buys >= 3 && execution && !veto && safe && securityGate.ok;
+  const tradingPaused = db.portfolio_config.trading_paused === true;
+  const approved = finalVote.recommendation === "BUY" && buys >= 3 && execution && !veto && safe && securityGate.ok && !tradingPaused;
   for (const {item,vote} of votes) {
     const d = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:item.agentName, findings:vote.findings, confidence:vote.confidence, recommendation:vote.recommendation, source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
     db.decisions.push(d); broadcastDecision(d);
   }
-  const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:"Jarvis", findings:securityGate.ok ? finalVote.findings : `${finalVote.findings} | SECURITY VETO: ${securityGate.blockedReasons.join("; ")}`, confidence:finalVote.confidence, recommendation:approved ? "BUY" : (finalVote.recommendation === "REJECT" || veto || !securityGate.ok ? "REJECT" : "HOLD"), source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
+  const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:"Jarvis", findings:!securityGate.ok ? `${finalVote.findings} | SECURITY VETO: ${securityGate.blockedReasons.join("; ")}` : tradingPaused ? `${finalVote.findings} | KILL SWITCH: paper trading is paused` : finalVote.findings, confidence:finalVote.confidence, recommendation:approved ? "BUY" : (finalVote.recommendation === "REJECT" || veto || !securityGate.ok || tradingPaused ? "REJECT" : "HOLD"), source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
   db.decisions.push(decision); broadcastDecision(decision);
-  const trade = approved ? await executePaperTrade(token, "openbot-all-agent-consensus", securityReport) : { executed:false, status:"not_eligible", reason:veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 3 ? "Fewer than 3 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : !securityGate.ok ? "RugCheck security gate blocked entry: " + securityGate.blockedReasons.join("; ") : "Jarvis did not approve", mint:cycle.mint };
+  const trade = approved ? await executePaperTrade(token, "openbot-all-agent-consensus", securityReport) : { executed:false, status:"not_eligible", reason:tradingPaused ? "Paper trading kill switch is active" : veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 3 ? "Fewer than 3 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : !securityGate.ok ? "RugCheck security gate blocked entry: " + securityGate.blockedReasons.join("; ") : "Jarvis did not approve", mint:cycle.mint };
   cycle.status = trade.executed ? "paper-traded" : "completed"; cycle.trade = trade; cycle.securityGate = securityGate; cycle.updatedAt = now();
-  recordEvent("openbot_decision_cycle_completed", { cycleId:cycle.id, mint:cycle.mint, decision:decision.recommendation, buyVotes:buys, tradeStatus:trade.status, securityGate:{ok:securityGate.ok,blockedReasons:securityGate.blockedReasons} });
+  recordEvent("openbot_decision_cycle_completed", { cycleId:cycle.id, mint:cycle.mint, decision:decision.recommendation, buyVotes:buys, tradeStatus:trade.status, securityGate:{ok:securityGate.ok,blockedReasons:securityGate.blockedReasons}, tradingPaused });
   broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, votes:cycle.votes, finalVote, securityGate, trade }, timestamp:now() });
   saveDb();
 }
