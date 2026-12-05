@@ -29,7 +29,7 @@ test("blocks validation when position quantity, entry cost or realized P&L fails
 });
 
 test("keeps the validation phase awaiting until both fill count and seven-day observation are met",()=>{
-  const report=buildPaperValidationReport({positions:[basePosition],ledger:[baseLedger[0]],now:NOW});
+  const report=buildPaperValidationReport({positions:[{...basePosition,qty:100,exit_qty:0,realized_pnl:0}],ledger:[baseLedger[0]],now:NOW});
   assert.equal(report.validationStatus,"awaiting_observation");
 });
 
