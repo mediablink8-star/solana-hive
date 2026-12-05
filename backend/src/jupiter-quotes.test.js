@@ -42,7 +42,7 @@ test("serializes keyless requests at the documented two-second interval", async 
 });
 
 test("maps buy quote atomic output into human token quantity and SOL execution price", () => {
-  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"100000000",outAmount:"2500000000",feeBps:10,router:"metis",source:"Jupiter Swap API v2",quotedAt:"2026-12-05T12:00:00.000Z",requestId:"quote-123"}});
+  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{inputMint:WRAPPED_SOL_MINT,outputMint:MINT,inAmount:"100000000",outAmount:"2500000000",feeBps:10,router:"metis",source:"Jupiter Swap API v2",quotedAt:"2026-12-05T12:00:00.000Z",requestId:"quote-123"}});
   assert.equal(fill.accepted,true);
   assert.equal(fill.quantity,2487.5);
   assert.ok(Math.abs(fill.executionPriceSol - (0.1 / 2487.5)) < 1e-12);
@@ -55,16 +55,16 @@ test("maps buy quote atomic output into human token quantity and SOL execution p
 });
 
 test("maps sell quote atomic output into net SOL proceeds", () => {
-  const fill=quoteToPaperFill({side:"sell",quantity:2500,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"2500000000",outAmount:"90000000",feeBps:10,router:"jupiterz"}});
+  const fill=quoteToPaperFill({side:"sell",quantity:2500,tokenMint:MINT,tokenDecimals:6,quote:{inputMint:MINT,outputMint:WRAPPED_SOL_MINT,inAmount:"2500000000",outAmount:"90000000",feeBps:10,router:"jupiterz"}});
   assert.equal(fill.accepted,true);
   assert.equal(fill.netProceedsSol,0.08955);
   assert.equal(fill.executionPriceSol,0.00003582);
 });
 
 test("rejects quotes when token decimals or requested input do not match", () => {
-  assert.equal(quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:null,quote:{inAmount:"100000000",outAmount:"1000"}}).accepted,false);
-  assert.equal(quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"1000000",outAmount:"1000"}}).accepted,false);
-  assert.equal(quoteToPaperFill({side:"sell",quantity:1.23456789,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"123456789",outAmount:"1000000"}}).accepted,false);
+  assert.equal(quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:null,quote:{inputMint:WRAPPED_SOL_MINT,outputMint:MINT,inAmount:"100000000",outAmount:"1000"}}).accepted,false);
+  assert.equal(quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{inputMint:WRAPPED_SOL_MINT,outputMint:MINT,inAmount:"1000000",outAmount:"1000"}}).accepted,false);
+  assert.equal(quoteToPaperFill({side:"sell",quantity:1.23456789,tokenMint:MINT,tokenDecimals:6,quote:{inputMint:MINT,outputMint:WRAPPED_SOL_MINT,inAmount:"123456789",outAmount:"1000000"}}).accepted,false);
 });
 
 test("fails closed on provider throttling and malformed responses", async () => {
@@ -75,12 +75,12 @@ test("fails closed on provider throttling and malformed responses", async () => 
 });
 
 test("rejects fractional token quantities that cannot be represented at mint decimals", () => {
-  const fill=quoteToPaperFill({side:"sell",quantity:1.23456789,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"1234568",outAmount:"1000000"}});
+  const fill=quoteToPaperFill({side:"sell",quantity:1.23456789,tokenMint:MINT,tokenDecimals:6,quote:{inputMint:MINT,outputMint:WRAPPED_SOL_MINT,inAmount:"1234568",outAmount:"1000000"}});
   assert.equal(fill.accepted,false);
 });
 
 test("rejects a quote whose returned mint pair differs from the requested token", () => {
-  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{
+  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{inputMint:WRAPPED_SOL_MINT,outputMint:MINT,
     inputMint:WRAPPED_SOL_MINT,outputMint:"DifferentMint",inAmount:"100000000",outAmount:"2500000000"
   }});
   assert.equal(fill.accepted,false);
@@ -88,7 +88,7 @@ test("rejects a quote whose returned mint pair differs from the requested token"
 
 
 test("uses BigInt for token atomic amounts above JavaScript safe integer range", () => {
-  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:9,quote:{
+  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:9,quote:{inputMint:WRAPPED_SOL_MINT,outputMint:MINT,
     inAmount:"100000000",outAmount:"100000000000000000000"
   }});
   assert.equal(fill.accepted,true);
@@ -143,7 +143,7 @@ test("paper execution service rejects stale quotes and provider errors without f
 
 
 test("fails closed for mint decimals beyond the paper position precision", async () => {
-  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:10,quote:{inAmount:"100000000",outAmount:"1000"}});
+  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:10,quote:{inputMint:WRAPPED_SOL_MINT,outputMint:MINT,inAmount:"100000000",outAmount:"1000"}});
   assert.equal(fill.accepted,false);
   const metadata=createTokenDecimalsProvider({fetchImpl:async()=>({ok:true,json:async()=>({result:{value:{decimals:10}}})})});
   await assert.rejects(metadata.getTokenDecimals(MINT),error=>error.code==="token_decimals_unavailable");
