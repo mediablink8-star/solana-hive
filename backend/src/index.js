@@ -11,6 +11,7 @@ import { mountMarketDataRoutes } from "./market-data-routes.js";
 import { buildOpenBotHealth } from "./openbot-health.js";
 import { createApiKeyMiddleware, safeSecretEqual } from "./api-auth.js";
 import { evaluatePaperTradeSecurity } from "./paper-trade-security.js";
+import { buildPaperValidationReport } from "./paper-validation.js";
 import { createJupiterQuoteProvider, createTokenDecimalsProvider, createPaperExecutionService } from "./jupiter-quotes.js";
 
 const app = express();
@@ -1700,6 +1701,14 @@ app.get("/risk/status", (_req,res) => {
     storageWritable,
     durableStorageConfirmed,
   });
+});
+app.get("/paper-validation", (_req,res) => {
+  res.json(buildPaperValidationReport({
+    portfolio:db.portfolio_config,
+    positions:db.positions,
+    ledger:db.ledger,
+    events:db.events,
+  }));
 });
 app.post("/risk/kill-switch", (_req,res) => {
   const nextDb = structuredClone(db);
