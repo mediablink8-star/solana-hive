@@ -46,7 +46,8 @@ test("maps buy quote atomic output into human token quantity and SOL execution p
   assert.equal(fill.accepted,true);
   assert.equal(fill.quantity,2500);
   assert.equal(fill.executionPriceSol,0.00004);
-  assert.equal(fill.feeSol,0);
+  assert.equal(fill.feeSol,null);
+  assert.equal(fill.feeAccounting,"included_in_jupiter_quote");
   assert.equal(fill.model,"jupiter_swap_v2_quote");
 });
 
@@ -68,4 +69,16 @@ test("fails closed on provider throttling and malformed responses", async () => 
   await assert.rejects(limited.getQuote({inputMint:"A",outputMint:"B",amount:"10"}), error=>error instanceof JupiterQuoteError && error.code==="jupiter_rate_limited");
   const malformed=createJupiterQuoteProvider({minIntervalMs:0,fetchImpl:async()=>({ok:true,json:async()=>({inAmount:"9",outAmount:"20"})})});
   await assert.rejects(malformed.getQuote({inputMint:"A",outputMint:"B",amount:"10"}), error=>error.code==="jupiter_invalid_quote");
+});
+
+test("rejects fractional token quantities that cannot be represented at mint decimals", () => {
+  const fill=quoteToPaperFill({side:"sell",quantity:1.23456789,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"1234568",outAmount:"1000000"}});
+  assert.equal(fill.accepted,false);
+});
+
+test("rejects a quote whose returned mint pair differs from the requested token", () => {
+  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{
+    inputMint:WRAPPED_SOL_MINT,outputMint:"DifferentMint",inAmount:"100000000",outAmount:"2500000000"
+  }});
+  assert.equal(fill.accepted,false);
 });
