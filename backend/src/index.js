@@ -9,6 +9,7 @@ import { commitPaperExitPlan, commitPaperTradePlan, preparePaperExit, preparePap
 import { createMarketData } from "./market-data.js";
 import { mountMarketDataRoutes } from "./market-data-routes.js";
 import { buildOpenBotHealth } from "./openbot-health.js";
+import { createApiKeyMiddleware, safeSecretEqual } from "./api-auth.js";
 import { createJupiterQuoteProvider, createTokenDecimalsProvider, createPaperExecutionService } from "./jupiter-quotes.js";
 
 const app = express();
@@ -1102,15 +1103,7 @@ async function runAnalysis(mint) {
   return { ok:true, mint, ...a, execution, agents:created.length, decisions:created };
 }
 
-function requireApiKey(req,res,next) {
-  const secret = process.env.API_SECRET;
-  if (!secret || secret.length < 32) return res.status(503).json({ error:"API authentication is not configured. Set API_SECRET on the backend." });
-  const header = req.headers.authorization || "";
-  const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const a = Buffer.from(supplied), b = Buffer.from(secret);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a,b)) return res.status(401).json({ error:"Unauthorized" });
-  next();
-}
+const requireApiKey = createApiKeyMiddleware(() => process.env.API_SECRET);
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
 app.get("/health", (_req,res) => res.status(storageWritable ? 200 : 503).json({ status:storageWritable ? "ok" : "degraded", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), durableStorageConfirmed, storageWritable, storageMode:durableStorageConfirmed ? "operator-confirmed-persistent" : "unconfirmed", time:now() }));
 const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
@@ -1387,11 +1380,6 @@ const openBotRelayConnected = () => {
   const lastSeen = Date.parse(db.openbot_relay?.lastSeenAt || "");
   return Number.isFinite(lastSeen) && Date.now() - lastSeen < 45000;
 };
-function safeSecretEqual(supplied, expected) {
-  const a = Buffer.from(String(supplied || ""));
-  const b = Buffer.from(String(expected || ""));
-  return b.length >= 32 && a.length === b.length && crypto.timingSafeEqual(a, b);
-}
 function requireOpenBotRelayKey(req, res, next) {
   const expected = process.env.OPENBOT_RELAY_KEY;
   if (!expected || expected.length < 32) return res.status(503).json({ error:"OpenBot relay is not configured on the backend." });
