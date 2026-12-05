@@ -11,7 +11,7 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
   }
   if (report?.mintAuthorityDisabled !== true) blockedReasons.push("Mint authority is enabled or could not be verified as disabled");
   if (report?.freezeAuthorityDisabled !== true) blockedReasons.push("Freeze authority is enabled or could not be verified as disabled");
-  const holders = Number(report?.topHoldersPercentage);
+  const holders = report?.topHoldersPercentage === null || report?.topHoldersPercentage === undefined || report?.topHoldersPercentage === "" ? NaN : Number(report.topHoldersPercentage);
   if (!Number.isFinite(holders)) blockedReasons.push("Top-holder concentration could not be verified");
   else if (holders >= 70) blockedReasons.push("Top ten holders control at least 70% of supply");
   const lpLocks = Array.isArray(report?.markets)
