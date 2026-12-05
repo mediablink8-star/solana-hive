@@ -41,7 +41,7 @@ export function preparePaperTrade({ token, source, portfolio = {}, positions = [
       executionModel:fill.model, source },
     created_at:new Date(now).toISOString(),
   };
-  return { ok:true, amount, newBalance:Number(newBalance.toFixed(9)), position, ledgerEntry, risk:{ ...sizing, execution:fill } };
+  return { ok:true, amount, expectedBalance:number(portfolio.balance), newBalance:Number(newBalance.toFixed(9)), position, ledgerEntry, risk:{ ...sizing, execution:fill } };
 }
 
 export function preparePaperExit({ position, requestedQty, source = "manual", tokens = [], now = Date.now() }) {
@@ -70,7 +70,7 @@ export function preparePaperExit({ position, requestedQty, source = "manual", to
       priceImpactRate:fill.priceImpactRate, executionModel:fill.model, source },
     created_at:new Date(now).toISOString(),
   };
-  return { ok:true, position:nextPosition, proceeds:Number(proceeds.toFixed(9)), realizedPnl:Number(realizedPnl.toFixed(9)), fill, ledgerEntry,
+  return { ok:true, expectedPosition:{ id:position.id, mint:position.mint, status:position.status, qty:currentQty, sol_invested:number(position.sol_invested), original_qty:number(position.original_qty, currentQty), exit_qty:number(position.exit_qty), realized_pnl:number(position.realized_pnl) }, position:nextPosition, proceeds:Number(proceeds.toFixed(9)), realizedPnl:Number(realizedPnl.toFixed(9)), fill, ledgerEntry,
     event:{ id:crypto.randomUUID(), type:nextPosition.status === "closed" ? "paper_position_closed" : "paper_position_reduced",
       payload:{ positionId:position.id, mint:position.mint, qty, proceeds, realizedPnl, source }, created_at:new Date(now).toISOString() } };
 }
@@ -78,6 +78,11 @@ export function preparePaperExit({ position, requestedQty, source = "manual", to
 export function commitPaperTradePlan({ currentState, plan, persist, eventId, createdAt }) {
   if (!plan?.ok) throw new Error("Cannot commit a rejected paper-trade plan");
   if (typeof persist !== "function") throw new TypeError("A persistence function is required");
+  const currentBalance = number(currentState?.portfolio_config?.balance, NaN);
+  if (!Number.isFinite(currentBalance) || Math.abs(currentBalance - number(plan.expectedBalance, NaN)) > 1e-9) throw new Error("Portfolio balance changed before entry could be committed");
+  if (!plan.position?.mint || !(number(plan.position.qty) > 0) || !(number(plan.amount) > 0)) throw new Error("Paper entry plan is invalid");
+  if (currentState.positions.some(item => item.mint === plan.position.mint && item.status === "open" && number(item.qty) > 0)) throw new Error("An open paper position already exists for this token");
+  if (currentState.positions.some(item => item.id === plan.position.id)) throw new Error("Paper position ID already exists");
   const nextState = structuredClone(currentState);
   nextState.portfolio_config.balance = plan.newBalance;
   nextState.positions.push(plan.position);
@@ -96,9 +101,19 @@ export function commitPaperExitPlan({ currentState, plan, persist }) {
   const nextState = structuredClone(currentState);
   const index = nextState.positions.findIndex(item => item.id === plan.position.id && item.status === "open");
   if (index < 0) throw new Error("Open position changed before exit could be committed");
-  const originalQty = number(nextState.positions[index].qty);
+  const currentPosition = nextState.positions[index];
+  const expected = plan.expectedPosition;
+  if (!expected || currentPosition.mint !== expected.mint || currentPosition.status !== expected.status
+    || Math.abs(number(currentPosition.qty) - expected.qty) > 1e-9
+    || Math.abs(number(currentPosition.sol_invested) - expected.sol_invested) > 1e-9
+    || Math.abs(number(currentPosition.original_qty, number(currentPosition.qty)) - expected.original_qty) > 1e-9
+    || Math.abs(number(currentPosition.exit_qty) - expected.exit_qty) > 1e-9
+    || Math.abs(number(currentPosition.realized_pnl) - expected.realized_pnl) > 1e-9) {
+    throw new Error("Open position changed before exit could be committed");
+  }
+  const originalQty = number(currentPosition.qty);
   const exitedQty = number(plan.ledgerEntry.reference.qty);
-  if (Math.abs(originalQty - number(plan.position.qty) - exitedQty) > 1e-8) throw new Error("Open position quantity changed before exit could be committed");
+  if (!(exitedQty > 0) || Math.abs(originalQty - number(plan.position.qty) - exitedQty) > 1e-8) throw new Error("Exit plan quantity is inconsistent");
   nextState.positions[index] = plan.position;
   nextState.portfolio_config.balance = Number((number(nextState.portfolio_config.balance) + plan.proceeds).toFixed(9));
   nextState.ledger.push({ ...plan.ledgerEntry, balance:Number(nextState.portfolio_config.balance.toFixed(9)) });
