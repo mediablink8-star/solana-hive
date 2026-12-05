@@ -15,12 +15,16 @@ export function normalizeRugCheckReport(report, checkedAt = new Date().toISOStri
   const topTenValues = topTen.map(holder => finiteOrNull(holder?.pct));
   const topHoldersPercentage = topTen.length && topTenValues.every(value => value !== null)
     ? Math.min(100, topTenValues.reduce((sum, value) => sum + value, 0)) : null;
-  const rawExtensions = report.token_extensions ?? report.tokenExtensions ?? token.token_extensions ?? token.tokenExtensions ?? token.extensions ?? {};
-  const tokenExtensions = Array.isArray(rawExtensions)
-    ? rawExtensions.map(value => String(value))
-    : Object.entries(rawExtensions && typeof rawExtensions === "object" ? rawExtensions : {})
-      .filter(([, value]) => value !== false && value !== null && value !== undefined)
-      .map(([name]) => name);
+  const rawExtensions = report.token_extensions ?? report.tokenExtensions ?? token.token_extensions ?? token.tokenExtensions ?? token.extensions;
+  const tokenProgram = report.tokenProgram ? String(report.tokenProgram) : null;
+  const classicTokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+  const tokenExtensions = rawExtensions === null || rawExtensions === undefined
+    ? (tokenProgram === classicTokenProgram ? [] : null)
+    : Array.isArray(rawExtensions)
+      ? rawExtensions.map(value => String(value))
+      : Object.entries(rawExtensions && typeof rawExtensions === "object" ? rawExtensions : {})
+        .filter(([, value]) => value !== false && value !== null && value !== undefined)
+        .map(([name]) => name);
   const risks = (Array.isArray(report.risks) ? report.risks : []).map(risk => ({
     name:String(risk?.name || "Unspecified risk"),
     level:String(risk?.level || "unknown").toLowerCase(),
