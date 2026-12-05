@@ -91,7 +91,7 @@ test("entry commit rejects stale plans after balance changes", () => {
 test("entry commit prevents duplicate open positions from concurrent plans", () => {
   const planA = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, now:NOW, id:22 });
   const planB = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, now:NOW, id:23 });
-  const state = { portfolio_config:{ balance:portfolio.balance }, positions:[], ledger:[], events:[] };
+  const state = { portfolio_config:{ ...portfolio }, positions:[], ledger:[], events:[] };
   const next = commitPaperTradePlan({ currentState:state, plan:planA, persist:() => {}, eventId:"event-3", createdAt:new Date(NOW).toISOString() });
   assert.throws(() => commitPaperTradePlan({ currentState:next, plan:planB, persist:() => {}, eventId:"event-4", createdAt:new Date(NOW).toISOString() }),/balance changed|already exists|open portfolio positions changed/i);
 });
