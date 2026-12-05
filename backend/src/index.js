@@ -1484,7 +1484,8 @@ app.post("/openbot/relay/retry", requireOpenBotRelayKey, (req,res) => {
   saveDb();
   res.json({ ok:true });
 });
-app.post("/openbot/relay/result", requireOpenBotRelayKey, async (req,res) => {
+app.post("/openbot/relay/result", requireOpenBotRelayKey, async (req,res,next) => {
+  try {
   const message = db.openbot_messages.find(item => item.id === req.body?.id);
   if (!message) return res.status(404).json({ error:"Bridge message not found." });
   const status = req.body?.status;
@@ -1509,6 +1510,7 @@ app.post("/openbot/relay/result", requireOpenBotRelayKey, async (req,res) => {
   saveDb();
   await handleOpenBotCycleResult(message);
   res.json({ ok:true });
+  } catch (error) { next(error); }
 });
 app.use(requireApiKey);
 
@@ -1667,13 +1669,15 @@ app.post("/paper-trade", (_req,res) => {
   res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
   */
 });
-app.post("/partial-exit", async (req,res) => {
+app.post("/partial-exit", async (req,res,next) => {
+  try {
   const positionId = num(req.body?.positionId, -1);
   const pos = db.positions.find(p => p.id === positionId && p.status === "open");
   if (!pos) return res.status(404).json({error:"Open position not found"});
   const result = await executePaperExit(pos, req.body?.qty, "manual");
   if (!result.ok) return res.status(400).json({error:result.reason});
   res.json(result);
+  } catch (error) { next(error); }
 });
 app.get("/risk/status", (_req,res) => {
   const risk = currentRiskState(), cfg = db.portfolio_config, initial = num(cfg.initial_balance);
