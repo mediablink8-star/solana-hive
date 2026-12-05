@@ -14,7 +14,7 @@ test("allows a fresh matching report with renounced authorities, dispersed holde
   const result=evaluatePaperTradeSecurity(safeReport(),{mint:MINT,now:NOW});
   assert.equal(result.ok,true);
   assert.deepEqual(result.blockedReasons,[]);
-  assert.equal(result.evidence.maxLpLockedPct,85);
+  assert.equal(result.evidence.minLpLockedPct,85);
 });
 
 test("fails closed for unavailable, stale, future-dated and mint-mismatched reports",()=>{
@@ -51,4 +51,13 @@ test("blocks privileged Token-2022 extensions",()=>{
   report.tokenExtensions=["permanentDelegate","transferHook"];
   const result=evaluatePaperTradeSecurity(report,{mint:MINT,now:NOW});
   assert.ok(result.blockedReasons.some(reason=>/extensions/.test(reason)));
+});
+
+
+test("does not let one locked pool hide another reported unlocked market",()=>{
+  const report=safeReport();
+  report.markets=[{lpLockedPct:100},{lpLockedPct:0}];
+  const result=evaluatePaperTradeSecurity(report,{mint:MINT,now:NOW});
+  assert.equal(result.ok,false);
+  assert.ok(result.blockedReasons.some(reason=>/at least one reported market/.test(reason)));
 });
