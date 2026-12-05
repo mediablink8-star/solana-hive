@@ -27,6 +27,10 @@ export function preparePaperTrade({ token, source, portfolio = {}, positions = [
   const amount = sizing.amount;
   const fill = executionFill || estimatePaperFill({ side:"buy", amountSol:amount, marketPriceSol:number(marketToken.priceSol), liquidityUsd:number(marketToken.liquidity), solUsd:number(marketToken.solUsd) });
   if (!fill?.accepted || fill.side !== "buy" || Math.abs(number(fill.grossSol, NaN) - amount) > 1e-9 || !(number(fill.quantity) > 0) || !(number(fill.executionPriceSol) > 0)) return reject(fill?.reason || "Paper entry quote does not match the approved order size", { ...sizing, execution:fill });
+  if (fill.model === "jupiter_swap_v2_quote") {
+    const adverseDeviation = number(fill.executionPriceSol) / number(marketToken.priceSol) - 1;
+    if (!Number.isFinite(adverseDeviation) || adverseDeviation > 0.055) return reject("Jupiter entry quote deviates more than 5.5% from the fresh market reference", { ...sizing, execution:fill, adverseDeviation });
+  }
   const newBalance = number(portfolio.balance) - amount;
   const position = {
     id, mint:marketToken.mint, symbol:marketToken.symbol || token.symbol || "UNKNOWN",
@@ -55,6 +59,10 @@ export function preparePaperExit({ position, requestedQty, source = "manual", to
   if (!marketToken) return reject("Exit blocked: no fresh SOL price, USD liquidity, or SOL/USD reference is available");
   const fill = executionFill || estimatePaperFill({ side:"sell", quantity:qty, marketPriceSol:number(marketToken.priceSol), liquidityUsd:number(marketToken.liquidity), solUsd:number(marketToken.solUsd) });
   if (!fill?.accepted || fill.side !== "sell" || Math.abs(number(fill.quantity, NaN) - qty) > 1e-9 || !(number(fill.netProceedsSol) > 0) || !(number(fill.executionPriceSol) > 0)) return reject(fill?.reason || "Paper exit quote does not match the requested token quantity");
+  if (fill.model === "jupiter_swap_v2_quote") {
+    const adverseDeviation = 1 - number(fill.executionPriceSol) / number(marketToken.priceSol);
+    if (!Number.isFinite(adverseDeviation) || adverseDeviation > 0.055) return reject("Jupiter exit quote deviates more than 5.5% below the fresh market reference");
+  }
   if (!positionUpdates || typeof positionUpdates !== "object" || Array.isArray(positionUpdates)
     || Object.keys(positionUpdates).some(key => !["exit_reason","tp1_hit","peak_price"].includes(key))) return reject("Paper exit metadata update is invalid");
   const proceeds = fill.netProceedsSol;
@@ -74,7 +82,7 @@ export function preparePaperExit({ position, requestedQty, source = "manual", to
       priceImpactRate:fill.priceImpactRate, executionModel:fill.model, source },
     created_at:new Date(now).toISOString(),
   };
-  return { ok:true, expectedPosition:{ id:position.id, mint:position.mint, status:position.status, qty:currentQty, sol_invested:number(position.sol_invested), original_qty:number(position.original_qty, currentQty), exit_qty:number(position.exit_qty), realized_pnl:number(position.realized_pnl) }, position:nextPosition, proceeds:Number(proceeds.toFixed(9)), realizedPnl:Number(realizedPnl.toFixed(9)), fill, ledgerEntry,
+  return { ok:true, expectedPosition:{ id:position.id, mint:position.mint, status:position.status, qty:currentQty, sol_invested:number(position.sol_invested), original_qty:number(position.original_qty, currentQty), entry_price:number(position.entry_price), entry_fee:position.entry_fee ?? null, exit_fee:position.exit_fee ?? null, exit_qty:number(position.exit_qty), realized_pnl:number(position.realized_pnl), tp1_hit:Boolean(position.tp1_hit), exit_reason:position.exit_reason ?? null, peak_price:number(position.peak_price), updated_at:position.updated_at ?? null }, position:nextPosition, proceeds:Number(proceeds.toFixed(9)), realizedPnl:Number(realizedPnl.toFixed(9)), fill, ledgerEntry,
     event:{ id:crypto.randomUUID(), type:nextPosition.status === "closed" ? "paper_position_closed" : "paper_position_reduced",
       payload:{ positionId:position.id, mint:position.mint, qty, proceeds, realizedPnl, source }, created_at:new Date(now).toISOString() } };
 }
@@ -123,12 +131,19 @@ export function commitPaperExitPlan({ currentState, plan, persist }) {
     || Math.abs(number(currentPosition.sol_invested) - expected.sol_invested) > 1e-9
     || Math.abs(number(currentPosition.original_qty, number(currentPosition.qty)) - expected.original_qty) > 1e-9
     || Math.abs(number(currentPosition.exit_qty) - expected.exit_qty) > 1e-9
-    || Math.abs(number(currentPosition.realized_pnl) - expected.realized_pnl) > 1e-9) {
+    || Math.abs(number(currentPosition.realized_pnl) - expected.realized_pnl) > 1e-9
+    || Math.abs(number(currentPosition.entry_price) - expected.entry_price) > 1e-9
+    || (currentPosition.entry_fee ?? null) !== expected.entry_fee || (currentPosition.exit_fee ?? null) !== expected.exit_fee
+    || Boolean(currentPosition.tp1_hit) !== expected.tp1_hit || (currentPosition.exit_reason ?? null) !== expected.exit_reason
+    || Math.abs(number(currentPosition.peak_price) - expected.peak_price) > 1e-9
+    || (currentPosition.updated_at ?? null) !== expected.updated_at) {
     throw new Error("Open position changed before exit could be committed");
   }
   const originalQty = number(currentPosition.qty);
   const exitedQty = number(plan.ledgerEntry.reference.qty);
   if (!(exitedQty > 0) || Math.abs(originalQty - number(plan.position.qty) - exitedQty) > 1e-8) throw new Error("Exit plan quantity is inconsistent");
+  if (nextState.ledger.some(item => item.id === plan.ledgerEntry.id)) throw new Error("Paper exit ledger entry ID already exists");
+  if (nextState.events.some(item => item.id === plan.event.id)) throw new Error("Paper exit event ID already exists");
   nextState.positions[index] = plan.position;
   nextState.portfolio_config.balance = Number((number(nextState.portfolio_config.balance) + plan.proceeds).toFixed(9));
   nextState.ledger.push({ ...plan.ledgerEntry, balance:Number(nextState.portfolio_config.balance.toFixed(9)) });
