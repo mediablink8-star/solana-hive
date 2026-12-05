@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { estimatePaperFill } from "./execution.js";
-import { preparePaperExit, preparePaperTrade, commitPaperExitPlan } from "./paper-trade-safety.js";
+import { preparePaperExit, preparePaperTrade, commitPaperExitPlan, commitPaperTradePlan } from "./paper-trade-safety.js";
 
 const NOW = Date.parse("2026-12-05T12:00:00.000Z");
 const token = { mint:"So11111111111111111111111111111111111111112", symbol:"TEST", priceSol:0.01, liquidity:100000, solUsd:150, updated_at:new Date(NOW).toISOString() };
@@ -45,4 +45,53 @@ test("successful exit commit updates position, balance, ledger and event togethe
   const next = commitPaperExitPlan({ currentState:state, plan, persist:() => {} });
   assert.equal(next.positions[0].qty,50); assert.ok(next.portfolio_config.balance > state.portfolio_config.balance);
   assert.equal(next.ledger.length,1); assert.equal(next.events.length,1); assert.equal(state.positions[0].qty,100);
+});
+
+test("full close marks the position closed and realizes the complete remaining quantity", () => {
+  const plan = preparePaperExit({ position, requestedQty:100, tokens:[token], now:NOW });
+  assert.equal(plan.ok,true);
+  assert.equal(plan.position.qty,0);
+  assert.equal(plan.position.status,"closed");
+  assert.equal(plan.position.exit_qty,100);
+  const state = { portfolio_config:{ balance:5 }, positions:[structuredClone(position)], ledger:[], events:[] };
+  const next = commitPaperExitPlan({ currentState:state, plan, persist:() => {} });
+  assert.equal(next.positions[0].status,"closed");
+  assert.equal(next.positions[0].qty,0);
+});
+
+test("a previously committed exit plan cannot be replayed", () => {
+  const plan = preparePaperExit({ position, requestedQty:50, tokens:[token], now:NOW });
+  const state = { portfolio_config:{ balance:5 }, positions:[structuredClone(position)], ledger:[], events:[] };
+  const next = commitPaperExitPlan({ currentState:state, plan, persist:() => {} });
+  assert.throws(() => commitPaperExitPlan({ currentState:next, plan, persist:() => {} }),/changed before exit/i);
+});
+
+test("exit commit rejects a position whose risk accounting changed after planning", () => {
+  const plan = preparePaperExit({ position, requestedQty:50, tokens:[token], now:NOW });
+  const state = { portfolio_config:{ balance:5 }, positions:[{ ...structuredClone(position), realized_pnl:0.25 }], ledger:[], events:[] };
+  assert.throws(() => commitPaperExitPlan({ currentState:state, plan, persist:() => {} }),/changed before exit/i);
+  assert.equal(state.positions[0].qty,100);
+  assert.equal(state.ledger.length,0);
+});
+
+test("entry commit is atomic when persistence fails", () => {
+  const plan = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, now:NOW, id:20 });
+  const state = { portfolio_config:{ balance:portfolio.balance }, positions:[], ledger:[], events:[] };
+  const before = structuredClone(state);
+  assert.throws(() => commitPaperTradePlan({ currentState:state, plan, persist:() => { throw new Error("disk full"); }, eventId:"event-1", createdAt:new Date(NOW).toISOString() }),/disk full/);
+  assert.deepEqual(state,before);
+});
+
+test("entry commit rejects stale plans after balance changes", () => {
+  const plan = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, now:NOW, id:21 });
+  const state = { portfolio_config:{ balance:portfolio.balance - 0.5 }, positions:[], ledger:[], events:[] };
+  assert.throws(() => commitPaperTradePlan({ currentState:state, plan, persist:() => {}, eventId:"event-2", createdAt:new Date(NOW).toISOString() }),/balance changed/i);
+});
+
+test("entry commit prevents duplicate open positions from concurrent plans", () => {
+  const planA = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, now:NOW, id:22 });
+  const planB = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, now:NOW, id:23 });
+  const state = { portfolio_config:{ balance:portfolio.balance }, positions:[], ledger:[], events:[] };
+  const next = commitPaperTradePlan({ currentState:state, plan:planA, persist:() => {}, eventId:"event-3", createdAt:new Date(NOW).toISOString() });
+  assert.throws(() => commitPaperTradePlan({ currentState:next, plan:planB, persist:() => {}, eventId:"event-4", createdAt:new Date(NOW).toISOString() }),/balance changed|already exists/i);
 });
