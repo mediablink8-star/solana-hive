@@ -1200,12 +1200,12 @@ async function finalizeOpenBotCycle(cycle) {
     const d = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:item.agentName, findings:vote.findings, confidence:vote.confidence, recommendation:vote.recommendation, source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
     db.decisions.push(d); broadcastDecision(d);
   }
-  const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:"Jarvis", findings:finalVote.findings, confidence:finalVote.confidence, recommendation:approved ? "BUY" : (finalVote.recommendation === "REJECT" || veto ? "REJECT" : "HOLD"), source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
+  const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:"Jarvis", findings:finalVote.findings, confidence:finalVote.confidence, recommendation:approved ? "BUY" : (finalVote.recommendation === "REJECT" || veto || !securityGate.ok ? "REJECT" : "HOLD"), source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
   db.decisions.push(decision); broadcastDecision(decision);
   const trade = approved ? await executePaperTrade(token, "openbot-all-agent-consensus", securityReport) : { executed:false, status:"not_eligible", reason:veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 3 ? "Fewer than 3 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : !securityGate.ok ? "RugCheck security gate blocked entry: " + securityGate.blockedReasons.join("; ") : "Jarvis did not approve", mint:cycle.mint };
-  cycle.status = trade.executed ? "paper-traded" : "completed"; cycle.trade = trade; cycle.updatedAt = now();
+  cycle.status = trade.executed ? "paper-traded" : "completed"; cycle.trade = trade; cycle.securityGate = securityGate; cycle.updatedAt = now();
   recordEvent("openbot_decision_cycle_completed", { cycleId:cycle.id, mint:cycle.mint, decision:decision.recommendation, buyVotes:buys, tradeStatus:trade.status, securityGate:{ok:securityGate.ok,blockedReasons:securityGate.blockedReasons} });
-  broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, votes:cycle.votes, finalVote, trade }, timestamp:now() });
+  broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, votes:cycle.votes, finalVote, securityGate, trade }, timestamp:now() });
   saveDb();
 }
 async function handleOpenBotCycleResult(message) {
