@@ -12,16 +12,19 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
   if (report?.mintAuthorityDisabled !== true) blockedReasons.push("Mint authority is enabled or could not be verified as disabled");
   if (report?.freezeAuthorityDisabled !== true) blockedReasons.push("Freeze authority is enabled or could not be verified as disabled");
   const holders = report?.topHoldersPercentage === null || report?.topHoldersPercentage === undefined || report?.topHoldersPercentage === "" ? NaN : Number(report.topHoldersPercentage);
-  if (!Number.isFinite(holders)) blockedReasons.push("Top-holder concentration could not be verified");
+  if (!Number.isFinite(holders) || holders < 0 || holders > 100) blockedReasons.push("Top-holder concentration could not be verified");
   else if (holders >= 70) blockedReasons.push("Top ten holders control at least 70% of supply");
   const lpLocks = Array.isArray(report?.markets)
     ? report.markets.map(market => Number(market?.lpLockedPct)).filter(Number.isFinite)
     : [];
-  if (!lpLocks.length) blockedReasons.push("Liquidity-pool lock status could not be verified");
+  if (!lpLocks.length || lpLocks.some(value => value < 0 || value > 100)) blockedReasons.push("Liquidity-pool lock status could not be verified");
   else if (Math.max(...lpLocks) < 50) blockedReasons.push("No reported market has at least 50% of LP tokens locked");
-  const insiderCount = Number(report?.insiderNetworksDetected);
-  if (Number.isFinite(insiderCount) && insiderCount > 0) blockedReasons.push("RugCheck detected insider wallet networks");
+  const insiderCount = report?.insiderNetworksDetected === null || report?.insiderNetworksDetected === undefined || report?.insiderNetworksDetected === "" ? NaN : Number(report.insiderNetworksDetected);
+  if (!Number.isFinite(insiderCount) || insiderCount < 0) blockedReasons.push("Insider-network analysis could not be verified");
+  else if (insiderCount > 0) blockedReasons.push("RugCheck detected insider wallet networks");
   const highRisk = Array.isArray(report?.risks) ? report.risks.filter(risk => HIGH_RISK_LEVELS.has(String(risk?.level || "").toLowerCase())) : [];
+  if (!Array.isArray(report?.risks)) blockedReasons.push("RugCheck risk findings are missing or malformed");
+  if (!Array.isArray(report?.tokenExtensions)) blockedReasons.push("Token extension analysis is missing or malformed");
   if (highRisk.length) blockedReasons.push("RugCheck reported high-severity risks: " + highRisk.map(risk => String(risk.name || "unnamed risk")).slice(0, 3).join(", "));
   const extensions = Array.isArray(report?.tokenExtensions) ? report.tokenExtensions : [];
   const dangerousExtensions = extensions.filter(extension => BLOCKED_EXTENSIONS.has(String(extension)));
