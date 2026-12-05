@@ -79,7 +79,7 @@ test("rejects fractional token quantities that cannot be represented at mint dec
   assert.equal(fill.accepted,false);
 });
 
-test("rejects a quote whose returned mint pair differs from the requested token", () => {
+test("rejects quote fills when either returned mint is missing", () => {\n  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"100000000",outAmount:"2500000000"}});\n  assert.equal(fill.accepted,false);\n});\n\ntest("rejects a quote whose returned mint pair differs from the requested token", () => {
   const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{inputMint:WRAPPED_SOL_MINT,outputMint:MINT,
     inputMint:WRAPPED_SOL_MINT,outputMint:"DifferentMint",inAmount:"100000000",outAmount:"2500000000"
   }});
