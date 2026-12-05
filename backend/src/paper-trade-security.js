@@ -50,7 +50,7 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
   if (highRisk.length) blockedReasons.push("RugCheck reported high-severity risks: " + highRisk.map(risk => String(risk.name || "unnamed risk")).slice(0, 3).join(", "));
 
   const extensions = Array.isArray(report?.tokenExtensions) ? report.tokenExtensions : [];
-  if (!Array.isArray(report?.tokenExtensions)) blockedReasons.push("Token extension analysis is missing or malformed");
+  if (!Array.isArray(report?.tokenExtensions) || report?.tokenExtensionsKnown === false) blockedReasons.push("Token extension analysis is missing or malformed");
   const dangerousExtensions = extensions.filter(extension => BLOCKED_EXTENSIONS.has(String(extension).replace(/[^a-z0-9]/gi, "").toLowerCase()));
   if (dangerousExtensions.length) blockedReasons.push("Token has privileged or restrictive extensions: " + dangerousExtensions.join(", "));
 
