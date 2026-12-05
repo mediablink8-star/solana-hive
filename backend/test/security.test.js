@@ -39,3 +39,9 @@ test("rejects malformed or mint-less RugCheck responses", () => {
   assert.throws(()=>normalizeRugCheckReport(null),/missing its mint/i);
   assert.throws(()=>normalizeRugCheckReport({token:{}}),/missing its mint/i);
 });
+
+
+test("treats partially missing top-holder percentages as unknown",()=>{
+  const result=normalizeRugCheckReport({mint:"mint-c",token:{mintAuthority:null,freezeAuthority:null},topHolders:[{pct:5},{}]});
+  assert.equal(result.topHoldersPercentage,null);
+});
