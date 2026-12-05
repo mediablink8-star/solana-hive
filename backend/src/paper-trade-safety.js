@@ -81,10 +81,10 @@ export function preparePaperExit({ position, requestedQty, source = "manual", to
   };
   if (nextPosition.qty <= 1e-12) { nextPosition.qty = 0; nextPosition.status = "closed"; nextPosition.closed_at = new Date(now).toISOString(); }
   const ledgerEntry = {
-    id:Date.now() + Math.floor(Math.random() * 1000), type:"paper_sell", amount:Number(proceeds.toFixed(9)),
+    id:crypto.randomUUID(), type:"paper_sell", amount:Number(proceeds.toFixed(9)),
     reference:{ positionId:position.id, mint:position.mint, qty, price:fill.executionPriceSol, fee:fill.feeSol, feeAccounting:fill.feeAccounting || "explicit_execution_fee",
       realizedPnl:Number(realizedPnl.toFixed(9)), slippageCost:Number((qty * (number(marketToken.priceSol) - fill.executionPriceSol)).toFixed(9)),
-      priceImpactRate:fill.priceImpactRate, executionModel:fill.model, quoteSource:fill.quoteSource || null, quotedAt:fill.quotedAt || null, quoteId:fill.quoteId || null, quoteInputAtomic:fill.quoteInputAtomic || null, quoteOutputAtomic:fill.quoteOutputAtomic || null, simulatedOutputAtomic:fill.simulatedOutputAtomic || null, simulatedSlippageBps:fill.simulatedSlippageBps ?? null, router:fill.router || null, priceImpact:fill.priceImpact ?? null, feeAccounting:fill.feeAccounting || "explicit_execution_fee", securityCheckedAt:securityGate?.checkedAt || null, securityEvidence:securityGate?.evidence || null, source },
+      priceImpactRate:fill.priceImpactRate, executionModel:fill.model, quoteSource:fill.quoteSource || null, quotedAt:fill.quotedAt || null, quoteId:fill.quoteId || null, quoteInputAtomic:fill.quoteInputAtomic || null, quoteOutputAtomic:fill.quoteOutputAtomic || null, simulatedOutputAtomic:fill.simulatedOutputAtomic || null, simulatedSlippageBps:fill.simulatedSlippageBps ?? null, router:fill.router || null, priceImpact:fill.priceImpact ?? null, feeAccounting:fill.feeAccounting || "explicit_execution_fee", source },
     created_at:new Date(now).toISOString(),
   };
   return { ok:true, expectedPosition:{ id:position.id, mint:position.mint, status:position.status, qty:currentQty, sol_invested:number(position.sol_invested), original_qty:number(position.original_qty, currentQty), entry_price:number(position.entry_price), entry_fee:position.entry_fee ?? null, exit_fee:position.exit_fee ?? null, exit_qty:number(position.exit_qty), realized_pnl:number(position.realized_pnl), tp1_hit:Boolean(position.tp1_hit), exit_reason:position.exit_reason ?? null, peak_price:number(position.peak_price), updated_at:position.updated_at ?? null }, position:nextPosition, proceeds:Number(proceeds.toFixed(9)), realizedPnl:Number(realizedPnl.toFixed(9)), fill, ledgerEntry,
@@ -159,18 +159,39 @@ export function commitPaperExitPlan({ currentState, plan, persist }) {
     || (currentPosition.updated_at ?? null) !== expected.updated_at) {
     throw new Error("Open position changed before exit could be committed");
   }
-  const originalQty = number(currentPosition.qty);
-  const exitedQty = number(plan.ledgerEntry.reference.qty);
-  if (!(exitedQty > 0) || Math.abs(originalQty - number(plan.position.qty) - exitedQty) > 1e-8
-    || Math.abs(number(plan.ledgerEntry.amount) - number(plan.proceeds)) > 1e-9
+  const originalQty = number(currentPosition.qty, NaN);
+  const exitedQty = number(plan.ledgerEntry?.reference?.qty, NaN);
+  const remainingQty = number(plan.position?.qty, NaN);
+  const previousExitQty = number(currentPosition.exit_qty);
+  const nextExitQty = number(plan.position?.exit_qty, NaN);
+  const previousRealized = number(currentPosition.realized_pnl);
+  const nextRealized = number(plan.position?.realized_pnl, NaN);
+  const balanceBefore = number(nextState.portfolio_config?.balance, NaN);
+  const balanceAfter = Number((balanceBefore + number(plan.proceeds, NaN)).toFixed(9));
+  const tolerance = 1e-8;
+  if (plan.ledgerEntry?.type !== "paper_sell" || !Number.isFinite(originalQty) || !(originalQty > 0)
+    || !Number.isFinite(exitedQty) || !(exitedQty > 0) || exitedQty > originalQty + tolerance
+    || !Number.isFinite(remainingQty) || remainingQty < 0 || Math.abs(originalQty - remainingQty - exitedQty) > tolerance
+    || Math.abs(nextExitQty - previousExitQty - exitedQty) > tolerance
+    || !Number.isFinite(nextRealized) || Math.abs(nextRealized - previousRealized - number(plan.realizedPnl, NaN)) > tolerance
+    || Math.abs(number(plan.ledgerEntry.reference.realizedPnl, NaN) - number(plan.realizedPnl, NaN)) > tolerance
+    || Math.abs(number(plan.ledgerEntry.amount, NaN) - number(plan.proceeds, NaN)) > 1e-9
     || plan.ledgerEntry.reference.positionId !== plan.position.id || plan.ledgerEntry.reference.mint !== plan.position.mint
-    || Math.abs(number(plan.position.sol_invested) - number(currentPosition.sol_invested)) > 1e-9
-    || !(number(nextState.portfolio_config?.balance, NaN) >= 0)) throw new Error("Exit plan quantity, ledger or balance is inconsistent");
+    || Math.abs(number(plan.position.sol_invested, NaN) - number(currentPosition.sol_invested, NaN)) > tolerance
+    || !Number.isFinite(balanceBefore) || balanceBefore < 0 || !Number.isFinite(balanceAfter) || balanceAfter < 0
+    || (remainingQty <= 1e-12 ? plan.position.status !== "closed" : plan.position.status !== "open")
+    || !plan.fill?.accepted || plan.fill.side !== "sell"
+    || plan.event.type !== (plan.position.status === "closed" ? "paper_position_closed" : "paper_position_reduced")
+    || plan.event.payload?.positionId !== plan.position.id || plan.event.payload?.mint !== plan.position.mint
+    || Math.abs(number(plan.event.payload?.qty, NaN) - exitedQty) > tolerance
+    || Math.abs(number(plan.event.payload?.proceeds, NaN) - number(plan.proceeds, NaN)) > 1e-9) {
+    throw new Error("Exit plan quantity, accounting, event or balance is inconsistent");
+  }
   if (nextState.ledger.some(item => item.id === plan.ledgerEntry.id)) throw new Error("Paper exit ledger entry ID already exists");
   if (nextState.events.some(item => item.id === plan.event.id)) throw new Error("Paper exit event ID already exists");
   nextState.positions[index] = plan.position;
-  nextState.portfolio_config.balance = Number((number(nextState.portfolio_config.balance) + plan.proceeds).toFixed(9));
-  nextState.ledger.push({ ...plan.ledgerEntry, balance:Number(nextState.portfolio_config.balance.toFixed(9)) });
+  nextState.portfolio_config.balance = balanceAfter;
+  nextState.ledger.push({ ...plan.ledgerEntry, balance:balanceAfter });
   nextState.events.push(plan.event);
   if (nextState.events.length > 2000) nextState.events = nextState.events.slice(-2000);
   persist(nextState);
