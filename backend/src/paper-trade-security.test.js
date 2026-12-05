@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { evaluatePaperTradeSecurity } from "./paper-trade-security.js";
+
+const NOW=Date.parse("2026-12-05T12:00:00.000Z");
+const MINT="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const safeReport=()=>({
+  status:"ok",source:"RugCheck",mint:MINT,checkedAt:new Date(NOW).toISOString(),
+  mintAuthorityDisabled:true,freezeAuthorityDisabled:true,topHoldersPercentage:32,
+  insiderNetworksDetected:0,tokenExtensions:[],risks:[],markets:[{lpLockedPct:85}],
+});
+
+test("allows a fresh matching report with renounced authorities, dispersed holders and locked liquidity",()=>{
+  const result=evaluatePaperTradeSecurity(safeReport(),{mint:MINT,now:NOW});
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.blockedReasons,[]);
+  assert.equal(result.evidence.maxLpLockedPct,85);
+});
+
+test("fails closed for unavailable, stale, future-dated and mint-mismatched reports",()=>{
+  assert.equal(evaluatePaperTradeSecurity(null,{mint:MINT,now:NOW}).ok,false);
+  assert.equal(evaluatePaperTradeSecurity({...safeReport(),status:"stale"},{mint:MINT,now:NOW}).ok,false);
+  assert.equal(evaluatePaperTradeSecurity({...safeReport(),checkedAt:new Date(NOW-11*60*1000).toISOString()},{mint:MINT,now:NOW}).ok,false);
+  assert.equal(evaluatePaperTradeSecurity({...safeReport(),checkedAt:new Date(NOW+60000).toISOString()},{mint:MINT,now:NOW}).ok,false);
+  assert.ok(evaluatePaperTradeSecurity({...safeReport(),mint:"DifferentMint111111111111111111111111111111111"},{mint:MINT,now:NOW}).blockedReasons.some(reason=>/does not match/.test(reason)));
+});
+
+test("fails closed when authority or holder data is enabled or unknown",()=>{
+  const report=safeReport();
+  report.mintAuthorityDisabled=null;
+  report.freezeAuthorityDisabled=false;
+  report.topHoldersPercentage=null;
+  const result=evaluatePaperTradeSecurity(report,{mint:MINT,now:NOW});
+  assert.equal(result.ok,false);
+  assert.equal(result.blockedReasons.length,3);
+});
+
+test("blocks concentrated holders, unlocked liquidity, insider networks and high severity risks",()=>{
+  const report=safeReport();
+  report.topHoldersPercentage=75;
+  report.markets=[{lpLockedPct:10}];
+  report.insiderNetworksDetected=2;
+  report.risks=[{name:"Malicious mint authority",level:"danger"}];
+  const result=evaluatePaperTradeSecurity(report,{mint:MINT,now:NOW});
+  assert.equal(result.ok,false);
+  assert.equal(result.blockedReasons.length,4);
+});
+
+test("blocks privileged Token-2022 extensions",()=>{
+  const report=safeReport();
+  report.tokenExtensions=["permanentDelegate","transferHook"];
+  const result=evaluatePaperTradeSecurity(report,{mint:MINT,now:NOW});
+  assert.ok(result.blockedReasons.some(reason=>/extensions/.test(reason)));
+});
