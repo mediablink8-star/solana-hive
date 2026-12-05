@@ -12,7 +12,7 @@ function getFreshMarketToken(mint, tokens, now) {
   return token;
 }
 
-export function preparePaperTrade({ token, source, portfolio = {}, positions = [], ledger = [], tokens = [], storageConfirmed = false, executionFill = null, now = Date.now(), id = Date.now() }) {
+export function preparePaperTrade({ token, source, portfolio = {}, positions = [], ledger = [], tokens = [], storageConfirmed = false, executionFill = null, securityGate = null, now = Date.now(), id = Date.now() }) {
   const reject = (reason, risk = null) => ({ ok:false, reason, risk });
   if (source !== "openbot-all-agent-consensus") return reject("Only a completed, validated OpenBot consensus cycle may open a paper position");
   if (!storageConfirmed) return reject("Persistent storage is not confirmed; paper entries are disabled");
@@ -27,6 +27,7 @@ export function preparePaperTrade({ token, source, portfolio = {}, positions = [
   const amount = sizing.amount;
   const fill = executionFill || estimatePaperFill({ side:"buy", amountSol:amount, marketPriceSol:number(marketToken.priceSol), liquidityUsd:number(marketToken.liquidity), solUsd:number(marketToken.solUsd) });
   if (!fill?.accepted || fill.side !== "buy" || Math.abs(number(fill.grossSol, NaN) - amount) > 1e-9 || !(number(fill.quantity) > 0) || !(number(fill.executionPriceSol) > 0)) return reject(fill?.reason || "Paper entry quote does not match the approved order size", { ...sizing, execution:fill });
+  if (fill.model === "jupiter_swap_v2_quote" && securityGate?.ok !== true) return reject("RugCheck security gate was not passed for this Jupiter paper entry");
   if (fill.model === "jupiter_swap_v2_quote") {
     const adverseDeviation = number(fill.executionPriceSol) / number(marketToken.priceSol) - 1;
     if (!Number.isFinite(adverseDeviation) || adverseDeviation > 0.055) return reject("Jupiter entry quote deviates more than 5.5% from the fresh market reference", { ...sizing, execution:fill, adverseDeviation });
@@ -35,14 +36,14 @@ export function preparePaperTrade({ token, source, portfolio = {}, positions = [
   const position = {
     id, mint:marketToken.mint, symbol:marketToken.symbol || token.symbol || "UNKNOWN",
     qty:fill.quantity, original_qty:fill.quantity, entry_price:fill.executionPriceSol, sol_invested:amount,
-    entry_fee:fill.feeSol, entry_execution:fill, exit_qty:0, realized_pnl:0, status:"open", created_at:new Date(now).toISOString(),
+    entry_fee:fill.feeSol, entry_execution:fill, entry_security:securityGate || null, exit_qty:0, realized_pnl:0, status:"open", created_at:new Date(now).toISOString(),
   };
   const ledgerEntry = {
     id:id + 1, type:"paper_buy", amount:-amount, balance:Number(newBalance.toFixed(9)),
     reference:{ positionId:id, mint:marketToken.mint, qty:fill.quantity, price:fill.executionPriceSol, fee:fill.feeSol, feeAccounting:fill.feeAccounting || "explicit_execution_fee",
       slippageRate:fill.totalSlippageRate, priceImpactRate:fill.priceImpactRate,
       slippageCost:Number((fill.quantity * (fill.executionPriceSol - number(marketToken.priceSol))).toFixed(9)),
-      executionModel:fill.model, quoteSource:fill.quoteSource || null, quotedAt:fill.quotedAt || null, quoteId:fill.quoteId || null, quoteInputAtomic:fill.quoteInputAtomic || null, quoteOutputAtomic:fill.quoteOutputAtomic || null, simulatedOutputAtomic:fill.simulatedOutputAtomic || null, simulatedSlippageBps:fill.simulatedSlippageBps ?? null, router:fill.router || null, priceImpact:fill.priceImpact ?? null, feeAccounting:fill.feeAccounting || "explicit_execution_fee", source },
+      executionModel:fill.model, quoteSource:fill.quoteSource || null, quotedAt:fill.quotedAt || null, quoteId:fill.quoteId || null, quoteInputAtomic:fill.quoteInputAtomic || null, quoteOutputAtomic:fill.quoteOutputAtomic || null, simulatedOutputAtomic:fill.simulatedOutputAtomic || null, simulatedSlippageBps:fill.simulatedSlippageBps ?? null, router:fill.router || null, priceImpact:fill.priceImpact ?? null, feeAccounting:fill.feeAccounting || "explicit_execution_fee", securityCheckedAt:securityGate?.checkedAt || null, securityEvidence:securityGate?.evidence || null, source },
     created_at:new Date(now).toISOString(),
   };
   const expectedPortfolio = Object.fromEntries(["balance","initial_balance","max_positions","max_alloc","max_trade_sol","stop_loss","trading_paused"].map(key => [key, portfolio[key] ?? null]));
@@ -102,6 +103,7 @@ export function commitPaperTradePlan({ currentState, plan, persist, eventId, cre
   if (JSON.stringify(currentOpen) !== JSON.stringify(plan.expectedOpenPositions || [])) throw new Error("Open portfolio positions changed before entry could be committed");
   const currentBalance = number(currentState?.portfolio_config?.balance, NaN);
   if (!Number.isFinite(currentBalance) || Math.abs(currentBalance - number(plan.expectedBalance, NaN)) > 1e-9) throw new Error("Portfolio balance changed before entry could be committed");
+  if (plan.ledgerEntry?.reference?.executionModel === "jupiter_swap_v2_quote" && plan.position?.entry_security?.ok !== true) throw new Error("RugCheck security gate was not passed before paper entry");
   if (!plan.position?.mint || !(number(plan.position.qty) > 0) || !(number(plan.amount) > 0)
     || Math.abs(number(plan.position.sol_invested) - number(plan.amount)) > 1e-9
     || Math.abs(number(plan.ledgerEntry?.amount) + number(plan.amount)) > 1e-9
