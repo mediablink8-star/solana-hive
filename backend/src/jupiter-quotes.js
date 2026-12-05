@@ -36,7 +36,7 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
   if (!quote || typeof quote !== "object" || !atomicInteger(quote.inAmount) || !atomicInteger(quote.outAmount)) {
     return { accepted:false, reason:"Jupiter returned an invalid quote amount" };
   }
-  if (typeof tokenMint !== "string" || !tokenMint || !Number.isInteger(tokenDecimals) || tokenDecimals < 0 || tokenDecimals > 18) {
+  if (typeof tokenMint !== "string" || !tokenMint || !Number.isInteger(tokenDecimals) || tokenDecimals < 0 || tokenDecimals > 9) {
     return { accepted:false, reason:"Token mint and verified token decimals are required for Jupiter quote accounting" };
   }
   const expectedInputMint = side === "buy" ? WRAPPED_SOL_MINT : tokenMint;
@@ -58,7 +58,7 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
       feeSol:null, feeAccounting:"route_fees_in_quote; network_fees_excluded", quoteInputAtomic:String(quote.inAmount), quoteOutputAtomic:String(quote.outAmount),
       quoteFeeBps:Number.isFinite(Number(quote.feeBps)) ? Number(quote.feeBps) : null,
       priceImpact:quote.priceImpact ?? quote.priceImpactPct ?? null, router:quote.router || "unknown",
-      model:"jupiter_swap_v2_quote", quoteOnly:true, disclaimer:"A live route quote, not a guaranteed fill; no transaction is signed or submitted." };
+      model:"jupiter_swap_v2_quote", quoteOnly:true, quoteSource:quote.source || "Jupiter Swap API v2", quotedAt:quote.quotedAt || null, quoteId:quote.requestId || quote.quoteId || null, disclaimer:"A live route quote, not a guaranteed fill; no transaction is signed or submitted." };
   }
 
   if (!positive(quantity)) return { accepted:false, reason:"Sell quantity must be positive" };
@@ -70,7 +70,7 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
     grossSol:null, netProceedsSol:proceeds, feeSol:null, feeAccounting:"included_in_jupiter_quote", quoteInputAtomic:String(quote.inAmount),
     quoteOutputAtomic:String(quote.outAmount), quoteFeeBps:Number.isFinite(Number(quote.feeBps)) ? Number(quote.feeBps) : null,
     priceImpact:quote.priceImpact ?? quote.priceImpactPct ?? null, router:quote.router || "unknown",
-    model:"jupiter_swap_v2_quote", quoteOnly:true, disclaimer:"A live route quote, not a guaranteed fill; no transaction is signed or submitted." };
+    model:"jupiter_swap_v2_quote", quoteOnly:true, quoteSource:quote.source || "Jupiter Swap API v2", quotedAt:quote.quotedAt || null, quoteId:quote.requestId || quote.quoteId || null, disclaimer:"A live route quote, not a guaranteed fill; no transaction is signed or submitted." };
 }
 
 export function createJupiterQuoteProvider({ fetchImpl = globalThis.fetch, apiKey = "", baseUrl = JUPITER_ORDER_URL,
@@ -153,7 +153,7 @@ export function createTokenDecimalsProvider({ rpcUrl = process.env.SOLANA_RPC_UR
       try { payload = await response.json(); }
       catch { throw new JupiterQuoteError("solana_rpc_malformed_response", 502); }
       if (payload?.error || !Number.isInteger(payload?.result?.value?.decimals)
-        || payload.result.value.decimals < 0 || payload.result.value.decimals > 18) {
+        || payload.result.value.decimals < 0 || payload.result.value.decimals > 9) {
         throw new JupiterQuoteError("token_decimals_unavailable", 503);
       }
       const decimals = payload.result.value.decimals;
