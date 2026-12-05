@@ -14,6 +14,10 @@ export class JupiterQuoteError extends Error {
 function positive(value) {
   return Number.isFinite(Number(value)) && Number(value) > 0;
 }
+function atomicInteger(value) {
+  try { const parsed = BigInt(String(value)); return parsed > 0n ? parsed : null; }
+  catch { return null; }
+}
 
 function toAtomicUnits(value, decimals) {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18 || !positive(value)) return null;
@@ -28,7 +32,7 @@ function toAtomicUnits(value, decimals) {
 
 export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecimals, tokenMint }) {
   if (side !== "buy" && side !== "sell") return { accepted:false, reason:"Unsupported Jupiter paper execution side" };
-  if (!quote || typeof quote !== "object" || !positive(quote.inAmount) || !positive(quote.outAmount)) {
+  if (!quote || typeof quote !== "object" || !atomicInteger(quote.inAmount) || !atomicInteger(quote.outAmount)) {
     return { accepted:false, reason:"Jupiter returned an invalid quote amount" };
   }
   if (typeof tokenMint !== "string" || !tokenMint || !Number.isInteger(tokenDecimals) || tokenDecimals < 0 || tokenDecimals > 18) {
@@ -39,15 +43,14 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
   if ((quote.inputMint && quote.inputMint !== expectedInputMint) || (quote.outputMint && quote.outputMint !== expectedOutputMint)) {
     return { accepted:false, reason:"Jupiter quote token pair does not match the requested trade" };
   }
-  const inAmount = Number(quote.inAmount);
-  const outAmount = Number(quote.outAmount);
-  if (!Number.isSafeInteger(inAmount) || !Number.isSafeInteger(outAmount)) return { accepted:false, reason:"Jupiter quote amounts exceed safe integer precision" };
+  const inAmount = atomicInteger(quote.inAmount);
+  const outAmount = atomicInteger(quote.outAmount);
 
   if (side === "buy") {
     if (!positive(amountSol)) return { accepted:false, reason:"Buy amount must be positive" };
     const expectedLamports = Math.round(Number(amountSol) * LAMPORTS_PER_SOL);
-    if (!Number.isSafeInteger(expectedLamports) || inAmount !== expectedLamports) return { accepted:false, reason:"Jupiter quote input does not match the requested SOL amount" };
-    const filledQuantity = outAmount / (10 ** tokenDecimals);
+    if (!Number.isSafeInteger(expectedLamports) || inAmount !== BigInt(expectedLamports)) return { accepted:false, reason:"Jupiter quote input does not match the requested SOL amount" };
+    const filledQuantity = Number(outAmount) / (10 ** tokenDecimals);
     if (!positive(filledQuantity)) return { accepted:false, reason:"Jupiter quote produced an invalid token quantity" };
     const executionPriceSol = Number(amountSol) / filledQuantity;
     return { accepted:true, side, quantity:filledQuantity, executionPriceSol, grossSol:Number(amountSol), netProceedsSol:null,
@@ -107,7 +110,7 @@ export function createJupiterQuoteProvider({ fetchImpl = globalThis.fetch, apiKe
       let quote;
       try { quote = await response.json(); }
       catch { throw new JupiterQuoteError("jupiter_malformed_response", 502); }
-      if (!quote || typeof quote !== "object" || !positive(quote.inAmount) || !positive(quote.outAmount)
+      if (!quote || typeof quote !== "object" || !atomicInteger(quote.inAmount) || !atomicInteger(quote.outAmount)
         || String(quote.inAmount) !== String(amount)) throw new JupiterQuoteError("jupiter_invalid_quote", 502);
       if (quote.errorCode || quote.errorMessage || quote.transaction && quote.transaction !== null) {
         throw new JupiterQuoteError("jupiter_quote_not_quote_only", 502);
@@ -119,4 +122,75 @@ export function createJupiterQuoteProvider({ fetchImpl = globalThis.fetch, apiKe
   }
 
   return { getQuote };
+}
+
+
+export function createTokenDecimalsProvider({ rpcUrl = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com",
+  fetchImpl = globalThis.fetch, timeoutMs = 8000, now = Date.now, cacheTtlMs = 10 * 60 * 1000 } = {}) {
+  if (typeof fetchImpl !== "function") throw new TypeError("A fetch implementation is required");
+  const cache = new Map();
+  async function getTokenDecimals(mint) {
+    if (typeof mint !== "string" || mint.length < 32 || mint.length > 44 || !/^[1-9A-HJ-NP-Za-km-z]+$/.test(mint)) {
+      throw new JupiterQuoteError("invalid_token_mint", 400);
+    }
+    const cached = cache.get(mint);
+    if (cached && cached.expiresAt > now()) return cached.decimals;
+    const pending = (async () => {
+      let response;
+      try {
+        response = await fetchImpl(rpcUrl, {
+          method:"POST",
+          headers:{ "content-type":"application/json", accept:"application/json" },
+          body:JSON.stringify({ jsonrpc:"2.0", id:"solana-hive-token-decimals", method:"getTokenSupply", params:[mint,{ commitment:"confirmed" }] }),
+          signal:AbortSignal.timeout(timeoutMs),
+        });
+      } catch (error) {
+        throw new JupiterQuoteError(error?.name === "TimeoutError" || error?.name === "AbortError" ? "solana_rpc_timeout" : "solana_rpc_unavailable", 503);
+      }
+      if (!response.ok) throw new JupiterQuoteError("solana_rpc_unavailable", 503);
+      let payload;
+      try { payload = await response.json(); }
+      catch { throw new JupiterQuoteError("solana_rpc_malformed_response", 502); }
+      if (payload?.error || !Number.isInteger(payload?.result?.value?.decimals)
+        || payload.result.value.decimals < 0 || payload.result.value.decimals > 18) {
+        throw new JupiterQuoteError("token_decimals_unavailable", 503);
+      }
+      const decimals = payload.result.value.decimals;
+      cache.set(mint, { decimals, expiresAt:now() + cacheTtlMs });
+      return decimals;
+    })();
+    cache.set(mint, { promise:pending, expiresAt:now() + timeoutMs });
+    try { return await pending; }
+    catch (error) { cache.delete(mint); throw error; }
+  }
+  return { getTokenDecimals };
+}
+
+export function createPaperExecutionService({ quoteProvider, tokenMetadata, now = Date.now, maxQuoteAgeMs = 15000 } = {}) {
+  if (!quoteProvider?.getQuote || !tokenMetadata?.getTokenDecimals) throw new TypeError("Jupiter quotes and verified token metadata providers are required");
+  async function quoteFill({ side, mint, amountSol, quantity }) {
+    try {
+      const decimals = await tokenMetadata.getTokenDecimals(mint);
+      const atomicAmount = side === "buy"
+        ? String(Math.round(Number(amountSol) * LAMPORTS_PER_SOL))
+        : toAtomicUnits(quantity, decimals);
+      if (!atomicAmount || !atomicInteger(atomicAmount)) return { accepted:false, reason:"Requested order cannot be represented in token atomic units" };
+      const quote = await quoteProvider.getQuote({
+        inputMint:side === "buy" ? WRAPPED_SOL_MINT : mint,
+        outputMint:side === "buy" ? mint : WRAPPED_SOL_MINT,
+        amount:atomicAmount,
+      });
+      const quotedAt = Date.parse(quote.quotedAt || "");
+      if (!Number.isFinite(quotedAt) || quotedAt > now() + 2000 || now() - quotedAt > maxQuoteAgeMs) {
+        return { accepted:false, reason:"Jupiter execution quote is missing, future-dated, or stale" };
+      }
+      return quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecimals:decimals, tokenMint:mint });
+    } catch (error) {
+      return { accepted:false, reason:error?.code || error?.message || "Jupiter execution quote unavailable", providerError:true };
+    }
+  }
+  return {
+    prepareBuy:({ mint, amountSol }) => quoteFill({ side:"buy", mint, amountSol }),
+    prepareSell:({ mint, quantity }) => quoteFill({ side:"sell", mint, quantity }),
+  };
 }
