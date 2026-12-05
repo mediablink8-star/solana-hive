@@ -1,7 +1,8 @@
 'use client';
 import React,{useEffect,useMemo,useState} from 'react';
 import dynamic from 'next/dynamic';
-import {Activity,Bot,BrainCircuit,LineChart,Clock3,Database,Radar,ShieldCheck,Wallet,Zap,Cpu,Play,Square,RotateCcw} from 'lucide-react';
+import Link from 'next/link';
+import {Activity,Bot,BrainCircuit,LineChart,Clock3,Database,Radar,ShieldCheck,Wallet,Zap,Cpu,Play,Square,RotateCcw,ArrowUpRight} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useAgents,useAgentChats} from '@/hooks/useApi';
 import {useDataStore} from '@/store';
@@ -126,7 +127,11 @@ export default function CommandCenterClient(){
  const history=tele.snapshots.map(s=>s.equity??(s.balance+(s.pnl||0))).filter(Number.isFinite),selectedAgent=agents.find(a=>a.id===selected);
  const buckets=useMemo(()=>{const a=Array(12).fill(0);decisions.forEach(d=>{const i=11-Math.floor((Date.now()-new Date(d.created_at).getTime())/300000);if(i>=0&&i<12)a[i]++;});return a;},[decisions]),barMax=Math.max(1,...buckets);
 
- return <div className="hive-command-center hc hc-wallet-home">
+ return <main className="hive-command-center hc hc-wallet-home">
+ <header className="hc-dashboard-heading">
+  <div><small><i/> SOLANA HIVE <span>/</span> OPERATIONS</small><h1>Command Center</h1><p>Market activity, agent decisions, and your simulated portfolio at a glance.</p></div>
+  <nav aria-label="Command Center shortcuts"><Link href="/agent-hq" className="hc-dashboard-action hc-dashboard-action-primary">REVIEW WITH TEAM <ArrowUpRight size={14}/></Link><Link href="/open-positions" className="hc-dashboard-action">VIEW POSITIONS <ArrowUpRight size={14}/></Link></nav>
+ </header>
  <section className="wallet-home-card">
   <div className="wallet-home-top"><span className="wallet-home-brand"><i>◈</i> SOLANA HIVE <em>AGENT WALLET</em></span><span className="wallet-home-network"><i/> SOLANA · PAPER MODE</span></div>
   <div className="wallet-home-label">TOTAL PAPER PORTFOLIO VALUE <span>◉ LIVE DATA</span></div>
@@ -189,5 +194,5 @@ export default function CommandCenterClient(){
  <Panel icon={Radar} title="MARKET RADAR" meta={tokens.length+' DISCOVERED ASSETS'} className="hc-market"><div className="hc-list">{tokens.slice(0,9).map(t=><div key={t.mint}><i className="hc-token">{(t.symbol||'?').slice(0,2)}</i><span><strong>{t.symbol||'UNKNOWN'}</strong><small>{t.dexId||t.source||'SOLANA'} · {short(t.mint)}</small></span><label>${t.price>0?fmt(t.price,t.price<.01?8:4):'—'}<small>{t.priceChange24h==null?'CHANGE —':fmt(t.priceChange24h,2)+'%'}</small></label><time>VOL<br/>{t.volume24h==null?'—':fmt(t.volume24h,0)}</time></div>)}{!tokens.length&&<p className="hc-empty">No market assets from scanner yet.</p>}</div></Panel>
  <Panel icon={Clock3} title="SYSTEM EVENT STREAM" meta="BACKEND EVENT LOG" className="hc-events"><div className="hc-list">{tele.events.length?tele.events.slice(0,12).map(e=><div key={e.id}><i className="hc-event-icon"><Activity size={13}/></i><span><strong>{e.type.replaceAll('_',' ').toUpperCase()}</strong><small>{typeof e.payload?.message==='string'?e.payload.message:typeof e.payload?.reason==='string'?e.payload.reason:'Event recorded by backend runtime'}</small></span><time>{ago(e.created_at)}</time></div>):<p className="hc-empty">No backend events recorded. This feed will not invent activity.</p>}</div></Panel>
  </div><div className="hc-foot"><span>● {updated&&Date.now()-updated<45000?'DATA FEED FRESH':'DATA FRESHNESS UNKNOWN'}</span><span><Cpu size={12}/> DECISION ENGINE: {tele.ready?.agentRuntime||'UNKNOWN'}</span><span><ShieldCheck size={12}/> {tele.ready?.liveExecutionEnabled===false?'LIVE EXECUTION DISABLED':'EXECUTION STATE UNVERIFIED'}</span><span><Database size={12}/> OPENBOT BRIDGE: {tele.ready?(tele.ready.externalAgentBridgeConfigured?'CONNECTED':'NOT CONFIGURED'):'UNKNOWN'}</span><span><Database size={12}/> STORAGE: {tele.ready?(tele.ready.durableStorageConfirmed?'DURABLE':'UNCONFIRMED'):'UNKNOWN'}</span><span><Radar size={12}/> SCANNER: {tele.scanner?.status?.toUpperCase()||'UNKNOWN'}{tele.scanner?.scanned?' · '+tele.scanner.scanned+' SCANNED':''}</span><small>{error||'Market data is provided to OpenBot specialists; Jarvis synthesizes their reports. Only the paper executor can record a simulated order.'}</small></div>
- </div>;
+ </main>;
 }
