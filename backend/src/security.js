@@ -39,6 +39,7 @@ export function normalizeRugCheckReport(report, checkedAt = new Date().toISOStri
     topHoldersPercentage,
     holderCount:finiteOrNull(report.totalHolders),
     liquidityUsd:finiteOrNull(report.totalMarketLiquidity),
+    lpLockedPct:finiteOrNull(report.lpLockedPct),
     normalizedScore:finiteOrNull(report.score_normalised),
     rawScore:finiteOrNull(report.score),
     risks,
