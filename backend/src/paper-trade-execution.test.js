@@ -7,6 +7,7 @@ const NOW = Date.parse("2026-12-05T12:00:00.000Z");
 const token = { mint:"So11111111111111111111111111111111111111112", symbol:"TEST", priceSol:0.01, liquidity:100000, solUsd:150, updated_at:new Date(NOW).toISOString() };
 const portfolio = { balance:10, initial_balance:10, max_positions:6, max_alloc:0.25, max_trade_sol:1, stop_loss:0.12, trading_paused:false };
 const position = { id:1, mint:token.mint, symbol:"TEST", qty:100, original_qty:100, sol_invested:1, entry_price:0.01, status:"open", exit_qty:0, realized_pnl:0 };
+const securityGate = { ok:true, checkedAt:new Date(NOW).toISOString(), evidence:{ mintAuthorityDisabled:true, freezeAuthorityDisabled:true, topHoldersPercentage:30, maxLpLockedPct:90 } };
 
 test("buy fill includes base slippage, liquidity impact and fee", () => {
   const fill = estimatePaperFill({ side:"buy", amountSol:1, marketPriceSol:0.01, liquidityUsd:100000, solUsd:150 });
@@ -102,7 +103,7 @@ test("quote-based entries reject adverse execution deviation above 5.5 percent",
   const price = token.priceSol * 1.06;
   const quoteFill = { ...baseline.risk.execution, model:"jupiter_swap_v2_quote", executionPriceSol:price,
     quantity:baseline.amount / price, grossSol:baseline.amount, feeSol:null, quoteOnly:true };
-  const plan = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, executionFill:quoteFill, now:NOW, id:41 });
+  const plan = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, executionFill:quoteFill, securityGate, now:NOW, id:41 });
   assert.equal(plan.ok,false);
   assert.match(plan.reason,/deviates more than 5.5%/i);
 });
@@ -161,7 +162,7 @@ test("ledger records quote provenance and simulated adverse slippage for entries
   const buyFill={...baseline.risk.execution,model:"jupiter_swap_v2_quote",executionPriceSol:buyPrice,quantity:baseline.amount/buyPrice,
     grossSol:baseline.amount,feeSol:null,quoteSource:"Jupiter Swap API v2",quotedAt:new Date(NOW).toISOString(),
     quoteId:"buy-quote",quoteInputAtomic:"100000000",quoteOutputAtomic:"2000000000",simulatedOutputAtomic:"1990000000",simulatedSlippageBps:50};
-  const buy=preparePaperTrade({token,source:"openbot-all-agent-consensus",portfolio,positions:[],ledger:[],tokens:[token],storageConfirmed:true,executionFill:buyFill,now:NOW,id:61});
+  const buy=preparePaperTrade({token,source:"openbot-all-agent-consensus",portfolio,positions:[],ledger:[],tokens:[token],storageConfirmed:true,executionFill:buyFill,securityGate,now:NOW,id:61});
   assert.equal(buy.ok,true);
   assert.equal(buy.ledgerEntry.reference.quoteId,"buy-quote");
   assert.equal(buy.ledgerEntry.reference.simulatedOutputAtomic,"1990000000");
