@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createJupiterQuoteProvider, quoteToPaperFill, WRAPPED_SOL_MINT, JupiterQuoteError } from "./jupiter-quotes.js";
+import { createJupiterQuoteProvider, createTokenDecimalsProvider, createPaperExecutionService, quoteToPaperFill, WRAPPED_SOL_MINT, JupiterQuoteError } from "./jupiter-quotes.js";
 
 const MINT = "TokenMint111111111111111111111111111111111111";
 
@@ -81,4 +81,59 @@ test("rejects a quote whose returned mint pair differs from the requested token"
     inputMint:WRAPPED_SOL_MINT,outputMint:"DifferentMint",inAmount:"100000000",outAmount:"2500000000"
   }});
   assert.equal(fill.accepted,false);
+});
+
+
+test("uses BigInt for token atomic amounts above JavaScript safe integer range", () => {
+  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:9,quote:{
+    inAmount:"100000000",outAmount:"100000000000000000000"
+  }});
+  assert.equal(fill.accepted,true);
+  assert.equal(fill.quantity,100000000000);
+});
+
+test("resolves mint decimals from Solana RPC and caches concurrent requests", async () => {
+  let calls=0;
+  const metadata=createTokenDecimalsProvider({fetchImpl:async (_url,options)=>{
+    calls++;
+    const request=JSON.parse(options.body);
+    assert.equal(request.method,"getTokenSupply");
+    assert.equal(request.params[0],MINT);
+    return {ok:true,json:async()=>({jsonrpc:"2.0",id:request.id,result:{value:{amount:"1000",decimals:6,uiAmount:0.001,uiAmountString:"0.001"}}})};
+  }});
+  const [a,b]=await Promise.all([metadata.getTokenDecimals(MINT),metadata.getTokenDecimals(MINT)]);
+  assert.equal(a,6); assert.equal(b,6); assert.equal(calls,1);
+});
+
+test("fails closed when Solana RPC cannot verify token decimals", async () => {
+  const metadata=createTokenDecimalsProvider({fetchImpl:async()=>({ok:true,json:async()=>({error:{code:-32602,message:"Invalid param"}})})});
+  await assert.rejects(metadata.getTokenDecimals(MINT),error=>error.code==="token_decimals_unavailable");
+});
+
+test("paper execution service requests verified buy and sell quotes with exact atomic amounts", async () => {
+  const calls=[];
+  const now=()=>100000;
+  const quoteProvider={getQuote:async request=>{
+    calls.push(request);
+    return {...request,inAmount:request.amount,outAmount:request.inputMint===WRAPPED_SOL_MINT?"2500000000":"90000000",quotedAt:new Date(now()).toISOString(),transaction:null};
+  }};
+  const metadata={getTokenDecimals:async()=>6};
+  const service=createPaperExecutionService({quoteProvider,tokenMetadata:metadata,now});
+  const buy=await service.prepareBuy({mint:MINT,amountSol:0.1});
+  assert.equal(buy.accepted,true); assert.equal(buy.quantity,2500);
+  const sell=await service.prepareSell({mint:MINT,quantity:2500});
+  assert.equal(sell.accepted,true); assert.equal(sell.netProceedsSol,0.09);
+  assert.equal(calls[0].amount,"100000000");
+  assert.equal(calls[1].amount,"2500000000");
+});
+
+test("paper execution service rejects stale quotes and provider errors without fallback", async () => {
+  const now=()=>100000;
+  const staleProvider={getQuote:async request=>({...request,inAmount:request.amount,outAmount:"1000",quotedAt:new Date(now()-20000).toISOString()})};
+  const metadata={getTokenDecimals:async()=>6};
+  const stale=createPaperExecutionService({quoteProvider:staleProvider,tokenMetadata:metadata,now});
+  assert.equal((await stale.prepareBuy({mint:MINT,amountSol:0.1})).accepted,false);
+  const unavailable=createPaperExecutionService({quoteProvider:{getQuote:async()=>{throw new JupiterQuoteError("jupiter_rate_limited");}},tokenMetadata:metadata,now});
+  const rejected=await unavailable.prepareBuy({mint:MINT,amountSol:0.1});
+  assert.equal(rejected.accepted,false); assert.equal(rejected.reason,"jupiter_rate_limited");
 });
