@@ -137,3 +137,11 @@ test("paper execution service rejects stale quotes and provider errors without f
   const rejected=await unavailable.prepareBuy({mint:MINT,amountSol:0.1});
   assert.equal(rejected.accepted,false); assert.equal(rejected.reason,"jupiter_rate_limited");
 });
+
+
+test("fails closed for mint decimals beyond the paper position precision", async () => {
+  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:10,quote:{inAmount:"100000000",outAmount:"1000"}});
+  assert.equal(fill.accepted,false);
+  const metadata=createTokenDecimalsProvider({fetchImpl:async()=>({ok:true,json:async()=>({result:{value:{decimals:10}}})})});
+  await assert.rejects(metadata.getTokenDecimals(MINT),error=>error.code==="token_decimals_unavailable");
+});
