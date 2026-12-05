@@ -11,24 +11,49 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
   }
   if (report?.mintAuthorityDisabled !== true) blockedReasons.push("Mint authority is enabled or could not be verified as disabled");
   if (report?.freezeAuthorityDisabled !== true) blockedReasons.push("Freeze authority is enabled or could not be verified as disabled");
-  const holders = report?.topHoldersPercentage === null || report?.topHoldersPercentage === undefined || report?.topHoldersPercentage === "" ? NaN : Number(report.topHoldersPercentage);
-  if (!Number.isFinite(holders) || holders < 0 || holders > 100) blockedReasons.push("Top-holder concentration could not be verified");
+
+  const holders = report?.topHoldersPercentage === null || report?.topHoldersPercentage === undefined || report?.topHoldersPercentage === ""
+    ? NaN : Number(report.topHoldersPercentage);
+  if (!Number.isFinite(holders) || holders < 0 || holders > 100) blockedReasons.push("Top-holder concentration could not be verified or is out of range");
   else if (holders >= 70) blockedReasons.push("Top ten holders control at least 70% of supply");
-  const lpLocks = Array.isArray(report?.markets)
-    ? report.markets.map(market => Number(market?.lpLockedPct)).filter(Number.isFinite)
-    : [];
-  if (!lpLocks.length || lpLocks.some(value => value < 0 || value > 100)) blockedReasons.push("Liquidity-pool lock status could not be verified");
-  else if (Math.min(...lpLocks) < 50) blockedReasons.push("At least one reported market has less than 50% of LP tokens locked");
-  const insiderCount = report?.insiderNetworksDetected === null || report?.insiderNetworksDetected === undefined || report?.insiderNetworksDetected === "" ? NaN : Number(report.insiderNetworksDetected);
+
+  const marketValues = Array.isArray(report?.markets) ? report.markets.map(market => market?.lpLockedPct) : [];
+  const lpMarketUnknown = marketValues.some(value => value === null || value === undefined || value === "");
+  const lpLocks = marketValues.filter(value => value !== null && value !== undefined && value !== "").map(Number).filter(Number.isFinite);
+  const overallLpLocked = report?.lpLockedPct === null || report?.lpLockedPct === undefined || report?.lpLockedPct === ""
+    ? NaN : Number(report.lpLockedPct);
+  if (Number.isFinite(overallLpLocked)) lpLocks.push(overallLpLocked);
+  if (!lpLocks.length || lpLocks.some(value => value < 0 || value > 100)) {
+    blockedReasons.push("Liquidity-pool lock status could not be verified or is out of range");
+  } else if (lpMarketUnknown) {
+    blockedReasons.push("LP lock coverage is incomplete across reported markets");
+  } else if (Math.min(...lpLocks) < 50) {
+    blockedReasons.push("At least one reported market has less than 50% of LP tokens locked");
+  }
+
+  const normalizedScore = report?.normalizedScore === null || report?.normalizedScore === undefined || report?.normalizedScore === ""
+    ? NaN : Number(report.normalizedScore);
+  if (!Number.isFinite(normalizedScore) || normalizedScore < 0 || normalizedScore > 100) {
+    blockedReasons.push("RugCheck normalized risk score is unavailable or out of range");
+  } else if (normalizedScore >= 70) {
+    blockedReasons.push("RugCheck normalized risk score is 70 or higher");
+  }
+
+  const insiderCount = report?.insiderNetworksDetected === null || report?.insiderNetworksDetected === undefined || report?.insiderNetworksDetected === ""
+    ? NaN : Number(report.insiderNetworksDetected);
   if (!Number.isFinite(insiderCount) || insiderCount < 0) blockedReasons.push("Insider-network analysis could not be verified");
   else if (insiderCount > 0) blockedReasons.push("RugCheck detected insider wallet networks");
-  const highRisk = Array.isArray(report?.risks) ? report.risks.filter(risk => HIGH_RISK_LEVELS.has(String(risk?.level || "").toLowerCase())) : [];
+
+  const risks = Array.isArray(report?.risks) ? report.risks : [];
   if (!Array.isArray(report?.risks)) blockedReasons.push("RugCheck risk findings are missing or malformed");
-  if (!Array.isArray(report?.tokenExtensions)) blockedReasons.push("Token extension analysis is missing or malformed");
+  const highRisk = risks.filter(risk => HIGH_RISK_LEVELS.has(String(risk?.level || "").toLowerCase()));
   if (highRisk.length) blockedReasons.push("RugCheck reported high-severity risks: " + highRisk.map(risk => String(risk.name || "unnamed risk")).slice(0, 3).join(", "));
+
   const extensions = Array.isArray(report?.tokenExtensions) ? report.tokenExtensions : [];
+  if (!Array.isArray(report?.tokenExtensions)) blockedReasons.push("Token extension analysis is missing or malformed");
   const dangerousExtensions = extensions.filter(extension => BLOCKED_EXTENSIONS.has(String(extension).replace(/[^a-z0-9]/gi, "").toLowerCase()));
   if (dangerousExtensions.length) blockedReasons.push("Token has privileged or restrictive extensions: " + dangerousExtensions.join(", "));
+
   return {
     ok:blockedReasons.length === 0,
     mint,
