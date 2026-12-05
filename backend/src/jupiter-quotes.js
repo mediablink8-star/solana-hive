@@ -1,6 +1,8 @@
 const JUPITER_ORDER_URL = "https://api.jup.ag/swap/v2/order";
 export const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
 const LAMPORTS_PER_SOL = 1_000_000_000;
+const SIMULATED_SLIPPAGE_BPS = 50;
+const BPS_DENOMINATOR = 10_000n;
 
 export class JupiterQuoteError extends Error {
   constructor(code, status = 503) {
@@ -51,11 +53,12 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
     if (!positive(amountSol)) return { accepted:false, reason:"Buy amount must be positive" };
     const expectedLamports = Math.round(Number(amountSol) * LAMPORTS_PER_SOL);
     if (!Number.isSafeInteger(expectedLamports) || inAmount !== BigInt(expectedLamports)) return { accepted:false, reason:"Jupiter quote input does not match the requested SOL amount" };
-    const filledQuantity = Number(outAmount) / (10 ** tokenDecimals);
+    const simulatedOutput = outAmount * BigInt(10_000 - SIMULATED_SLIPPAGE_BPS) / BPS_DENOMINATOR;
+    const filledQuantity = Number(simulatedOutput) / (10 ** tokenDecimals);
     if (!positive(filledQuantity)) return { accepted:false, reason:"Jupiter quote produced an invalid token quantity" };
     const executionPriceSol = Number(amountSol) / filledQuantity;
     return { accepted:true, side, quantity:filledQuantity, executionPriceSol, grossSol:Number(amountSol), netProceedsSol:null,
-      feeSol:null, feeAccounting:"route_fees_in_quote; network_fees_excluded", quoteInputAtomic:String(quote.inAmount), quoteOutputAtomic:String(quote.outAmount),
+      feeSol:null, feeAccounting:"route_fees_in_quote; 50bps_slippage_simulated; network_fees_excluded", simulatedSlippageBps:SIMULATED_SLIPPAGE_BPS, simulatedOutputAtomic:String(simulatedOutput), quoteInputAtomic:String(quote.inAmount), quoteOutputAtomic:String(quote.outAmount),
       quoteFeeBps:Number.isFinite(Number(quote.feeBps)) ? Number(quote.feeBps) : null,
       priceImpact:quote.priceImpact ?? quote.priceImpactPct ?? null, router:quote.router || "unknown",
       model:"jupiter_swap_v2_quote", quoteOnly:true, quoteSource:quote.source || "Jupiter Swap API v2", quotedAt:quote.quotedAt || null, quoteId:quote.requestId || quote.quoteId || null, disclaimer:"A live route quote, not a guaranteed fill; no transaction is signed or submitted." };
@@ -64,7 +67,8 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
   if (!positive(quantity)) return { accepted:false, reason:"Sell quantity must be positive" };
   const expectedTokenAtomic = toAtomicUnits(quantity, tokenDecimals);
   if (!expectedTokenAtomic || inAmount !== BigInt(expectedTokenAtomic)) return { accepted:false, reason:"Jupiter quote input does not match the requested token quantity" };
-  const proceeds = Number(outAmount) / LAMPORTS_PER_SOL;
+  const simulatedOutput = outAmount * BigInt(10_000 - SIMULATED_SLIPPAGE_BPS) / BPS_DENOMINATOR;
+  const proceeds = Number(simulatedOutput) / LAMPORTS_PER_SOL;
   if (!positive(proceeds)) return { accepted:false, reason:"Jupiter quote produced invalid SOL proceeds" };
   return { accepted:true, side, quantity:Number(quantity), executionPriceSol:proceeds / Number(quantity),
     grossSol:null, netProceedsSol:proceeds, feeSol:null, feeAccounting:"included_in_jupiter_quote", quoteInputAtomic:String(quote.inAmount),
