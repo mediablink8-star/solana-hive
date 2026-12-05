@@ -39,6 +39,7 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
       freezeAuthorityDisabled:report?.freezeAuthorityDisabled ?? null,
       topHoldersPercentage:Number.isFinite(holders) ? holders : null,
       minLpLockedPct:lpLocks.length ? Math.min(...lpLocks) : null,
+      normalizedScore:Number.isFinite(normalizedScore) ? normalizedScore : null,
       insiderNetworksDetected:Number.isFinite(insiderCount) ? insiderCount : null,
       highRiskFindings:highRisk.map(risk => String(risk.name || "unnamed risk")),
       tokenExtensions:extensions,
