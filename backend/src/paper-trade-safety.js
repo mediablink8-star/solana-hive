@@ -1,136 +1,109 @@
 import { sizePaperTrade } from "./risk.js";
+import { estimatePaperFill } from "./execution.js";
 
 const number = (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
+const MAX_TRADE_PRICE_AGE_MS = 3 * 60 * 1000;
 
-export function preparePaperTrade({
-  token,
-  source,
-  portfolio = {},
-  positions = [],
-  ledger = [],
-  tokens = [],
-  storageConfirmed = false,
-  now = Date.now(),
-  id = Date.now(),
-}) {
-  const reject = (reason, risk = null) => ({ ok:false, reason, risk });
-
-  if (source !== "openbot-all-agent-consensus") {
-    return reject("Only a completed, validated OpenBot consensus cycle may open a paper position");
-  }
-  if (!storageConfirmed) return reject("Persistent storage is not confirmed; paper entries are disabled");
-  if (!token?.mint) return reject("Candidate token is missing its mint address");
-
-  const marketToken = tokens.find((item) => item.mint === token.mint);
-  const updatedAt = Date.parse(marketToken?.updated_at || "");
-  const priceSol = number(marketToken?.priceSol);
-  const liquidity = number(marketToken?.liquidity);
-  const solUsd = number(marketToken?.solUsd);
-  if (!(priceSol > 0) || !(liquidity > 0) || !(solUsd > 0)
-    || !Number.isFinite(updatedAt) || updatedAt < now - 3 * 60 * 1000 || updatedAt > now + 30000) {
-    return reject("Candidate is missing fresh SOL price, USD price reference, or liquidity data");
-  }
-
-  const open = positions.filter((position) => position.status === "open" && number(position.qty) > 0);
-  if (open.some((position) => position.mint === token.mint)) {
-    return reject("An open paper position already exists for this token");
-  }
-
-  const requested = Math.min(
-    Math.max(0, number(portfolio.balance)),
-    Math.max(0, number(portfolio.max_trade_sol, 0.5)),
-  );
-  const sizing = sizePaperTrade({
-    requested,
-    portfolio,
-    positions,
-    ledger,
-    tokens,
-    storageConfirmed,
-    now,
-  });
-  if (!sizing.canOpenTrade) {
-    return reject(sizing.blockedReasons.join("; ") || "Risk sizing returned no permitted order size", sizing);
-  }
-
-  const amount = sizing.amount;
-  const slippageRate = 0.005;
-  const feeRate = 0.0025;
-  const executionPrice = priceSol * (1 + slippageRate);
-  const fee = amount * feeRate;
-  const quantity = (amount - fee) / executionPrice;
-  if (!(amount > 0) || !Number.isFinite(quantity) || quantity <= 0) {
-    return reject("Calculated paper order quantity is invalid", sizing);
-  }
-
-  const newBalance = number(portfolio.balance) - amount;
-  const position = {
-    id,
-    mint:marketToken.mint,
-    symbol:marketToken.symbol || token.symbol || "UNKNOWN",
-    qty:quantity,
-    original_qty:quantity,
-    entry_price:executionPrice,
-    sol_invested:amount,
-    entry_fee:fee,
-    exit_qty:0,
-    realized_pnl:0,
-    status:"open",
-    created_at:new Date(now).toISOString(),
-  };
-  const ledgerEntry = {
-    id:id + 1,
-    type:"paper_buy",
-    amount:-amount,
-    balance:Number(newBalance.toFixed(9)),
-    reference:{
-      positionId:id,
-      mint:marketToken.mint,
-      qty:quantity,
-      price:executionPrice,
-      fee,
-      slippageRate,
-      slippageCost:Number((quantity * (executionPrice - priceSol)).toFixed(9)),
-      source,
-    },
-    created_at:new Date(now).toISOString(),
-  };
-
-  return {
-    ok:true,
-    amount,
-    newBalance:Number(newBalance.toFixed(9)),
-    position,
-    ledgerEntry,
-    risk:sizing,
-  };
+function getFreshMarketToken(mint, tokens, now) {
+  const token = tokens.find(item => item.mint === mint);
+  const updatedAt = Date.parse(token?.updated_at || "");
+  if (!token || !Number.isFinite(updatedAt) || updatedAt < now - MAX_TRADE_PRICE_AGE_MS || updatedAt > now + 30000) return null;
+  if (!(number(token.priceSol) > 0) || !(number(token.liquidity) > 0) || !(number(token.solUsd) > 0)) return null;
+  return token;
 }
 
+export function preparePaperTrade({ token, source, portfolio = {}, positions = [], ledger = [], tokens = [], storageConfirmed = false, now = Date.now(), id = Date.now() }) {
+  const reject = (reason, risk = null) => ({ ok:false, reason, risk });
+  if (source !== "openbot-all-agent-consensus") return reject("Only a completed, validated OpenBot consensus cycle may open a paper position");
+  if (!storageConfirmed) return reject("Persistent storage is not confirmed; paper entries are disabled");
+  if (!token?.mint) return reject("Candidate token is missing its mint address");
+  const marketToken = getFreshMarketToken(token.mint, tokens, now);
+  if (!marketToken) return reject("Candidate is missing fresh SOL price, USD liquidity, or SOL/USD reference data");
+  const open = positions.filter(position => position.status === "open" && number(position.qty) > 0);
+  if (open.some(position => position.mint === token.mint)) return reject("An open paper position already exists for this token");
+  const requested = Math.min(Math.max(0, number(portfolio.balance)), Math.max(0, number(portfolio.max_trade_sol, 0.5)));
+  const sizing = sizePaperTrade({ requested, portfolio, positions, ledger, tokens, storageConfirmed, now });
+  if (!sizing.canOpenTrade) return reject(sizing.blockedReasons.join("; ") || "Risk sizing returned no permitted order size", sizing);
+  const amount = sizing.amount;
+  const fill = estimatePaperFill({ side:"buy", amountSol:amount, marketPriceSol:number(marketToken.priceSol), liquidityUsd:number(marketToken.liquidity), solUsd:number(marketToken.solUsd) });
+  if (!fill.accepted) return reject(fill.reason, { ...sizing, execution:fill });
+  const newBalance = number(portfolio.balance) - amount;
+  const position = {
+    id, mint:marketToken.mint, symbol:marketToken.symbol || token.symbol || "UNKNOWN",
+    qty:fill.quantity, original_qty:fill.quantity, entry_price:fill.executionPriceSol, sol_invested:amount,
+    entry_fee:fill.feeSol, entry_execution:fill, exit_qty:0, realized_pnl:0, status:"open", created_at:new Date(now).toISOString(),
+  };
+  const ledgerEntry = {
+    id:id + 1, type:"paper_buy", amount:-amount, balance:Number(newBalance.toFixed(9)),
+    reference:{ positionId:id, mint:marketToken.mint, qty:fill.quantity, price:fill.executionPriceSol, fee:fill.feeSol,
+      slippageRate:fill.totalSlippageRate, priceImpactRate:fill.priceImpactRate,
+      slippageCost:Number((fill.quantity * (fill.executionPriceSol - number(marketToken.priceSol))).toFixed(9)),
+      executionModel:fill.model, source },
+    created_at:new Date(now).toISOString(),
+  };
+  return { ok:true, amount, newBalance:Number(newBalance.toFixed(9)), position, ledgerEntry, risk:{ ...sizing, execution:fill } };
+}
+
+export function preparePaperExit({ position, requestedQty, source = "manual", tokens = [], now = Date.now() }) {
+  const reject = reason => ({ ok:false, reason });
+  if (!position || position.status !== "open") return reject("Open position no longer exists");
+  const qty = number(requestedQty, -1), currentQty = number(position.qty);
+  if (!(qty > 0) || qty > currentQty + 1e-12) return reject("Exit quantity is invalid");
+  const marketToken = getFreshMarketToken(position.mint, tokens, now);
+  if (!marketToken) return reject("Exit blocked: no fresh SOL price, USD liquidity, or SOL/USD reference is available");
+  const fill = estimatePaperFill({ side:"sell", quantity:qty, marketPriceSol:number(marketToken.priceSol), liquidityUsd:number(marketToken.liquidity), solUsd:number(marketToken.solUsd) });
+  if (!fill.accepted) return reject(fill.reason);
+  const proceeds = fill.netProceedsSol;
+  const originalQty = Math.max(number(position.original_qty, currentQty), 1e-12);
+  const allocatedEntry = number(position.sol_invested) * (qty / originalQty);
+  const realizedPnl = proceeds - allocatedEntry;
+  const nextPosition = {
+    ...position, qty:Number(Math.max(0, currentQty - qty).toFixed(9)), exit_qty:Number((number(position.exit_qty) + qty).toFixed(9)),
+    realized_pnl:Number((number(position.realized_pnl) + realizedPnl).toFixed(9)), exit_price:fill.executionPriceSol,
+    exit_fee:Number((number(position.exit_fee) + fill.feeSol).toFixed(9)), last_exit_execution:fill, updated_at:new Date(now).toISOString(),
+  };
+  if (nextPosition.qty <= 1e-12) { nextPosition.qty = 0; nextPosition.status = "closed"; nextPosition.closed_at = new Date(now).toISOString(); }
+  const ledgerEntry = {
+    id:Date.now() + Math.floor(Math.random() * 1000), type:"paper_sell", amount:Number(proceeds.toFixed(9)),
+    reference:{ positionId:position.id, mint:position.mint, qty, price:fill.executionPriceSol, fee:fill.feeSol,
+      realizedPnl:Number(realizedPnl.toFixed(9)), slippageCost:Number((qty * (number(marketToken.priceSol) - fill.executionPriceSol)).toFixed(9)),
+      priceImpactRate:fill.priceImpactRate, executionModel:fill.model, source },
+    created_at:new Date(now).toISOString(),
+  };
+  return { ok:true, position:nextPosition, proceeds:Number(proceeds.toFixed(9)), realizedPnl:Number(realizedPnl.toFixed(9)), fill, ledgerEntry,
+    event:{ id:crypto.randomUUID(), type:nextPosition.status === "closed" ? "paper_position_closed" : "paper_position_reduced",
+      payload:{ positionId:position.id, mint:position.mint, qty, proceeds, realizedPnl, source }, created_at:new Date(now).toISOString() } };
+}
 
 export function commitPaperTradePlan({ currentState, plan, persist, eventId, createdAt }) {
   if (!plan?.ok) throw new Error("Cannot commit a rejected paper-trade plan");
   if (typeof persist !== "function") throw new TypeError("A persistence function is required");
-
   const nextState = structuredClone(currentState);
   nextState.portfolio_config.balance = plan.newBalance;
   nextState.positions.push(plan.position);
   nextState.ledger.push(plan.ledgerEntry);
-  nextState.events.push({
-    id:eventId,
-    type:"paper_trade_opened",
-    payload:{
-      positionId:plan.position.id,
-      mint:plan.position.mint,
-      amount:plan.amount,
-      qty:plan.position.qty,
-      source:plan.ledgerEntry.reference.source,
-    },
-    created_at:createdAt,
-  });
+  nextState.events.push({ id:eventId, type:"paper_trade_opened", payload:{ positionId:plan.position.id, mint:plan.position.mint,
+    amount:plan.amount, qty:plan.position.qty, source:plan.ledgerEntry.reference.source,
+    executionModel:plan.ledgerEntry.reference.executionModel }, created_at:createdAt });
   if (nextState.events.length > 2000) nextState.events = nextState.events.slice(-2000);
+  persist(nextState);
+  return nextState;
+}
 
-  // The caller replaces its live state only after this synchronous persistence
-  // callback succeeds. If it throws, currentState remains untouched.
+export function commitPaperExitPlan({ currentState, plan, persist }) {
+  if (!plan?.ok) throw new Error("Cannot commit a rejected paper-exit plan");
+  if (typeof persist !== "function") throw new TypeError("A persistence function is required");
+  const nextState = structuredClone(currentState);
+  const index = nextState.positions.findIndex(item => item.id === plan.position.id && item.status === "open");
+  if (index < 0) throw new Error("Open position changed before exit could be committed");
+  const originalQty = number(nextState.positions[index].qty);
+  const exitedQty = number(plan.ledgerEntry.reference.qty);
+  if (Math.abs(originalQty - number(plan.position.qty) - exitedQty) > 1e-8) throw new Error("Open position quantity changed before exit could be committed");
+  nextState.positions[index] = plan.position;
+  nextState.portfolio_config.balance = Number((number(nextState.portfolio_config.balance) + plan.proceeds).toFixed(9));
+  nextState.ledger.push({ ...plan.ledgerEntry, balance:Number(nextState.portfolio_config.balance.toFixed(9)) });
+  nextState.events.push(plan.event);
+  if (nextState.events.length > 2000) nextState.events = nextState.events.slice(-2000);
   persist(nextState);
   return nextState;
 }
