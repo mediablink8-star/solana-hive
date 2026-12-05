@@ -40,9 +40,10 @@ test("counts RugCheck, Jupiter, stale-data, kill-switch and storage rejections",
     {type:"paper_trade_blocked",payload:{reason:"Fresh market data is stale"}},
     {type:"paper_trade_blocked",payload:{reason:"Paper trading is paused by the kill switch"}},
     {type:"paper_trade_blocked",payload:{reason:"Persistent storage is not confirmed"}},
+    {type:"openbot_decision_cycle_completed",payload:{securityGate:{ok:false}}},
   ];
   const report=buildPaperValidationReport({events,now:NOW});
-  assert.equal(report.blocked.rugCheckVetoes,1);
+  assert.equal(report.blocked.rugCheckVetoes,2);
   assert.equal(report.blocked.quoteFailures,1);
   assert.equal(report.blocked.staleDataBlocks,1);
   assert.equal(report.blocked.killSwitchBlocks,1);
