@@ -42,13 +42,16 @@ test("serializes keyless requests at the documented two-second interval", async 
 });
 
 test("maps buy quote atomic output into human token quantity and SOL execution price", () => {
-  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"100000000",outAmount:"2500000000",feeBps:10,router:"metis"}});
+  const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"100000000",outAmount:"2500000000",feeBps:10,router:"metis",source:"Jupiter Swap API v2",quotedAt:"2026-12-05T12:00:00.000Z",requestId:"quote-123"}});
   assert.equal(fill.accepted,true);
   assert.equal(fill.quantity,2500);
   assert.equal(fill.executionPriceSol,0.00004);
   assert.equal(fill.feeSol,null);
   assert.equal(fill.feeAccounting,"route_fees_in_quote; network_fees_excluded");
   assert.equal(fill.model,"jupiter_swap_v2_quote");
+  assert.equal(fill.quoteSource,"Jupiter Swap API v2");
+  assert.equal(fill.quotedAt,"2026-12-05T12:00:00.000Z");
+  assert.equal(fill.quoteId,"quote-123");
 });
 
 test("maps sell quote atomic output into net SOL proceeds", () => {
