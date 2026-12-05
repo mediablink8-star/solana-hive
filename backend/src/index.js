@@ -4,14 +4,19 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
 import { classifyDeliveryResult, isCurrentDeliveryAttempt, isLeaseCurrent, isLeaseExpired, parseAgentVote, validateAgentRoster } from "./openbot-safety.js";
-import { evaluateRiskState } from "./risk.js";
+import { evaluateRiskState, sizePaperTrade } from "./risk.js";
 import { commitPaperExitPlan, commitPaperTradePlan, preparePaperExit, preparePaperTrade } from "./paper-trade-safety.js";
 import { createMarketData } from "./market-data.js";
 import { mountMarketDataRoutes } from "./market-data-routes.js";
 import { buildOpenBotHealth } from "./openbot-health.js";
+import { createJupiterQuoteProvider, createTokenDecimalsProvider, createPaperExecutionService } from "./jupiter-quotes.js";
 
 const app = express();
 const marketData = createMarketData();
+const paperExecution = createPaperExecutionService({
+  quoteProvider:createJupiterQuoteProvider({ apiKey:process.env.JUPITER_API_KEY || "" }),
+  tokenMetadata:createTokenDecimalsProvider({ rpcUrl:process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com" }),
+});
 app.disable("x-powered-by");
 app.use(express.json({ limit: "256kb" }));
 
@@ -843,108 +848,96 @@ async function scanTokens() {
   recordEvent("scan_completed", { scanned:scanned.length, source });
   broadcast({ type:"scan", payload:{ scanned:scanned.length, source, updatedAt:scannerStatus.lastSuccessAt }, timestamp:now() });
   broadcast({ type:"market_update", payload:{ tokens:scanned, scanner:{ ...scannerStatus } }, timestamp:now() });
-  const riskExits = evaluateRiskExits();
+  const riskExits = await evaluateRiskExits();
   if (riskExits.length) console.log("Automatic paper risk exits:", riskExits);
   createSnapshot();
   broadcastPnLUpdate();
   return scanned.length;
 }
 
-function executePaperTrade(token, source = "analysis") {
+async function executePaperTrade(token, source = "analysis") {
   const reject = (reason, risk = null) => {
     const result = { executed:false, status:"blocked", reason, mint:token?.mint || null, source, risk };
     try { recordEvent("paper_trade_blocked", result); }
     catch (error) { console.warn("Could not persist paper-trade rejection event:", error.message); }
     return result;
   };
-
-  if (source !== "openbot-all-agent-consensus") {
-    return reject("Only a completed, validated OpenBot consensus cycle may open a paper position");
-  }
-  if (!durableStorageConfirmed) {
-    return reject("Persistent storage is not confirmed; paper entries are disabled");
-  }
+  if (source !== "openbot-all-agent-consensus") return reject("Only a completed, validated OpenBot consensus cycle may open a paper position");
+  if (!durableStorageConfirmed) return reject("Persistent storage is not confirmed; paper entries are disabled");
+  if (db.portfolio_config.trading_paused === true) return reject("Paper trading is paused by the kill switch");
 
   const analysis = analyseToken(token);
   if (analysis.recommendation !== "BUY") return reject("Deterministic token analysis did not approve this candidate");
+  const requested = Math.min(Math.max(0, num(db.portfolio_config.balance)), Math.max(0, num(db.portfolio_config.max_trade_sol, 0.5)));
+  const sizing = sizePaperTrade({
+    requested, portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger,
+    tokens:freshTokens(), storageConfirmed:durableStorageConfirmed, now:Date.now(),
+  });
+  if (!sizing.canOpenTrade) return reject(sizing.blockedReasons.join("; ") || "Risk sizing returned no permitted order size", sizing);
+
+  // Production paper fills require a fresh Jupiter route quote; there is no estimate fallback.
+  const executionFill = await paperExecution.prepareBuy({ mint:token.mint, amountSol:sizing.amount });
+  if (!executionFill.accepted) return reject("Jupiter paper entry quote unavailable: " + executionFill.reason, { ...sizing, execution:executionFill });
+  if (db.portfolio_config.trading_paused === true) return reject("Paper trading was paused while the Jupiter quote was being prepared");
+
   const plan = preparePaperTrade({
-    token,
-    source,
-    portfolio:db.portfolio_config,
-    positions:db.positions,
-    ledger:db.ledger,
-    tokens:freshTokens(),
-    storageConfirmed:durableStorageConfirmed,
-    now:Date.now(),
-    id:Date.now() + Math.floor(Math.random() * 10000),
+    token, source, portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger,
+    tokens:freshTokens(), storageConfirmed:durableStorageConfirmed, executionFill,
+    now:Date.now(), id:Date.now() + Math.floor(Math.random() * 10000),
   });
   if (!plan.ok) return reject(plan.reason, plan.risk);
-
-  // Build a detached next state. The live in-memory portfolio is not touched until
-  // the complete balance/position/ledger/event state has been atomically persisted.
   try {
-    const nextDb = commitPaperTradePlan({
-      currentState:db,
-      plan,
-      eventId:crypto.randomUUID(),
-      createdAt:now(),
-      persist:persistDbState,
-    });
-    db = nextDb;
+    db = commitPaperTradePlan({ currentState:db, plan, eventId:crypto.randomUUID(), createdAt:now(), persist:persistDbState });
   } catch (error) {
     console.error("Paper trade persistence failed; in-memory portfolio was not changed:", error.message);
     return reject("Paper trade was not opened because the portfolio state could not be persisted");
   }
-
-  // Snapshot telemetry is secondary; a snapshot failure must not undo or misreport
-  // a trade whose portfolio, position and ledger have already been durably committed.
   try { createSnapshot(); }
   catch (error) { console.warn("Paper trade committed, but snapshot creation failed:", error.message); }
-
   const trade = {
-    executed:true,
-    status:"executed",
-    mint:plan.position.mint,
-    positionId:plan.position.id,
-    amount:plan.amount,
-    qty:plan.position.qty,
-    source,
-    risk:plan.risk,
-    position:publicPosition(plan.position),
+    executed:true, status:"executed", mint:plan.position.mint, positionId:plan.position.id,
+    amount:plan.amount, qty:plan.position.qty, source, risk:plan.risk,
+    execution:executionFill, position:publicPosition(plan.position),
   };
   broadcastTrade({ position:publicPosition(plan.position), action:"open", agent:"Solana Hive Paper Executor", source });
   broadcastPnLUpdate();
   return trade;
 }
 
-
-function executePaperExit(position, requestedQty, source = "manual") {
+async function executePaperExit(position, requestedQty, source = "manual", positionUpdates = {}) {
   const current = db.positions.find(p => p.id === position.id && p.status === "open");
   if (!current) return { ok:false, status:"blocked", reason:"Open position no longer exists" };
-  const plan = preparePaperExit({ position:current, requestedQty, source, tokens:freshTokens(), now:Date.now() });
+  if (!findToken(current.mint)) return { ok:false, status:"blocked", reason:"Exit blocked: fresh market data is unavailable" };
+  const executionFill = await paperExecution.prepareSell({ mint:current.mint, quantity:num(requestedQty, -1) });
+  if (!executionFill.accepted) {
+    const reason = "Jupiter paper exit quote unavailable: " + executionFill.reason;
+    try { recordEvent("paper_exit_blocked", { positionId:current.id, mint:current.mint, source, reason }); }
+    catch (error) { console.warn("Could not persist paper-exit rejection event:", error.message); }
+    return { ok:false, status:"blocked", reason };
+  }
+  const plan = preparePaperExit({ position:current, requestedQty, source, tokens:freshTokens(), executionFill, positionUpdates, now:Date.now() });
   if (!plan.ok) return { ok:false, status:"blocked", reason:plan.reason };
-
   try {
-    const nextDb = commitPaperExitPlan({ currentState:db, plan, persist:persistDbState });
-    db = nextDb;
+    db = commitPaperExitPlan({ currentState:db, plan, persist:persistDbState });
   } catch (error) {
     console.error("Paper exit persistence failed; in-memory portfolio was not changed:", error.message);
     return { ok:false, status:"blocked", reason:"Paper exit was not committed because portfolio state could not be persisted" };
   }
-
   try { createSnapshot(); }
   catch (error) { console.warn("Paper exit committed, but snapshot creation failed:", error.message); }
   const result = {
-    ok:true, positionId:plan.position.id, qty:plan.ledgerEntry.reference.qty, exitPrice:plan.fill.executionPriceSol,
-    proceeds:plan.proceeds, fee:plan.fill.feeSol, realizedPnl:plan.realizedPnl, remainingQty:plan.position.qty,
-    status:plan.position.status, balance:db.portfolio_config.balance, source, execution:plan.fill,
+    ok:true, positionId:plan.position.id, qty:plan.ledgerEntry.reference.qty,
+    exitPrice:plan.fill.executionPriceSol, proceeds:plan.proceeds, fee:plan.fill.feeSol,
+    feeAccounting:plan.fill.feeAccounting || "explicit_execution_fee", realizedPnl:plan.realizedPnl,
+    remainingQty:plan.position.qty, status:plan.position.status,
+    balance:db.portfolio_config.balance, source, execution:plan.fill,
   };
   broadcast({ type:"position_update", payload:{ position:publicPosition(plan.position), action:"close_or_reduce", source }, timestamp:now() });
   broadcastPnLUpdate();
   return result;
 }
 
-function evaluateRiskExits() {
+async function evaluateRiskExits() {
   const cfg = db.portfolio_config;
   const stopLoss = Math.abs(num(cfg.stop_loss, 0.12));
   const takeProfit = Math.abs(num(cfg.take_profit, 0.60));
@@ -954,30 +947,20 @@ function evaluateRiskExits() {
     const marketPrice = num(token?.priceSol);
     const priceUpdatedAt = Date.parse(token?.updated_at || "");
     if (!(marketPrice > 0) || !Number.isFinite(priceUpdatedAt)
-      || priceUpdatedAt < Date.now() - 3 * 60 * 1000 || priceUpdatedAt > Date.now() + 30000) {
-      continue; // Never calculate or trigger automated exits from stale or missing market data.
-    }
+      || priceUpdatedAt < Date.now() - 3 * 60 * 1000 || priceUpdatedAt > Date.now() + 30000) continue;
+
     const prevPeak = num(pos.peak_price, num(pos.entry_price, marketPrice));
-    if (marketPrice > prevPeak) {
-      update("positions", p => p.id === pos.id, { peak_price: marketPrice });
-      pos.peak_price = marketPrice;
-    }
+    const peakPrice = Math.max(prevPeak, marketPrice);
     const cost = num(pos.sol_invested) * (num(pos.qty) / (num(pos.original_qty) || num(pos.qty) || 1));
     if (!(cost > 0)) continue;
     const marketValue = num(pos.qty) * marketPrice;
     const pnlPct = (marketValue - cost) / cost;
-    const peakPrice = Math.max(prevPeak, marketPrice);
     const drawdownFromPeak = peakPrice > 0 ? (peakPrice - marketPrice) / peakPrice : 0;
 
-    // TP1 scale-out: sell 50% at +18% to bank profit and arm breakeven protection on runner
     if (!pos.tp1_hit && pnlPct >= 0.18) {
-      const halfQty = pos.qty * 0.5;
-      const tp1Result = executePaperExit(pos, halfQty, "take_profit_1");
-      if (tp1Result.ok) {
-        update("positions", p => p.id === pos.id, { tp1_hit: true });
-        results.push({ ...tp1Result, trigger: "take_profit_1", pnlPct: round(pnlPct * 100, 4) });
-        logAgentChat("Risk Manager", `TP1 scale-out: banked 50% of ${pos.symbol || pos.mint.slice(0,8)} at +${round(pnlPct * 100, 2)}%; remainder protected at breakeven.`, "risk", pos.mint);
-      }
+      const result = await executePaperExit(pos, pos.qty * 0.5, "take_profit_1", { tp1_hit:true, peak_price:peakPrice });
+      results.push({ ...result, trigger:"take_profit_1", pnlPct:round(pnlPct * 100, 4) });
+      if (result.ok) logAgentChat("Risk Manager", `TP1 scale-out: banked 50% of ${pos.symbol || pos.mint.slice(0,8)} at +${round(pnlPct * 100, 2)}%; remainder protected at breakeven.`, "risk", pos.mint);
       continue;
     }
 
@@ -986,14 +969,18 @@ function evaluateRiskExits() {
     else if (!pos.tp1_hit && stopLoss > 0 && pnlPct <= -stopLoss) reason = "stop_loss";
     else if (takeProfit > 0 && pnlPct >= takeProfit) reason = "take_profit";
     else if (pnlPct >= 0.20 && drawdownFromPeak >= 0.10) reason = "trailing_stop";
-    if (!reason) continue;
 
-    const result = executePaperExit(pos, pos.qty, reason);
-    if (result.ok) {
-      update("positions", p => p.id === pos.id, { exit_reason: reason });
-      logAgentChat("Risk Manager", `Automatic paper exit: ${reason.replace(/_/g, " ")} triggered for ${pos.symbol || pos.mint.slice(0,8)} at ${round(pnlPct * 100, 2)}% mark-to-cost.`, "risk", pos.mint);
+    if (reason) {
+      const result = await executePaperExit(pos, pos.qty, reason, { exit_reason:reason, peak_price:peakPrice });
+      results.push({ ...result, trigger:reason, pnlPct:round(pnlPct * 100, 4) });
+      if (result.ok) logAgentChat("Risk Manager", `Automatic paper exit: ${reason.replace(/_/g, " ")} triggered for ${pos.symbol || pos.mint.slice(0,8)} at ${round(pnlPct * 100, 2)}% mark-to-cost.`, "risk", pos.mint);
+      continue;
     }
-    results.push({ ...result, trigger:reason, pnlPct:round(pnlPct * 100, 4) });
+
+    if (peakPrice > prevPeak) {
+      update("positions", p => p.id === pos.id, { peak_price:peakPrice });
+      saveDb();
+    }
   }
   return results;
 }
@@ -1089,7 +1076,7 @@ function addDecision(mint, agent, findings, confidence, recommendation, analysis
   if (db.decisions.length > 5000) db.decisions = db.decisions.slice(-5000);
   return decision;
 }
-function runAnalysis(mint) {
+async function runAnalysis(mint) {
   const token = findToken(mint);
   if (!token) throw Object.assign(new Error("Token not found. Run a scan first."), { status:404 });
   const a = analyseToken(token);
@@ -1108,7 +1095,7 @@ function runAnalysis(mint) {
   db.agents = db.agents.map(agent => ({ ...agent, status:"idle", lastActivity:now(), latestFindings:created.find(d=>d.agent===agent.name)?.findings || agent.latestFindings }));
   saveDb();
   recordEvent("analysis_completed", { mint, score:a.score, recommendation:a.recommendation });
-  const execution = a.recommendation === "BUY" ? executePaperTrade(token, "manual_analysis") : {
+  const execution = a.recommendation === "BUY" ? await executePaperTrade(token, "manual_analysis") : {
     executed:false, status:"not_eligible", reason:"Analysis recommendation was not BUY", mint
   };
   broadcast({ type:"analysis_complete", payload:{ mint, ...a, execution }, timestamp:now() });
@@ -1171,7 +1158,7 @@ function failOpenBotCycle(cycle, reason) {
   broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, error:cycle.error, retryAfter:cycle.retryAfter || null }, timestamp:now() });
   saveDb();
 }
-function finalizeOpenBotCycle(cycle) {
+async function finalizeOpenBotCycle(cycle) {
   const token = findToken(cycle.mint);
   if (!token || !(num(token.priceSol)>0)) return failOpenBotCycle(cycle, "Candidate no longer has fresh verified market data.");
   const specialists = db.openbot_messages.filter(item => item.cycleId === cycle.id && item.stage === "specialist");
@@ -1215,18 +1202,18 @@ function finalizeOpenBotCycle(cycle) {
   }
   const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:"Jarvis", findings:finalVote.findings, confidence:finalVote.confidence, recommendation:approved ? "BUY" : (finalVote.recommendation === "REJECT" || veto ? "REJECT" : "HOLD"), source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
   db.decisions.push(decision); broadcastDecision(decision);
-  const trade = approved ? executePaperTrade(token, "openbot-all-agent-consensus") : { executed:false, status:"not_eligible", reason:veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 3 ? "Fewer than 3 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : "Jarvis did not approve", mint:cycle.mint };
+  const trade = approved ? await executePaperTrade(token, "openbot-all-agent-consensus") : { executed:false, status:"not_eligible", reason:veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 3 ? "Fewer than 3 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : "Jarvis did not approve", mint:cycle.mint };
   cycle.status = trade.executed ? "paper-traded" : "completed"; cycle.trade = trade; cycle.updatedAt = now();
   recordEvent("openbot_decision_cycle_completed", { cycleId:cycle.id, mint:cycle.mint, decision:decision.recommendation, buyVotes:buys, tradeStatus:trade.status });
   broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, votes:cycle.votes, finalVote, trade }, timestamp:now() });
   saveDb();
 }
-function handleOpenBotCycleResult(message) {
+async function handleOpenBotCycleResult(message) {
   if (message.kind !== "trade-analysis" || !message.cycleId) return;
   const cycle = db.openbot_cycles.find(item => item.id === message.cycleId);
   if (!cycle || ["failed","completed","paper-traded"].includes(cycle.status)) return;
   if (message.status === "failed") return failOpenBotCycle(cycle, message.error || "OpenBot delivery failed.");
-  finalizeOpenBotCycle(cycle);
+  await finalizeOpenBotCycle(cycle);
 }
 async function fetchWebAndXIntelligence(token) {
   const socials = { x: [], telegram: [], websites: [], boosts: 0 };
@@ -1506,7 +1493,7 @@ app.post("/openbot/relay/retry", requireOpenBotRelayKey, (req,res) => {
   saveDb();
   res.json({ ok:true });
 });
-app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
+app.post("/openbot/relay/result", requireOpenBotRelayKey, async (req,res) => {
   const message = db.openbot_messages.find(item => item.id === req.body?.id);
   if (!message) return res.status(404).json({ error:"Bridge message not found." });
   const status = req.body?.status;
@@ -1529,7 +1516,7 @@ app.post("/openbot/relay/result", requireOpenBotRelayKey, (req,res) => {
   message.updatedAt = now();
   db.openbot_relay.lastSeenAt = now();
   saveDb();
-  handleOpenBotCycleResult(message);
+  await handleOpenBotCycleResult(message);
   res.json({ ok:true });
 });
 app.use(requireApiKey);
@@ -1689,11 +1676,11 @@ app.post("/paper-trade", (_req,res) => {
   res.status(201).json({ok:true,mint,positionId:id,qty,execPrice,fee,slippage:slippageRate,position:publicPosition(pos),balance:cfg.balance});
   */
 });
-app.post("/partial-exit", (req,res) => {
+app.post("/partial-exit", async (req,res) => {
   const positionId = num(req.body?.positionId, -1);
   const pos = db.positions.find(p => p.id === positionId && p.status === "open");
   if (!pos) return res.status(404).json({error:"Open position not found"});
-  const result = executePaperExit(pos, req.body?.qty, "manual");
+  const result = await executePaperExit(pos, req.body?.qty, "manual");
   if (!result.ok) return res.status(400).json({error:result.reason});
   res.json(result);
 });
@@ -1952,7 +1939,7 @@ if (process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_S
       }
       if (updated) {
         saveDb();
-        evaluateRiskExits();
+        await evaluateRiskExits();
         broadcast({ type: "market_update", payload: { tokens: updatedTokens, scanner: { ...scannerStatus } }, timestamp: now() });
         broadcastPnLUpdate();
       }
