@@ -29,7 +29,7 @@ export function preparePaperTrade({ token, source, portfolio = {}, positions = [
   if (!fill?.accepted || fill.side !== "buy" || Math.abs(number(fill.grossSol, NaN) - amount) > 1e-9 || !(number(fill.quantity) > 0) || !(number(fill.executionPriceSol) > 0)) return reject(fill?.reason || "Paper entry quote does not match the approved order size", { ...sizing, execution:fill });
   if (fill.model === "jupiter_swap_v2_quote") {
     const securityCheckedAt = Date.parse(securityGate?.checkedAt || "");
-    if (securityGate?.ok !== true || !Number.isFinite(securityCheckedAt) || securityCheckedAt > now + 30000 || now - securityCheckedAt > 10 * 60 * 1000) return reject("RugCheck security gate was not passed or became stale before this Jupiter paper entry");
+    if (securityGate?.ok !== true || !Number.isFinite(securityCheckedAt) || securityCheckedAt > now + 30000 || now - securityCheckedAt > 2 * 60 * 1000) return reject("RugCheck security gate was not passed or became stale before this Jupiter paper entry");
   }
   if (fill.model === "jupiter_swap_v2_quote") {
     const adverseDeviation = number(fill.executionPriceSol) / number(marketToken.priceSol) - 1;
@@ -108,7 +108,7 @@ export function commitPaperTradePlan({ currentState, plan, persist, eventId, cre
   if (!Number.isFinite(currentBalance) || Math.abs(currentBalance - number(plan.expectedBalance, NaN)) > 1e-9) throw new Error("Portfolio balance changed before entry could be committed");
   if (plan.ledgerEntry?.reference?.executionModel === "jupiter_swap_v2_quote") {
     const securityCheckedAt = Date.parse(plan.position?.entry_security?.checkedAt || "");
-    if (plan.position?.entry_security?.ok !== true || !Number.isFinite(securityCheckedAt) || securityCheckedAt > now + 30000 || now - securityCheckedAt > 10 * 60 * 1000) throw new Error("RugCheck security gate was not passed or became stale before paper entry commit");
+    if (plan.position?.entry_security?.ok !== true || !Number.isFinite(securityCheckedAt) || securityCheckedAt > now + 30000 || now - securityCheckedAt > 2 * 60 * 1000) throw new Error("RugCheck security gate was not passed or became stale before paper entry commit");
   }
   if (!plan.position?.mint || !(number(plan.position.qty) > 0) || !(number(plan.amount) > 0)
     || Math.abs(number(plan.position.sol_invested) - number(plan.amount)) > 1e-9
