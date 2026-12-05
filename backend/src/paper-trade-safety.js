@@ -42,7 +42,7 @@ export function preparePaperTrade({ token, source, portfolio = {}, positions = [
     reference:{ positionId:id, mint:marketToken.mint, qty:fill.quantity, price:fill.executionPriceSol, fee:fill.feeSol, feeAccounting:fill.feeAccounting || "explicit_execution_fee",
       slippageRate:fill.totalSlippageRate, priceImpactRate:fill.priceImpactRate,
       slippageCost:Number((fill.quantity * (fill.executionPriceSol - number(marketToken.priceSol))).toFixed(9)),
-      executionModel:fill.model, source },
+      executionModel:fill.model, quoteSource:fill.quoteSource || null, quotedAt:fill.quotedAt || null, quoteId:fill.quoteId || null, quoteInputAtomic:fill.quoteInputAtomic || null, quoteOutputAtomic:fill.quoteOutputAtomic || null, router:fill.router || null, priceImpact:fill.priceImpact ?? null, feeAccounting:fill.feeAccounting || "explicit_execution_fee", source },
     created_at:new Date(now).toISOString(),
   };
   const expectedPortfolio = Object.fromEntries(["balance","initial_balance","max_positions","max_alloc","max_trade_sol","stop_loss","trading_paused"].map(key => [key, portfolio[key] ?? null]));
