@@ -35,7 +35,7 @@ export function preparePaperTrade({ token, source, portfolio = {}, positions = [
   };
   const ledgerEntry = {
     id:id + 1, type:"paper_buy", amount:-amount, balance:Number(newBalance.toFixed(9)),
-    reference:{ positionId:id, mint:marketToken.mint, qty:fill.quantity, price:fill.executionPriceSol, fee:fill.feeSol,
+    reference:{ positionId:id, mint:marketToken.mint, qty:fill.quantity, price:fill.executionPriceSol, fee:fill.feeSol, feeAccounting:fill.feeAccounting || "explicit_execution_fee",
       slippageRate:fill.totalSlippageRate, priceImpactRate:fill.priceImpactRate,
       slippageCost:Number((fill.quantity * (fill.executionPriceSol - number(marketToken.priceSol))).toFixed(9)),
       executionModel:fill.model, source },
@@ -64,12 +64,12 @@ export function preparePaperExit({ position, requestedQty, source = "manual", to
   const nextPosition = {
     ...position, ...positionUpdates, qty:Number(Math.max(0, currentQty - qty).toFixed(9)), exit_qty:Number((number(position.exit_qty) + qty).toFixed(9)),
     realized_pnl:Number((number(position.realized_pnl) + realizedPnl).toFixed(9)), exit_price:fill.executionPriceSol,
-    exit_fee:Number((number(position.exit_fee) + fill.feeSol).toFixed(9)), last_exit_execution:fill, updated_at:new Date(now).toISOString(),
+    exit_fee:fill.feeSol === null ? (position.exit_fee ?? null) : Number((number(position.exit_fee) + fill.feeSol).toFixed(9)), last_exit_execution:fill, updated_at:new Date(now).toISOString(),
   };
   if (nextPosition.qty <= 1e-12) { nextPosition.qty = 0; nextPosition.status = "closed"; nextPosition.closed_at = new Date(now).toISOString(); }
   const ledgerEntry = {
     id:Date.now() + Math.floor(Math.random() * 1000), type:"paper_sell", amount:Number(proceeds.toFixed(9)),
-    reference:{ positionId:position.id, mint:position.mint, qty, price:fill.executionPriceSol, fee:fill.feeSol,
+    reference:{ positionId:position.id, mint:position.mint, qty, price:fill.executionPriceSol, fee:fill.feeSol, feeAccounting:fill.feeAccounting || "explicit_execution_fee",
       realizedPnl:Number(realizedPnl.toFixed(9)), slippageCost:Number((qty * (number(marketToken.priceSol) - fill.executionPriceSol)).toFixed(9)),
       priceImpactRate:fill.priceImpactRate, executionModel:fill.model, source },
     created_at:new Date(now).toISOString(),
