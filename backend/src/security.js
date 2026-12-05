@@ -11,8 +11,9 @@ export function normalizeRugCheckReport(report, checkedAt = new Date().toISOStri
   }
   const token = report.token && typeof report.token === "object" ? report.token : {};
   const holders = Array.isArray(report.topHolders) ? report.topHolders : [];
-  const topTenValues = holders.slice(0, 10).map(holder => finiteOrNull(holder?.pct)).filter(value => value !== null);
-  const topHoldersPercentage = topTenValues.length
+  const topTen = holders.slice(0, 10);
+  const topTenValues = topTen.map(holder => finiteOrNull(holder?.pct));
+  const topHoldersPercentage = topTen.length && topTenValues.every(value => value !== null)
     ? Math.min(100, topTenValues.reduce((sum, value) => sum + value, 0)) : null;
   const rawExtensions = report.token_extensions ?? report.tokenExtensions ?? token.token_extensions ?? token.tokenExtensions ?? token.extensions ?? {};
   const tokenExtensions = Array.isArray(rawExtensions)
