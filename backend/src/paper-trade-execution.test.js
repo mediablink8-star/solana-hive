@@ -145,10 +145,11 @@ test("entry commit rechecks mark-to-market risk after the quote wait", () => {
   const existingToken = { ...token, mint:"ExistingMint111111111111111111111111111111111", priceSol:0.01 };
   const existingPosition = { id:9, mint:existingToken.mint, qty:400, original_qty:400, sol_invested:4, entry_price:0.01, status:"open", exit_qty:0, realized_pnl:0 };
   const currentPortfolio = { ...portfolio, balance:6 };
-  const plan = preparePaperTrade({ token:{...token,mint:"NewMint111111111111111111111111111111111111"}, source:"openbot-all-agent-consensus",
-    portfolio:currentPortfolio, positions:[existingPosition], ledger:[], tokens:[token,existingToken], storageConfirmed:true, now:NOW, id:50 });
+  const candidateToken = { ...token, mint:"NewMint111111111111111111111111111111111111" };
+  const plan = preparePaperTrade({ token:candidateToken, source:"openbot-all-agent-consensus",
+    portfolio:currentPortfolio, positions:[existingPosition], ledger:[], tokens:[candidateToken,existingToken], storageConfirmed:true, now:NOW, id:50 });
   assert.equal(plan.ok,true);
   const state = { portfolio_config:{...currentPortfolio}, positions:[structuredClone(existingPosition)], ledger:[], events:[],
-    tokens:[token,{...existingToken,priceSol:0.001}] };
+    tokens:[candidateToken,{...existingToken,priceSol:0.001}] };
   assert.throws(()=>commitPaperTradePlan({currentState:state,plan,persist:()=>{},eventId:"event-mark-risk",createdAt:new Date(NOW).toISOString(),now:NOW}),/Risk controls changed/i);
 });
