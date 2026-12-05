@@ -1840,7 +1840,7 @@ wss.on("connection", (ws, req) => {
   const token = url.searchParams.get("token") || req.headers["sec-websocket-protocol"];
   const secret = process.env.API_SECRET;
   
-  if (!secret || secret.length < 32 || token !== secret) {
+  if (!safeSecretEqual(token, secret)) {
     ws.close(4001, "Unauthorized");
     return;
   }
