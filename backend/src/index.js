@@ -1299,7 +1299,7 @@ async function buildEnrichedCandidate(token) {
       mintAuthorityDisabled:sec.mintAuthorityDisabled, freezeAuthorityDisabled:sec.freezeAuthorityDisabled,
       topHoldersPercentage:sec.topHoldersPercentage,
       minLpLockedPct:Array.isArray(sec.markets) && sec.markets.length ? Math.min(...sec.markets.map(market => num(market.lpLockedPct))) : null,
-      insiderNetworksDetected:sec.insiderNetworksDetected, tokenExtensions:sec.tokenExtensions,
+      insiderNetworksDetected:sec.insiderNetworksDetected, tokenExtensions:sec.tokenExtensions, tokenExtensionsKnown:sec.tokenExtensionsKnown,
       risks:Array.isArray(sec.risks) ? sec.risks.slice(0, 4).map(r => ({name:r.name,level:r.level})) : [],
     } : { status:"unavailable", source:"RugCheck" },
     webAndX: webAndX ? {
