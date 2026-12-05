@@ -153,3 +153,27 @@ test("entry commit rechecks mark-to-market risk after the quote wait", () => {
     tokens:[candidateToken,{...existingToken,priceSol:0.001}] };
   assert.throws(()=>commitPaperTradePlan({currentState:state,plan,persist:()=>{},eventId:"event-mark-risk",createdAt:new Date(NOW).toISOString(),now:NOW}),/Risk controls changed/i);
 });
+
+
+test("ledger records quote provenance and simulated adverse slippage for entries and exits", () => {
+  const baseline = preparePaperTrade({token,source:"openbot-all-agent-consensus",portfolio,positions:[],ledger:[],tokens:[token],storageConfirmed:true,now:NOW,id:60});
+  const buyPrice=token.priceSol*1.005;
+  const buyFill={...baseline.risk.execution,model:"jupiter_swap_v2_quote",executionPriceSol:buyPrice,quantity:baseline.amount/buyPrice,
+    grossSol:baseline.amount,feeSol:null,quoteSource:"Jupiter Swap API v2",quotedAt:new Date(NOW).toISOString(),
+    quoteId:"buy-quote",quoteInputAtomic:"100000000",quoteOutputAtomic:"2000000000",simulatedOutputAtomic:"1990000000",simulatedSlippageBps:50};
+  const buy=preparePaperTrade({token,source:"openbot-all-agent-consensus",portfolio,positions:[],ledger:[],tokens:[token],storageConfirmed:true,executionFill:buyFill,now:NOW,id:61});
+  assert.equal(buy.ok,true);
+  assert.equal(buy.ledgerEntry.reference.quoteId,"buy-quote");
+  assert.equal(buy.ledgerEntry.reference.simulatedOutputAtomic,"1990000000");
+  assert.equal(buy.ledgerEntry.reference.simulatedSlippageBps,50);
+
+  const sellPrice=token.priceSol*0.995, sellQty=50;
+  const sellFill={accepted:true,side:"sell",model:"jupiter_swap_v2_quote",quantity:sellQty,executionPriceSol:sellPrice,
+    netProceedsSol:sellQty*sellPrice,feeSol:null,quoteSource:"Jupiter Swap API v2",quotedAt:new Date(NOW).toISOString(),
+    quoteId:"sell-quote",quoteInputAtomic:"50000000",quoteOutputAtomic:"5000000",simulatedOutputAtomic:"4975000",simulatedSlippageBps:50};
+  const sell=preparePaperExit({position,requestedQty:sellQty,tokens:[token],executionFill:sellFill,now:NOW});
+  assert.equal(sell.ok,true);
+  assert.equal(sell.ledgerEntry.reference.quoteId,"sell-quote");
+  assert.equal(sell.ledgerEntry.reference.simulatedOutputAtomic,"4975000");
+  assert.equal(sell.ledgerEntry.reference.simulatedSlippageBps,50);
+});
