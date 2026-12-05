@@ -18,8 +18,12 @@ function positive(value) {
 function toAtomicUnits(value, decimals) {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18 || !positive(value)) return null;
   const scale = 10 ** decimals;
-  const atomic = Math.round(Number(value) * scale);
-  return Number.isSafeInteger(atomic) && atomic > 0 ? String(atomic) : null;
+  const numericValue = Number(value);
+  const atomic = Math.round(numericValue * scale);
+  if (!Number.isSafeInteger(atomic) || atomic <= 0) return null;
+  const normalized = atomic / scale;
+  if (Math.abs(numericValue - normalized) > Math.max(1e-12, Math.abs(numericValue) * 1e-12)) return null;
+  return String(atomic);
 }
 
 export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecimals, tokenMint }) {
@@ -29,6 +33,11 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
   }
   if (typeof tokenMint !== "string" || !tokenMint || !Number.isInteger(tokenDecimals) || tokenDecimals < 0 || tokenDecimals > 18) {
     return { accepted:false, reason:"Token mint and verified token decimals are required for Jupiter quote accounting" };
+  }
+  const expectedInputMint = side === "buy" ? WRAPPED_SOL_MINT : tokenMint;
+  const expectedOutputMint = side === "buy" ? tokenMint : WRAPPED_SOL_MINT;
+  if ((quote.inputMint && quote.inputMint !== expectedInputMint) || (quote.outputMint && quote.outputMint !== expectedOutputMint)) {
+    return { accepted:false, reason:"Jupiter quote token pair does not match the requested trade" };
   }
   const inAmount = Number(quote.inAmount);
   const outAmount = Number(quote.outAmount);
@@ -42,7 +51,7 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
     if (!positive(filledQuantity)) return { accepted:false, reason:"Jupiter quote produced an invalid token quantity" };
     const executionPriceSol = Number(amountSol) / filledQuantity;
     return { accepted:true, side, quantity:filledQuantity, executionPriceSol, grossSol:Number(amountSol), netProceedsSol:null,
-      feeSol:0, quoteInputAtomic:String(quote.inAmount), quoteOutputAtomic:String(quote.outAmount),
+      feeSol:null, feeAccounting:"included_in_jupiter_quote", quoteInputAtomic:String(quote.inAmount), quoteOutputAtomic:String(quote.outAmount),
       quoteFeeBps:Number.isFinite(Number(quote.feeBps)) ? Number(quote.feeBps) : null,
       priceImpact:quote.priceImpact ?? quote.priceImpactPct ?? null, router:quote.router || "unknown",
       model:"jupiter_swap_v2_quote", quoteOnly:true, disclaimer:"A live route quote, not a guaranteed fill; no transaction is signed or submitted." };
@@ -54,7 +63,7 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
   const proceeds = outAmount / LAMPORTS_PER_SOL;
   if (!positive(proceeds)) return { accepted:false, reason:"Jupiter quote produced invalid SOL proceeds" };
   return { accepted:true, side, quantity:Number(quantity), executionPriceSol:proceeds / Number(quantity),
-    grossSol:proceeds, netProceedsSol:proceeds, feeSol:0, quoteInputAtomic:String(quote.inAmount),
+    grossSol:null, netProceedsSol:proceeds, feeSol:null, feeAccounting:"included_in_jupiter_quote", quoteInputAtomic:String(quote.inAmount),
     quoteOutputAtomic:String(quote.outAmount), quoteFeeBps:Number.isFinite(Number(quote.feeBps)) ? Number(quote.feeBps) : null,
     priceImpact:quote.priceImpact ?? quote.priceImpactPct ?? null, router:quote.router || "unknown",
     model:"jupiter_swap_v2_quote", quoteOnly:true, disclaimer:"A live route quote, not a guaranteed fill; no transaction is signed or submitted." };
