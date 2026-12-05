@@ -1,5 +1,5 @@
 const HIGH_RISK_LEVELS = new Set(["high","critical","danger","dangerous","severe","very high"]);
-const BLOCKED_EXTENSIONS = new Set(["permanentDelegate","transferHook","transferFeeConfig","nonTransferable"]);
+const BLOCKED_EXTENSIONS = new Set(["permanentdelegate","transferhook","transferfeeconfig","nontransferable"]);
 
 export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), maxAgeMs = 2 * 60 * 1000 } = {}) {
   const blockedReasons = [];
@@ -27,7 +27,7 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
   if (!Array.isArray(report?.tokenExtensions)) blockedReasons.push("Token extension analysis is missing or malformed");
   if (highRisk.length) blockedReasons.push("RugCheck reported high-severity risks: " + highRisk.map(risk => String(risk.name || "unnamed risk")).slice(0, 3).join(", "));
   const extensions = Array.isArray(report?.tokenExtensions) ? report.tokenExtensions : [];
-  const dangerousExtensions = extensions.filter(extension => BLOCKED_EXTENSIONS.has(String(extension)));
+  const dangerousExtensions = extensions.filter(extension => BLOCKED_EXTENSIONS.has(String(extension).replace(/[^a-z0-9]/gi, "").toLowerCase()));
   if (dangerousExtensions.length) blockedReasons.push("Token has privileged or restrictive extensions: " + dangerousExtensions.join(", "));
   return {
     ok:blockedReasons.length === 0,
