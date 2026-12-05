@@ -30,6 +30,23 @@ jobs:
         run: npm test
         working-directory: backend
 
+  backend-security:
+    name: Backend production dependency security gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+      - name: Fail on high or critical production dependency advisories
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: backend
+
   frontend:
     name: Frontend build and dependency report
     runs-on: ubuntu-latest

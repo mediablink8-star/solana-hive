@@ -2,7 +2,7 @@ import { normalizeRugCheckReport } from "./security.js";
 
 const RUGCHECK_BASE = "https://api.rugcheck.xyz/v1";
 const GECKO_BASE = "https://api.geckoterminal.com/api/v2";
-const SECURITY_TTL_MS = 10 * 60 * 1000;
+const SECURITY_TTL_MS = 2 * 60 * 1000;
 const CHART_TTL_MS = 60 * 1000;
 const POOL_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 500;

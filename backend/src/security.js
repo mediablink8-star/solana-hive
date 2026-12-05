@@ -11,10 +11,14 @@ export function normalizeRugCheckReport(report, checkedAt = new Date().toISOStri
   }
   const token = report.token && typeof report.token === "object" ? report.token : {};
   const holders = Array.isArray(report.topHolders) ? report.topHolders : [];
-  const topTenValues = holders.slice(0, 10).map(holder => finiteOrNull(holder?.pct)).filter(value => value !== null);
-  const topHoldersPercentage = topTenValues.length
+  const topTen = holders.slice(0, 10);
+  const topTenValues = topTen.map(holder => finiteOrNull(holder?.pct));
+  const topHoldersPercentage = topTen.length && topTenValues.every(value => value !== null)
     ? Math.min(100, topTenValues.reduce((sum, value) => sum + value, 0)) : null;
-  const rawExtensions = report.token_extensions ?? report.tokenExtensions ?? token.token_extensions ?? token.tokenExtensions ?? token.extensions ?? {};
+  const rawExtensions = report.token_extensions ?? report.tokenExtensions ?? token.token_extensions ?? token.tokenExtensions ?? token.extensions;
+  const tokenProgram = report.tokenProgram ? String(report.tokenProgram) : null;
+  const classicTokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+  const tokenExtensionsKnown = rawExtensions !== null && rawExtensions !== undefined || tokenProgram === classicTokenProgram;
   const tokenExtensions = Array.isArray(rawExtensions)
     ? rawExtensions.map(value => String(value))
     : Object.entries(rawExtensions && typeof rawExtensions === "object" ? rawExtensions : {})
@@ -38,11 +42,13 @@ export function normalizeRugCheckReport(report, checkedAt = new Date().toISOStri
     topHoldersPercentage,
     holderCount:finiteOrNull(report.totalHolders),
     liquidityUsd:finiteOrNull(report.totalMarketLiquidity),
+    lpLockedPct:finiteOrNull(report.lpLockedPct),
     normalizedScore:finiteOrNull(report.score_normalised),
     rawScore:finiteOrNull(report.score),
     risks,
     tokenMetaMutable:typeof report.tokenMeta?.mutable === "boolean" ? report.tokenMeta.mutable : null,
     tokenExtensions,
+    tokenExtensionsKnown,
     insiderNetworksDetected:finiteOrNull(report.graphInsidersDetected),
     insiderNetworkCount:Array.isArray(report.insiderNetworks) ? report.insiderNetworks.length : null,
     creatorTokenCount:Array.isArray(report.creatorTokens) ? report.creatorTokens.length : null,

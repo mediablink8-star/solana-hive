@@ -3,6 +3,7 @@ name: Paper trade safety checks
 on:
   pull_request:
     branches:
+      - master
       - codex/paper-trading-safety-hardening
       - codex/paper-trade-risk-integration
       - codex/local-backend-vercel-openbot
@@ -37,6 +38,10 @@ jobs:
       - name: Check paper-trade safety modules
         run: |
           node --check backend/src/index.js
+          node --check backend/src/api-auth.js
+          node --check backend/src/jupiter-quotes.js
+          node --check backend/src/paper-trade-security.js
+          node --check backend/src/paper-validation.js
           node --check backend/src/risk.js
           node --check backend/src/paper-trade-safety.js
 

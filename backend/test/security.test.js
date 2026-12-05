@@ -39,3 +39,19 @@ test("rejects malformed or mint-less RugCheck responses", () => {
   assert.throws(()=>normalizeRugCheckReport(null),/missing its mint/i);
   assert.throws(()=>normalizeRugCheckReport({token:{}}),/missing its mint/i);
 });
+
+
+test("treats partially missing top-holder percentages as unknown",()=>{
+  const result=normalizeRugCheckReport({mint:"mint-c",token:{mintAuthority:null,freezeAuthority:null},topHolders:[{pct:5},{}]});
+  assert.equal(result.topHoldersPercentage,null);
+});
+
+
+test("distinguishes classic SPL tokens from unknown Token-2022 extension data",()=>{
+  const classic=normalizeRugCheckReport({mint:"mint-classic",tokenProgram:"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",token:{}});
+  const token2022=normalizeRugCheckReport({mint:"mint-2022",tokenProgram:"TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",token:{}});
+  assert.deepEqual(classic.tokenExtensions,[]);
+  assert.deepEqual(token2022.tokenExtensions,[]);
+  assert.equal(token2022.tokenExtensionsKnown,false);
+  assert.equal(classic.tokenExtensionsKnown,true);
+});
