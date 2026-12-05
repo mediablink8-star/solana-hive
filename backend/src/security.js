@@ -18,13 +18,12 @@ export function normalizeRugCheckReport(report, checkedAt = new Date().toISOStri
   const rawExtensions = report.token_extensions ?? report.tokenExtensions ?? token.token_extensions ?? token.tokenExtensions ?? token.extensions;
   const tokenProgram = report.tokenProgram ? String(report.tokenProgram) : null;
   const classicTokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
-  const tokenExtensions = rawExtensions === null || rawExtensions === undefined
-    ? (tokenProgram === classicTokenProgram ? [] : null)
-    : Array.isArray(rawExtensions)
-      ? rawExtensions.map(value => String(value))
-      : Object.entries(rawExtensions && typeof rawExtensions === "object" ? rawExtensions : {})
-        .filter(([, value]) => value !== false && value !== null && value !== undefined)
-        .map(([name]) => name);
+  const tokenExtensionsKnown = rawExtensions !== null && rawExtensions !== undefined || tokenProgram === classicTokenProgram;
+  const tokenExtensions = Array.isArray(rawExtensions)
+    ? rawExtensions.map(value => String(value))
+    : Object.entries(rawExtensions && typeof rawExtensions === "object" ? rawExtensions : {})
+      .filter(([, value]) => value !== false && value !== null && value !== undefined)
+      .map(([name]) => name);
   const risks = (Array.isArray(report.risks) ? report.risks : []).map(risk => ({
     name:String(risk?.name || "Unspecified risk"),
     level:String(risk?.level || "unknown").toLowerCase(),
@@ -49,6 +48,7 @@ export function normalizeRugCheckReport(report, checkedAt = new Date().toISOStri
     risks,
     tokenMetaMutable:typeof report.tokenMeta?.mutable === "boolean" ? report.tokenMeta.mutable : null,
     tokenExtensions,
+    tokenExtensionsKnown,
     insiderNetworksDetected:finiteOrNull(report.graphInsidersDetected),
     insiderNetworkCount:Array.isArray(report.insiderNetworks) ? report.insiderNetworks.length : null,
     creatorTokenCount:Array.isArray(report.creatorTokens) ? report.creatorTokens.length : null,
