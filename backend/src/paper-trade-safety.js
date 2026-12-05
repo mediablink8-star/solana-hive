@@ -102,7 +102,13 @@ export function commitPaperTradePlan({ currentState, plan, persist, eventId, cre
   if (JSON.stringify(currentOpen) !== JSON.stringify(plan.expectedOpenPositions || [])) throw new Error("Open portfolio positions changed before entry could be committed");
   const currentBalance = number(currentState?.portfolio_config?.balance, NaN);
   if (!Number.isFinite(currentBalance) || Math.abs(currentBalance - number(plan.expectedBalance, NaN)) > 1e-9) throw new Error("Portfolio balance changed before entry could be committed");
-  if (!plan.position?.mint || !(number(plan.position.qty) > 0) || !(number(plan.amount) > 0)) throw new Error("Paper entry plan is invalid");
+  if (!plan.position?.mint || !(number(plan.position.qty) > 0) || !(number(plan.amount) > 0)
+    || Math.abs(number(plan.position.sol_invested) - number(plan.amount)) > 1e-9
+    || Math.abs(number(plan.ledgerEntry?.amount) + number(plan.amount)) > 1e-9
+    || Math.abs(number(plan.newBalance) - (currentBalance - number(plan.amount))) > 1e-9
+    || Math.abs(number(plan.ledgerEntry?.balance) - number(plan.newBalance)) > 1e-9
+    || plan.ledgerEntry?.reference?.positionId !== plan.position.id
+    || typeof eventId !== "string" || !eventId || typeof createdAt !== "string" || !createdAt) throw new Error("Paper entry plan is invalid or internally inconsistent");
   if (currentState.positions.some(item => item.mint === plan.position.mint && item.status === "open" && number(item.qty) > 0)) throw new Error("An open paper position already exists for this token");
   const currentTokens = Array.isArray(currentState.tokens) ? currentState.tokens : (plan.expectedOpenMarks || []);
   const revalidatedRisk = sizePaperTrade({ requested:plan.amount, portfolio:currentState.portfolio_config, positions:currentState.positions,
@@ -131,7 +137,8 @@ export function commitPaperExitPlan({ currentState, plan, persist }) {
   if (index < 0) throw new Error("Open position changed before exit could be committed");
   const currentPosition = nextState.positions[index];
   const expected = plan.expectedPosition;
-  if (!expected || currentPosition.mint !== expected.mint || currentPosition.status !== expected.status
+  if (!expected || plan.position.id !== expected.id || plan.position.mint !== expected.mint
+    || currentPosition.mint !== expected.mint || currentPosition.status !== expected.status
     || Math.abs(number(currentPosition.qty) - expected.qty) > 1e-9
     || Math.abs(number(currentPosition.sol_invested) - expected.sol_invested) > 1e-9
     || Math.abs(number(currentPosition.original_qty, number(currentPosition.qty)) - expected.original_qty) > 1e-9
@@ -146,7 +153,11 @@ export function commitPaperExitPlan({ currentState, plan, persist }) {
   }
   const originalQty = number(currentPosition.qty);
   const exitedQty = number(plan.ledgerEntry.reference.qty);
-  if (!(exitedQty > 0) || Math.abs(originalQty - number(plan.position.qty) - exitedQty) > 1e-8) throw new Error("Exit plan quantity is inconsistent");
+  if (!(exitedQty > 0) || Math.abs(originalQty - number(plan.position.qty) - exitedQty) > 1e-8
+    || Math.abs(number(plan.ledgerEntry.amount) - number(plan.proceeds)) > 1e-9
+    || plan.ledgerEntry.reference.positionId !== plan.position.id || plan.ledgerEntry.reference.mint !== plan.position.mint
+    || Math.abs(number(plan.position.sol_invested) - number(currentPosition.sol_invested)) > 1e-9
+    || !(number(nextState.portfolio_config?.balance, NaN) >= 0)) throw new Error("Exit plan quantity, ledger or balance is inconsistent");
   if (nextState.ledger.some(item => item.id === plan.ledgerEntry.id)) throw new Error("Paper exit ledger entry ID already exists");
   if (nextState.events.some(item => item.id === plan.event.id)) throw new Error("Paper exit event ID already exists");
   nextState.positions[index] = plan.position;
