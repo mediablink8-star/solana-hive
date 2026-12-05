@@ -10,6 +10,7 @@ import { createMarketData } from "./market-data.js";
 import { mountMarketDataRoutes } from "./market-data-routes.js";
 import { buildOpenBotHealth } from "./openbot-health.js";
 import { createApiKeyMiddleware, safeSecretEqual } from "./api-auth.js";
+import { evaluatePaperTradeSecurity } from "./paper-trade-security.js";
 import { createJupiterQuoteProvider, createTokenDecimalsProvider, createPaperExecutionService } from "./jupiter-quotes.js";
 
 const app = express();
@@ -857,7 +858,7 @@ async function scanTokens() {
   return scanned.length;
 }
 
-async function executePaperTrade(token, source = "analysis") {
+async function executePaperTrade(token, source = "analysis", securityReport = null) {
   const reject = (reason, risk = null) => {
     const result = { executed:false, status:"blocked", reason, mint:token?.mint || null, source, risk };
     try { recordEvent("paper_trade_blocked", result); }
@@ -868,23 +869,26 @@ async function executePaperTrade(token, source = "analysis") {
   if (!durableStorageConfirmed) return reject("Persistent storage is not confirmed; paper entries are disabled");
   if (db.portfolio_config.trading_paused === true) return reject("Paper trading is paused by the kill switch");
 
+  const report = securityReport || await marketData.getSecurity(token.mint);
+  const securityGate = evaluatePaperTradeSecurity(report, { mint:token.mint, now:Date.now() });
+  if (!securityGate.ok) return reject("RugCheck security gate blocked entry: " + securityGate.blockedReasons.join("; "), { security:securityGate });
   const analysis = analyseToken(token);
-  if (analysis.recommendation !== "BUY") return reject("Deterministic token analysis did not approve this candidate");
+  if (analysis.recommendation !== "BUY") return reject("Deterministic token analysis did not approve this candidate", { security:securityGate });
   const requested = Math.min(Math.max(0, num(db.portfolio_config.balance)), Math.max(0, num(db.portfolio_config.max_trade_sol, 0.5)));
   const sizing = sizePaperTrade({
     requested, portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger,
     tokens:freshTokens(), storageConfirmed:durableStorageConfirmed, now:Date.now(),
   });
-  if (!sizing.canOpenTrade) return reject(sizing.blockedReasons.join("; ") || "Risk sizing returned no permitted order size", sizing);
+  if (!sizing.canOpenTrade) return reject(sizing.blockedReasons.join("; ") || "Risk sizing returned no permitted order size", { ...sizing, security:securityGate });
 
   // Production paper fills require a fresh Jupiter route quote; there is no estimate fallback.
   const executionFill = await paperExecution.prepareBuy({ mint:token.mint, amountSol:sizing.amount });
-  if (!executionFill.accepted) return reject("Jupiter paper entry quote unavailable: " + executionFill.reason, { ...sizing, execution:executionFill });
+  if (!executionFill.accepted) return reject("Jupiter paper entry quote unavailable: " + executionFill.reason, { ...sizing, execution:executionFill, security:securityGate });
   if (db.portfolio_config.trading_paused === true) return reject("Paper trading was paused while the Jupiter quote was being prepared");
 
   const plan = preparePaperTrade({
     token, source, portfolio:db.portfolio_config, positions:db.positions, ledger:db.ledger,
-    tokens:freshTokens(), storageConfirmed:durableStorageConfirmed, executionFill,
+    tokens:freshTokens(), storageConfirmed:durableStorageConfirmed, executionFill, securityGate,
     now:Date.now(), id:Date.now() + Math.floor(Math.random() * 10000),
   });
   if (!plan.ok) return reject(plan.reason, plan.risk);
@@ -899,7 +903,7 @@ async function executePaperTrade(token, source = "analysis") {
   const trade = {
     executed:true, status:"executed", mint:plan.position.mint, positionId:plan.position.id,
     amount:plan.amount, qty:plan.position.qty, source, risk:plan.risk,
-    execution:executionFill, position:publicPosition(plan.position),
+    execution:executionFill, security:securityGate.evidence, position:publicPosition(plan.position),
   };
   broadcastTrade({ position:publicPosition(plan.position), action:"open", agent:"Solana Hive Paper Executor", source });
   broadcastPnLUpdate();
@@ -1189,16 +1193,18 @@ async function finalizeOpenBotCycle(cycle) {
   const execution = votes.some(({item,vote}) => item.role === "execution_trader" && vote.recommendation === "BUY");
   const buys = votes.filter(({vote}) => vote.recommendation === "BUY").length;
   const safe = analyseToken(token).recommendation === "BUY";
-  const approved = finalVote.recommendation === "BUY" && buys >= 3 && execution && !veto && safe;
+  const securityReport = await marketData.getSecurity(token.mint);
+  const securityGate = evaluatePaperTradeSecurity(securityReport, { mint:token.mint, now:Date.now() });
+  const approved = finalVote.recommendation === "BUY" && buys >= 3 && execution && !veto && safe && securityGate.ok;
   for (const {item,vote} of votes) {
     const d = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:item.agentName, findings:vote.findings, confidence:vote.confidence, recommendation:vote.recommendation, source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
     db.decisions.push(d); broadcastDecision(d);
   }
   const decision = { id:Date.now()+Math.floor(Math.random()*10000), mint:cycle.mint, agent:"Jarvis", findings:finalVote.findings, confidence:finalVote.confidence, recommendation:approved ? "BUY" : (finalVote.recommendation === "REJECT" || veto ? "REJECT" : "HOLD"), source:"openbot-consensus", cycleId:cycle.id, created_at:now() };
   db.decisions.push(decision); broadcastDecision(decision);
-  const trade = approved ? await executePaperTrade(token, "openbot-all-agent-consensus") : { executed:false, status:"not_eligible", reason:veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 3 ? "Fewer than 3 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : "Jarvis did not approve", mint:cycle.mint };
+  const trade = approved ? await executePaperTrade(token, "openbot-all-agent-consensus", securityReport) : { executed:false, status:"not_eligible", reason:veto ? "Risk Manager veto" : !execution ? "Execution Trader did not approve" : buys < 3 ? "Fewer than 3 of 9 specialist votes approved" : !safe ? "Deterministic safety checks did not approve" : !securityGate.ok ? "RugCheck security gate blocked entry: " + securityGate.blockedReasons.join("; ") : "Jarvis did not approve", mint:cycle.mint };
   cycle.status = trade.executed ? "paper-traded" : "completed"; cycle.trade = trade; cycle.updatedAt = now();
-  recordEvent("openbot_decision_cycle_completed", { cycleId:cycle.id, mint:cycle.mint, decision:decision.recommendation, buyVotes:buys, tradeStatus:trade.status });
+  recordEvent("openbot_decision_cycle_completed", { cycleId:cycle.id, mint:cycle.mint, decision:decision.recommendation, buyVotes:buys, tradeStatus:trade.status, securityGate:{ok:securityGate.ok,blockedReasons:securityGate.blockedReasons} });
   broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, votes:cycle.votes, finalVote, trade }, timestamp:now() });
   saveDb();
 }
@@ -1288,13 +1294,13 @@ async function buildEnrichedCandidate(token) {
     poolCreatedAt: token.poolCreatedAt || null, dexId: token.dexId || null,
     audit: token.audit || null,
     security: sec ? {
-      score: sec.score,
-      mintAuthorityDisabled: sec.mintAuthorityDisabled,
-      freezeAuthorityDisabled: sec.freezeAuthorityDisabled,
-      topHoldersPct: sec.topHoldersPct,
-      lpLockedPct: sec.lpLockedPct,
-      risks: Array.isArray(sec.risks) ? sec.risks.slice(0, 4).map(r => r.name || r) : [],
-    } : null,
+      status:sec.status, source:sec.source, checkedAt:sec.checkedAt, normalizedScore:sec.normalizedScore,
+      mintAuthorityDisabled:sec.mintAuthorityDisabled, freezeAuthorityDisabled:sec.freezeAuthorityDisabled,
+      topHoldersPercentage:sec.topHoldersPercentage,
+      maxLpLockedPct:Array.isArray(sec.markets) ? Math.max(0, ...sec.markets.map(market => num(market.lpLockedPct))) : null,
+      insiderNetworksDetected:sec.insiderNetworksDetected, tokenExtensions:sec.tokenExtensions,
+      risks:Array.isArray(sec.risks) ? sec.risks.slice(0, 4).map(r => ({name:r.name,level:r.level})) : [],
+    } : { status:"unavailable", source:"RugCheck" },
     webAndX: webAndX ? {
       viralityScore: webAndX.viralityScore,
       xLinks: webAndX.socials.x,
