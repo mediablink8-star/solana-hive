@@ -55,7 +55,7 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
     if (!positive(filledQuantity)) return { accepted:false, reason:"Jupiter quote produced an invalid token quantity" };
     const executionPriceSol = Number(amountSol) / filledQuantity;
     return { accepted:true, side, quantity:filledQuantity, executionPriceSol, grossSol:Number(amountSol), netProceedsSol:null,
-      feeSol:null, feeAccounting:"included_in_jupiter_quote", quoteInputAtomic:String(quote.inAmount), quoteOutputAtomic:String(quote.outAmount),
+      feeSol:null, feeAccounting:"route_fees_in_quote; network_fees_excluded", quoteInputAtomic:String(quote.inAmount), quoteOutputAtomic:String(quote.outAmount),
       quoteFeeBps:Number.isFinite(Number(quote.feeBps)) ? Number(quote.feeBps) : null,
       priceImpact:quote.priceImpact ?? quote.priceImpactPct ?? null, router:quote.router || "unknown",
       model:"jupiter_swap_v2_quote", quoteOnly:true, disclaimer:"A live route quote, not a guaranteed fill; no transaction is signed or submitted." };
