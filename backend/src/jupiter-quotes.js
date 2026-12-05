@@ -21,13 +21,14 @@ function atomicInteger(value) {
 
 function toAtomicUnits(value, decimals) {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18 || !positive(value)) return null;
-  const scale = 10 ** decimals;
   const numericValue = Number(value);
-  const atomic = Math.round(numericValue * scale);
-  if (!Number.isSafeInteger(atomic) || atomic <= 0) return null;
-  const normalized = atomic / scale;
-  if (Math.abs(numericValue - normalized) > Math.max(1e-12, Math.abs(numericValue) * 1e-12)) return null;
-  return String(atomic);
+  const fixed = numericValue.toFixed(decimals);
+  if (Math.abs(Number(fixed) - numericValue) > Math.max(1e-12, Math.abs(numericValue) * 1e-12)) return null;
+  const [whole, fraction = ""] = fixed.split(".");
+  try {
+    const atomic = BigInt(whole + fraction.padEnd(decimals, "0"));
+    return atomic > 0n ? String(atomic) : null;
+  } catch { return null; }
 }
 
 export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecimals, tokenMint }) {
@@ -62,8 +63,8 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
 
   if (!positive(quantity)) return { accepted:false, reason:"Sell quantity must be positive" };
   const expectedTokenAtomic = toAtomicUnits(quantity, tokenDecimals);
-  if (!expectedTokenAtomic || inAmount !== Number(expectedTokenAtomic)) return { accepted:false, reason:"Jupiter quote input does not match the requested token quantity" };
-  const proceeds = outAmount / LAMPORTS_PER_SOL;
+  if (!expectedTokenAtomic || inAmount !== BigInt(expectedTokenAtomic)) return { accepted:false, reason:"Jupiter quote input does not match the requested token quantity" };
+  const proceeds = Number(outAmount) / LAMPORTS_PER_SOL;
   if (!positive(proceeds)) return { accepted:false, reason:"Jupiter quote produced invalid SOL proceeds" };
   return { accepted:true, side, quantity:Number(quantity), executionPriceSol:proceeds / Number(quantity),
     grossSol:null, netProceedsSol:proceeds, feeSol:null, feeAccounting:"included_in_jupiter_quote", quoteInputAtomic:String(quote.inAmount),
@@ -134,7 +135,7 @@ export function createTokenDecimalsProvider({ rpcUrl = process.env.SOLANA_RPC_UR
       throw new JupiterQuoteError("invalid_token_mint", 400);
     }
     const cached = cache.get(mint);
-    if (cached && cached.expiresAt > now()) return cached.decimals;
+    if (cached && cached.expiresAt > now()) return cached.promise || cached.decimals;
     const pending = (async () => {
       let response;
       try {
@@ -159,7 +160,7 @@ export function createTokenDecimalsProvider({ rpcUrl = process.env.SOLANA_RPC_UR
       cache.set(mint, { decimals, expiresAt:now() + cacheTtlMs });
       return decimals;
     })();
-    cache.set(mint, { promise:pending, expiresAt:now() + timeoutMs });
+    cache.set(mint, { promise:pending, expiresAt:now() + cacheTtlMs });
     try { return await pending; }
     catch (error) { cache.delete(mint); throw error; }
   }
