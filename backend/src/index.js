@@ -952,7 +952,11 @@ function evaluateRiskExits() {
   for (const pos of openPositions().slice()) {
     const token = findToken(pos.mint);
     const marketPrice = num(token?.priceSol);
-    if (!(marketPrice > 0)) continue; // Never trigger an exit from stale or missing market data.
+    const priceUpdatedAt = Date.parse(token?.updated_at || "");
+    if (!(marketPrice > 0) || !Number.isFinite(priceUpdatedAt)
+      || priceUpdatedAt < Date.now() - 3 * 60 * 1000 || priceUpdatedAt > Date.now() + 30000) {
+      continue; // Never calculate or trigger automated exits from stale or missing market data.
+    }
     const prevPeak = num(pos.peak_price, num(pos.entry_price, marketPrice));
     if (marketPrice > prevPeak) {
       update("positions", p => p.id === pos.id, { peak_price: marketPrice });
