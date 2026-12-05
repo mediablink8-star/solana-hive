@@ -44,10 +44,10 @@ test("serializes keyless requests at the documented two-second interval", async 
 test("maps buy quote atomic output into human token quantity and SOL execution price", () => {
   const fill=quoteToPaperFill({side:"buy",amountSol:0.1,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"100000000",outAmount:"2500000000",feeBps:10,router:"metis",source:"Jupiter Swap API v2",quotedAt:"2026-12-05T12:00:00.000Z",requestId:"quote-123"}});
   assert.equal(fill.accepted,true);
-  assert.equal(fill.quantity,2500);
-  assert.equal(fill.executionPriceSol,0.00004);
+  assert.equal(fill.quantity,2487.5);
+  assert.ok(Math.abs(fill.executionPriceSol - (0.1 / 2487.5)) < 1e-12);
   assert.equal(fill.feeSol,null);
-  assert.equal(fill.feeAccounting,"route_fees_in_quote; network_fees_excluded");
+  assert.equal(fill.feeAccounting,"route_fees_in_quote; 50bps_slippage_simulated; network_fees_excluded");
   assert.equal(fill.model,"jupiter_swap_v2_quote");
   assert.equal(fill.quoteSource,"Jupiter Swap API v2");
   assert.equal(fill.quotedAt,"2026-12-05T12:00:00.000Z");
@@ -57,8 +57,8 @@ test("maps buy quote atomic output into human token quantity and SOL execution p
 test("maps sell quote atomic output into net SOL proceeds", () => {
   const fill=quoteToPaperFill({side:"sell",quantity:2500,tokenMint:MINT,tokenDecimals:6,quote:{inAmount:"2500000000",outAmount:"90000000",feeBps:10,router:"jupiterz"}});
   assert.equal(fill.accepted,true);
-  assert.equal(fill.netProceedsSol,0.09);
-  assert.equal(fill.executionPriceSol,0.000036);
+  assert.equal(fill.netProceedsSol,0.08955);
+  assert.equal(fill.executionPriceSol,0.00003582);
 });
 
 test("rejects quotes when token decimals or requested input do not match", () => {
@@ -92,7 +92,7 @@ test("uses BigInt for token atomic amounts above JavaScript safe integer range",
     inAmount:"100000000",outAmount:"100000000000000000000"
   }});
   assert.equal(fill.accepted,true);
-  assert.equal(fill.quantity,100000000000);
+  assert.equal(fill.quantity,99500000000);
 });
 
 test("resolves mint decimals from Solana RPC and caches concurrent requests", async () => {
@@ -123,9 +123,9 @@ test("paper execution service requests verified buy and sell quotes with exact a
   const metadata={getTokenDecimals:async()=>6};
   const service=createPaperExecutionService({quoteProvider,tokenMetadata:metadata,now});
   const buy=await service.prepareBuy({mint:MINT,amountSol:0.1});
-  assert.equal(buy.accepted,true); assert.equal(buy.quantity,2500);
+  assert.equal(buy.accepted,true); assert.equal(buy.quantity,2487.5);
   const sell=await service.prepareSell({mint:MINT,quantity:2500});
-  assert.equal(sell.accepted,true); assert.equal(sell.netProceedsSol,0.09);
+  assert.equal(sell.accepted,true); assert.equal(sell.netProceedsSol,0.08955);
   assert.equal(calls[0].amount,"100000000");
   assert.equal(calls[1].amount,"2500000000");
 });
