@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
 import { classifyDeliveryResult, isCurrentDeliveryAttempt, isLeaseCurrent, isLeaseExpired, parseAgentVote, validateAgentRoster } from "./openbot-safety.js";
 import { evaluateRiskState } from "./risk.js";
-import { commitPaperTradePlan, preparePaperTrade } from "./paper-trade-safety.js";
+import { commitPaperExitPlan, commitPaperTradePlan, preparePaperExit, preparePaperTrade } from "./paper-trade-safety.js";
 import { createMarketData } from "./market-data.js";
 import { mountMarketDataRoutes } from "./market-data-routes.js";
 import { buildOpenBotHealth } from "./openbot-health.js";
@@ -919,55 +919,29 @@ function executePaperTrade(token, source = "analysis") {
 
 
 function executePaperExit(position, requestedQty, source = "manual") {
-  const pos = db.positions.find(p => p.id === position.id && p.status === "open");
-  if (!pos) return { ok:false, status:"blocked", reason:"Open position no longer exists" };
-  const qty = num(requestedQty, -1);
-  if (!(qty > 0) || qty > num(pos.qty) + 1e-12) {
-    return { ok:false, status:"blocked", reason:"Exit quantity is invalid" };
-  }
-  const token = findToken(pos.mint);
-  const marketPrice = num(token?.priceSol);
-  if (!(marketPrice > 0)) return { ok:false, status:"blocked", reason:"No fresh SOL-denominated market price available" };
+  const current = db.positions.find(p => p.id === position.id && p.status === "open");
+  if (!current) return { ok:false, status:"blocked", reason:"Open position no longer exists" };
+  const plan = preparePaperExit({ position:current, requestedQty, source, tokens:freshTokens(), now:Date.now() });
+  if (!plan.ok) return { ok:false, status:"blocked", reason:plan.reason };
 
-  const slippageRate = 0.005;
-  const feeRate = 0.0025;
-  const exitPrice = marketPrice * (1 - slippageRate);
-  const gross = qty * exitPrice;
-  const fee = gross * feeRate;
-  const proceeds = gross - fee;
-  const allocatedEntry = num(pos.sol_invested) * (qty / (num(pos.original_qty) || num(pos.qty)));
-  const realized = proceeds - allocatedEntry;
-  const slippageCost = qty * (marketPrice - exitPrice);
-
-  pos.qty = round(Math.max(0, num(pos.qty) - qty));
-  pos.exit_qty = round(num(pos.exit_qty) + qty);
-  pos.realized_pnl = round(num(pos.realized_pnl) + realized);
-  pos.exit_price = exitPrice;
-  pos.exit_fee = round(num(pos.exit_fee) + fee);
-  pos.updated_at = now();
-  if (pos.qty <= 1e-12) {
-    pos.qty = 0;
-    pos.status = "closed";
-    pos.closed_at = now();
+  try {
+    const nextDb = commitPaperExitPlan({ currentState:db, plan, persist:persistDbState });
+    db = nextDb;
+  } catch (error) {
+    console.error("Paper exit persistence failed; in-memory portfolio was not changed:", error.message);
+    return { ok:false, status:"blocked", reason:"Paper exit was not committed because portfolio state could not be persisted" };
   }
 
-  db.portfolio_config.balance = round(db.portfolio_config.balance + proceeds);
-  addLedger("paper_sell", proceeds, {
-    positionId:pos.id, mint:pos.mint, qty, price:exitPrice, fee,
-    realizedPnl:realized, slippageCost:round(slippageCost), source
-  });
-  saveDb();
-  recordEvent(pos.status === "closed" ? "paper_position_closed" : "paper_position_reduced", {
-    positionId:pos.id, mint:pos.mint, qty, proceeds, realizedPnl:realized, source
-  });
-  createSnapshot();
-  broadcast({ type:"position_update", payload:{ position:publicPosition(pos), action:"close_or_reduce", source }, timestamp:now() });
-  broadcastPnLUpdate();
-  return {
-    ok:true, positionId:pos.id, qty, exitPrice, proceeds, fee,
-    realizedPnl:round(realized), remainingQty:pos.qty, status:pos.status,
-    balance:db.portfolio_config.balance, source
+  try { createSnapshot(); }
+  catch (error) { console.warn("Paper exit committed, but snapshot creation failed:", error.message); }
+  const result = {
+    ok:true, positionId:plan.position.id, qty:plan.ledgerEntry.reference.qty, exitPrice:plan.fill.executionPriceSol,
+    proceeds:plan.proceeds, fee:plan.fill.feeSol, realizedPnl:plan.realizedPnl, remainingQty:plan.position.qty,
+    status:plan.position.status, balance:db.portfolio_config.balance, source, execution:plan.fill,
   };
+  broadcast({ type:"position_update", payload:{ position:publicPosition(plan.position), action:"close_or_reduce", source }, timestamp:now() });
+  broadcastPnLUpdate();
+  return result;
 }
 
 function evaluateRiskExits() {
