@@ -208,3 +208,37 @@ test("atomic entry commit rejects a RugCheck report that expires during quote pr
   const state={portfolio_config:{...portfolio},positions:[],ledger:[],events:[],tokens:[token]};
   assert.throws(()=>commitPaperTradePlan({currentState:state,plan,persist:()=>{},eventId:"security-expired",createdAt:new Date(NOW).toISOString(),now:NOW+11*60*1000}),/RugCheck security gate.*stale/i);
 });
+
+
+test("atomic exit rejects tampered quantities, proceeds, realized P&L and event payload", () => {
+  const cases = [
+    plan => { plan.position.qty += 1; },
+    plan => { plan.proceeds += 1; },
+    plan => { plan.position.realized_pnl += 1; },
+    plan => { plan.event.payload.qty += 1; },
+  ];
+  for (const tamper of cases) {
+    const plan = preparePaperExit({ position, requestedQty:50, tokens:[token], now:NOW });
+    tamper(plan);
+    const state = { portfolio_config:{ balance:5 }, positions:[structuredClone(position)], ledger:[], events:[] };
+    assert.throws(() => commitPaperExitPlan({ currentState:state, plan, persist:() => {} }), /inconsistent/i);
+    assert.equal(state.positions[0].qty,100);
+    assert.equal(state.ledger.length,0);
+  }
+});
+
+test("atomic exit rejects a non-finite resulting balance before persistence", () => {
+  const plan = preparePaperExit({ position, requestedQty:50, tokens:[token], now:NOW });
+  const state = { portfolio_config:{ balance:Number.MAX_VALUE }, positions:[structuredClone(position)], ledger:[], events:[] };
+  let persisted=false;
+  assert.throws(() => commitPaperExitPlan({ currentState:state, plan, persist:() => { persisted=true; } }), /inconsistent/i);
+  assert.equal(persisted,false);
+});
+
+test("Jupiter exit plan records valid quote accounting without relying on entry security scope", () => {
+  const fill={accepted:true,side:"sell",model:"jupiter_swap_v2_quote",quantity:50,executionPriceSol:0.0099,
+    netProceedsSol:0.495,feeSol:null,quoteOnly:true};
+  const plan=preparePaperExit({position,requestedQty:50,tokens:[token],executionFill:fill,now:NOW});
+  assert.equal(plan.ok,true);
+  assert.equal(plan.ledgerEntry.reference.executionModel,"jupiter_swap_v2_quote");
+});
