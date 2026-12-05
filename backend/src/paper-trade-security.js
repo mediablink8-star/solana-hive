@@ -7,7 +7,7 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
   if (report?.mint !== mint) blockedReasons.push("RugCheck report mint does not match the candidate");
   const checkedAt = Date.parse(report?.checkedAt || "");
   if (!Number.isFinite(checkedAt) || checkedAt > now + 30000 || now - checkedAt > maxAgeMs) {
-    blockedReasons.push("RugCheck report is missing, future-dated, or older than 10 minutes");
+    blockedReasons.push("RugCheck report is missing, future-dated, or older than 2 minutes");
   }
   if (report?.mintAuthorityDisabled !== true) blockedReasons.push("Mint authority is enabled or could not be verified as disabled");
   if (report?.freezeAuthorityDisabled !== true) blockedReasons.push("Freeze authority is enabled or could not be verified as disabled");
