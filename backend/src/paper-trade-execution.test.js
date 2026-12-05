@@ -76,7 +76,7 @@ test("exit commit rejects a position whose risk accounting changed after plannin
 
 test("entry commit is atomic when persistence fails", () => {
   const plan = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, now:NOW, id:20 });
-  const state = { portfolio_config:{ balance:portfolio.balance }, positions:[], ledger:[], events:[] };
+  const state = { portfolio_config:{ ...portfolio }, positions:[], ledger:[], events:[] };
   const before = structuredClone(state);
   assert.throws(() => commitPaperTradePlan({ currentState:state, plan, persist:() => { throw new Error("disk full"); }, eventId:"event-1", createdAt:new Date(NOW).toISOString() }),/disk full/);
   assert.deepEqual(state,before);
@@ -84,7 +84,7 @@ test("entry commit is atomic when persistence fails", () => {
 
 test("entry commit rejects stale plans after balance changes", () => {
   const plan = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, now:NOW, id:21 });
-  const state = { portfolio_config:{ balance:portfolio.balance - 0.5 }, positions:[], ledger:[], events:[] };
+  const state = { portfolio_config:{ ...portfolio, balance:portfolio.balance - 0.5 }, positions:[], ledger:[], events:[] };
   assert.throws(() => commitPaperTradePlan({ currentState:state, plan, persist:() => {}, eventId:"event-2", createdAt:new Date(NOW).toISOString() }),/balance changed/i);
 });
 
@@ -93,5 +93,5 @@ test("entry commit prevents duplicate open positions from concurrent plans", () 
   const planB = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, now:NOW, id:23 });
   const state = { portfolio_config:{ balance:portfolio.balance }, positions:[], ledger:[], events:[] };
   const next = commitPaperTradePlan({ currentState:state, plan:planA, persist:() => {}, eventId:"event-3", createdAt:new Date(NOW).toISOString() });
-  assert.throws(() => commitPaperTradePlan({ currentState:next, plan:planB, persist:() => {}, eventId:"event-4", createdAt:new Date(NOW).toISOString() }),/balance changed|already exists/i);
+  assert.throws(() => commitPaperTradePlan({ currentState:next, plan:planB, persist:() => {}, eventId:"event-4", createdAt:new Date(NOW).toISOString() }),/balance changed|already exists|open portfolio positions changed/i);
 });
