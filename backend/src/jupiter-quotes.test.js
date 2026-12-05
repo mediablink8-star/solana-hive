@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createJupiterQuoteProvider, createTokenDecimalsProvider, createPaperExecutionService, quoteToPaperFill, WRAPPED_SOL_MINT, JupiterQuoteError } from "./jupiter-quotes.js";
 
-const MINT = "TokenMint111111111111111111111111111111111111";
+const MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
 test("requests a Jupiter v2 quote without a taker or transaction execution", async () => {
   let request;
@@ -47,7 +47,7 @@ test("maps buy quote atomic output into human token quantity and SOL execution p
   assert.equal(fill.quantity,2500);
   assert.equal(fill.executionPriceSol,0.00004);
   assert.equal(fill.feeSol,null);
-  assert.equal(fill.feeAccounting,"included_in_jupiter_quote");
+  assert.equal(fill.feeAccounting,"route_fees_in_quote; network_fees_excluded");
   assert.equal(fill.model,"jupiter_swap_v2_quote");
 });
 
