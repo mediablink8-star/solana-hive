@@ -889,7 +889,7 @@ async function executePaperTrade(token, source = "analysis") {
   });
   if (!plan.ok) return reject(plan.reason, plan.risk);
   try {
-    db = commitPaperTradePlan({ currentState:db, plan, eventId:crypto.randomUUID(), createdAt:now(), persist:persistDbState });
+    db = commitPaperTradePlan({ currentState:db, plan, eventId:crypto.randomUUID(), createdAt:now(), now:Date.now(), persist:persistDbState });
   } catch (error) {
     console.error("Paper trade persistence failed; in-memory portfolio was not changed:", error.message);
     return reject("Paper trade was not opened because the portfolio state could not be persisted");
