@@ -61,3 +61,20 @@ test("does not let one locked pool hide another reported unlocked market",()=>{
   assert.equal(result.ok,false);
   assert.ok(result.blockedReasons.some(reason=>/at least one reported market/.test(reason)));
 });
+
+
+test("fails closed when insider-network analysis or token-extension evidence is missing",()=>{
+  const missingInsiders=safeReport();
+  delete missingInsiders.insiderNetworksDetected;
+  assert.ok(evaluatePaperTradeSecurity(missingInsiders,{mint:MINT,now:NOW}).blockedReasons.some(reason=>/Insider-network analysis/.test(reason)));
+  const missingExtensions=safeReport();
+  delete missingExtensions.tokenExtensions;
+  assert.ok(evaluatePaperTradeSecurity(missingExtensions,{mint:MINT,now:NOW}).blockedReasons.some(reason=>/extension analysis/.test(reason)));
+});
+
+test("rejects out-of-range holder concentration and LP lock percentages",()=>{
+  const holders=safeReport(); holders.topHoldersPercentage=101;
+  assert.ok(evaluatePaperTradeSecurity(holders,{mint:MINT,now:NOW}).blockedReasons.some(reason=>/Top-holder/.test(reason)));
+  const lp=safeReport(); lp.markets=[{lpLockedPct:120}];
+  assert.ok(evaluatePaperTradeSecurity(lp,{mint:MINT,now:NOW}).blockedReasons.some(reason=>/Liquidity-pool/.test(reason)));
+});
