@@ -42,7 +42,7 @@ Paper entries are deliberately disabled unless all of the following are true:
 
 - `API_SECRET` is configured with at least 32 characters. The API gate protects dashboard routes; OpenBot relay routes additionally require `OPENBOT_RELAY_KEY`.
 - `SOLANA_HIVE_PERSISTENT_STORAGE_CONFIRMED=true` is set only after verifying that `DATA_DIR` is mounted on storage that survives process restarts and redeploys. The backend also runs a write probe, but a write probe alone cannot prove persistence.
-- `SOLANA_RPC_URL` points to a Solana mainnet RPC endpoint. If omitted, the public mainnet endpoint is used. Mint decimals are fetched with `getTokenSupply` and cached; unknown decimals block execution.
+- `SOLANA_RPC_URL` points to a Solana mainnet RPC endpoint. If omitted, the public mainnet endpoint is used. Mint decimals are fetched with `getTokenSupply` and cached; unknown decimals block execution. Tokens above 9 decimals are currently rejected because the paper portfolio stores token quantities at 9-decimal precision.
 - Jupiter Swap API v2 quote access is available. `JUPITER_API_KEY` is optional, but a provider key is recommended for higher throughput. The quote adapter throttles keyless calls to one every two seconds and keyed calls to one every second.
 
 The paper executor requests Jupiter `/swap/v2/order` quotes without a wallet `taker`. It never signs or submits a transaction. Entries and exits fail closed if the quote is unavailable, older than 15 seconds, mismatched to the requested mint/amount, or more than 5.5% adverse to the fresh market reference. There is no fallback to the older linear-liquidity estimate in the production entry/exit path.
