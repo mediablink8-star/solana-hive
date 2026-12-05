@@ -10,7 +10,7 @@ const baseLedger=[
 ];
 
 test("reports reconciled paper ledger and quote-based validation progress",()=>{
-  const report=buildPaperValidationReport({portfolio:{balance:4.5},positions:[basePosition],ledger:baseLedger,events:[],now:NOW});
+  const report=buildPaperValidationReport({portfolio:{balance:4.5},positions:[basePosition],ledger:baseLedger,events:[],now:NOW,minimumQuoteFills:2});
   assert.equal(report.ledgerIntegrity.ok,true);
   assert.equal(report.validationStatus,"review_ready");
   assert.equal(report.validationProgress.quoteFills,2);
