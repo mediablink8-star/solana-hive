@@ -68,6 +68,7 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
       insiderNetworksDetected:Number.isFinite(insiderCount) ? insiderCount : null,
       highRiskFindings:highRisk.map(risk => String(risk.name || "unnamed risk")),
       tokenExtensions:extensions,
+      tokenExtensionsKnown:report?.tokenExtensionsKnown ?? Array.isArray(report?.tokenExtensions),
     },
   };
 }
