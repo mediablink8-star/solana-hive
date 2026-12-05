@@ -41,6 +41,7 @@ jobs:
           node --check backend/src/api-auth.js
           node --check backend/src/jupiter-quotes.js
           node --check backend/src/paper-trade-security.js
+          node --check backend/src/paper-validation.js
           node --check backend/src/risk.js
           node --check backend/src/paper-trade-safety.js
 
