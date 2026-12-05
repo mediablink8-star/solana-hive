@@ -80,7 +80,7 @@ export function createJupiterQuoteProvider({ fetchImpl = globalThis.fetch, apiKe
     if (typeof inputMint !== "string" || !inputMint || typeof outputMint !== "string" || !outputMint || inputMint === outputMint) {
       throw new JupiterQuoteError("invalid_quote_mints", 400);
     }
-    if (!/^\\d+$/.test(String(amount)) || !positive(amount) || !Number.isSafeInteger(Number(amount))) {
+    if (!/^\d+$/.test(String(amount)) || !positive(amount) || !Number.isSafeInteger(Number(amount))) {
       throw new JupiterQuoteError("invalid_quote_amount", 400);
     }
     const task = queue.then(async () => {
