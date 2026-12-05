@@ -196,3 +196,15 @@ test("quote-based entry planner and atomic commit both require RugCheck approval
   const state={portfolio_config:{...portfolio},positions:[],ledger:[],events:[],tokens:[token]};
   assert.throws(()=>commitPaperTradePlan({currentState:state,plan:tampered,persist:()=>{},eventId:"security-bypass",createdAt:new Date(NOW).toISOString(),now:NOW}),/RugCheck security gate/i);
 });
+
+
+test("atomic entry commit rejects a RugCheck report that expires during quote preparation", () => {
+  const baseline=preparePaperTrade({token,source:"openbot-all-agent-consensus",portfolio,positions:[],ledger:[],tokens:[token],storageConfirmed:true,now:NOW,id:80});
+  const price=token.priceSol*1.005;
+  const quoteFill={...baseline.risk.execution,model:"jupiter_swap_v2_quote",executionPriceSol:price,
+    quantity:baseline.amount/price,grossSol:baseline.amount,feeSol:null,quoteOnly:true};
+  const plan=preparePaperTrade({token,source:"openbot-all-agent-consensus",portfolio,positions:[],ledger:[],tokens:[token],storageConfirmed:true,
+    executionFill:quoteFill,securityGate,now:NOW,id:81});
+  const state={portfolio_config:{...portfolio},positions:[],ledger:[],events:[],tokens:[token]};
+  assert.throws(()=>commitPaperTradePlan({currentState:state,plan,persist:()=>{},eventId:"security-expired",createdAt:new Date(NOW).toISOString(),now:NOW+11*60*1000}),/RugCheck security gate.*stale/i);
+});
