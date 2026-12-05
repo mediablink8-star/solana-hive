@@ -55,6 +55,7 @@ export function buildPaperValidationReport({
 
   const blockedEvents = events.filter(event => event.type === "paper_trade_blocked" || event.type === "paper_exit_blocked");
   const reasons = blockedEvents.map(eventReason).filter(Boolean);
+  const consensusSecurityVetoes = events.filter(event => event.type === "openbot_decision_cycle_completed" && event.payload?.securityGate?.ok === false).length;
   const countReason = pattern => reasons.filter(reason => pattern.test(reason)).length;
   const slippageValues = quoteFills.filter(entry => entry.reference?.simulatedSlippageBps !== null && entry.reference?.simulatedSlippageBps !== undefined)
     .map(entry => numeric(entry.reference.simulatedSlippageBps, NaN)).filter(Number.isFinite);
@@ -93,7 +94,7 @@ export function buildPaperValidationReport({
     blocked:{
       entries:events.filter(event=>event.type==="paper_trade_blocked").length,
       exits:events.filter(event=>event.type==="paper_exit_blocked").length,
-      rugCheckVetoes:countReason(/RugCheck security gate/i),
+      rugCheckVetoes:countReason(/RugCheck security gate/i) + consensusSecurityVetoes,
       quoteFailures:countReason(/Jupiter/i),
       staleDataBlocks:countReason(/stale|fresh market data/i),
       killSwitchBlocks:countReason(/kill switch|paused/i),
