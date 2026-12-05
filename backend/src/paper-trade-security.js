@@ -18,7 +18,7 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
     ? report.markets.map(market => Number(market?.lpLockedPct)).filter(Number.isFinite)
     : [];
   if (!lpLocks.length || lpLocks.some(value => value < 0 || value > 100)) blockedReasons.push("Liquidity-pool lock status could not be verified");
-  else if (Math.max(...lpLocks) < 50) blockedReasons.push("No reported market has at least 50% of LP tokens locked");
+  else if (Math.min(...lpLocks) < 50) blockedReasons.push("At least one reported market has less than 50% of LP tokens locked");
   const insiderCount = report?.insiderNetworksDetected === null || report?.insiderNetworksDetected === undefined || report?.insiderNetworksDetected === "" ? NaN : Number(report.insiderNetworksDetected);
   if (!Number.isFinite(insiderCount) || insiderCount < 0) blockedReasons.push("Insider-network analysis could not be verified");
   else if (insiderCount > 0) blockedReasons.push("RugCheck detected insider wallet networks");
@@ -38,7 +38,7 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
       mintAuthorityDisabled:report?.mintAuthorityDisabled ?? null,
       freezeAuthorityDisabled:report?.freezeAuthorityDisabled ?? null,
       topHoldersPercentage:Number.isFinite(holders) ? holders : null,
-      maxLpLockedPct:lpLocks.length ? Math.max(...lpLocks) : null,
+      minLpLockedPct:lpLocks.length ? Math.min(...lpLocks) : null,
       insiderNetworksDetected:Number.isFinite(insiderCount) ? insiderCount : null,
       highRiskFindings:highRisk.map(risk => String(risk.name || "unnamed risk")),
       tokenExtensions:extensions,
