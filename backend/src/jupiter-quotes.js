@@ -71,7 +71,7 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
   const proceeds = Number(simulatedOutput) / LAMPORTS_PER_SOL;
   if (!positive(proceeds)) return { accepted:false, reason:"Jupiter quote produced invalid SOL proceeds" };
   return { accepted:true, side, quantity:Number(quantity), executionPriceSol:proceeds / Number(quantity),
-    grossSol:null, netProceedsSol:proceeds, feeSol:null, feeAccounting:"included_in_jupiter_quote", quoteInputAtomic:String(quote.inAmount),
+    grossSol:null, netProceedsSol:proceeds, feeSol:null, feeAccounting:"route_fees_in_quote; 50bps_slippage_simulated; network_fees_excluded", simulatedSlippageBps:SIMULATED_SLIPPAGE_BPS, simulatedOutputAtomic:String(simulatedOutput), quoteInputAtomic:String(quote.inAmount),
     quoteOutputAtomic:String(quote.outAmount), quoteFeeBps:Number.isFinite(Number(quote.feeBps)) ? Number(quote.feeBps) : null,
     priceImpact:quote.priceImpact ?? quote.priceImpactPct ?? null, router:quote.router || "unknown",
     model:"jupiter_swap_v2_quote", quoteOnly:true, quoteSource:quote.source || "Jupiter Swap API v2", quotedAt:quote.quotedAt || null, quoteId:quote.requestId || quote.quoteId || null, disclaimer:"A live route quote, not a guaranteed fill; no transaction is signed or submitted." };
