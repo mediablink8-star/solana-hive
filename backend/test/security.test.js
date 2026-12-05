@@ -51,5 +51,7 @@ test("distinguishes classic SPL tokens from unknown Token-2022 extension data",(
   const classic=normalizeRugCheckReport({mint:"mint-classic",tokenProgram:"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",token:{}});
   const token2022=normalizeRugCheckReport({mint:"mint-2022",tokenProgram:"TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",token:{}});
   assert.deepEqual(classic.tokenExtensions,[]);
-  assert.equal(token2022.tokenExtensions,null);
+  assert.deepEqual(token2022.tokenExtensions,[]);
+  assert.equal(token2022.tokenExtensionsKnown,false);
+  assert.equal(classic.tokenExtensionsKnown,true);
 });
