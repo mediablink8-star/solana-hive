@@ -1952,11 +1952,11 @@ body {
 }
 @keyframes hive-page-enter{
   from{opacity:0;transform:translate3d(0,9px,0)}
-  to{opacity:1;transform:translate3d(0,0,0)}
+  to{opacity:1;transform:none}
 }
 @keyframes hive-card-enter{
   from{opacity:0;transform:translate3d(0,12px,0);filter:blur(2px)}
-  to{opacity:1;transform:translate3d(0,0,0);filter:blur(0)}
+  to{opacity:1;transform:none;filter:none}
 }
 .hive-page-content>header,
 .hive-page-content>div:first-child,
