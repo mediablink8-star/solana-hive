@@ -59,7 +59,7 @@ test("does not let one locked pool hide another reported unlocked market",()=>{
   report.markets=[{lpLockedPct:100},{lpLockedPct:0}];
   const result=evaluatePaperTradeSecurity(report,{mint:MINT,now:NOW});
   assert.equal(result.ok,false);
-  assert.ok(result.blockedReasons.some(reason=>/at least one reported market/.test(reason)));
+  assert.ok(result.blockedReasons.some(reason=>/at least one reported market/i.test(reason)));
 });
 
 
