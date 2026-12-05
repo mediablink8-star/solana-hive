@@ -1,7 +1,7 @@
 const HIGH_RISK_LEVELS = new Set(["high","critical","danger","dangerous","severe","very high"]);
 const BLOCKED_EXTENSIONS = new Set(["permanentDelegate","transferHook","transferFeeConfig","nonTransferable"]);
 
-export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), maxAgeMs = 10 * 60 * 1000 } = {}) {
+export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), maxAgeMs = 2 * 60 * 1000 } = {}) {
   const blockedReasons = [];
   if (!report || report.status !== "ok") blockedReasons.push("RugCheck report is unavailable or stale");
   if (report?.mint !== mint) blockedReasons.push("RugCheck report mint does not match the candidate");
