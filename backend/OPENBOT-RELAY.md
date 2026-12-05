@@ -52,3 +52,7 @@ Jupiter route output reflects route-level swap fees; the simulator additionally 
 ### RugCheck entry security gate
 
 Before a quote-based entry can be planned or committed, the backend independently requires a fresh RugCheck report (maximum age 2 minutes) matching the exact mint. It blocks entries if mint or freeze authority is enabled or unknown, top-ten holder concentration is unknown or at least 70%, the normalized risk score is unavailable or at least 70, LP lock coverage is missing/incomplete or any reported market has less than 50% LP locked, insider networks are detected, RugCheck reports a high-severity risk, or the mint has a privileged/restrictive Token-2022 extension (permanent delegate, transfer hook, transfer-fee config, or non-transferable). Missing provider data is a rejection, not a pass. The security evidence and check timestamp are stored with the paper position and ledger entry.
+
+### Paper validation endpoint
+
+The authenticated `GET /paper-validation` endpoint reports quote-based versus legacy fills, simulated slippage, blocked-entry/exit categories, realized paper P&L, and per-position ledger reconciliation. It reports `review_ready` only after at least 30 quote-based fills spanning at least 7 days with a clean ledger; mismatches produce `blocked_integrity`. This is a measurement gate, not permission to enable live trading.
