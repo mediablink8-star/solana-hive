@@ -2035,7 +2035,7 @@ body {
 .hive-page-content :is(button,a,[role=button]){
   touch-action:manipulation;
 }
-.hive-page-content .hive-live-dot{
+.hive-page-content .hive-live-dot:not(.is-waiting){
   animation:hive-status-breathe 2.8s ease-in-out infinite;
 }
 @keyframes hive-status-breathe{
