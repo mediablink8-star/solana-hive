@@ -95,3 +95,47 @@ test("entry commit prevents duplicate open positions from concurrent plans", () 
   const next = commitPaperTradePlan({ currentState:state, plan:planA, persist:() => {}, eventId:"event-3", createdAt:new Date(NOW).toISOString() });
   assert.throws(() => commitPaperTradePlan({ currentState:next, plan:planB, persist:() => {}, eventId:"event-4", createdAt:new Date(NOW).toISOString() }),/balance changed|already exists|open portfolio positions changed/i);
 });
+
+
+test("quote-based entries reject adverse execution deviation above 5.5 percent", () => {
+  const baseline = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, now:NOW, id:40 });
+  const price = token.priceSol * 1.06;
+  const quoteFill = { ...baseline.risk.execution, model:"jupiter_swap_v2_quote", executionPriceSol:price,
+    quantity:baseline.amount / price, grossSol:baseline.amount, feeSol:null, quoteOnly:true };
+  const plan = preparePaperTrade({ token, source:"openbot-all-agent-consensus", portfolio, positions:[], ledger:[], tokens:[token], storageConfirmed:true, executionFill:quoteFill, now:NOW, id:41 });
+  assert.equal(plan.ok,false);
+  assert.match(plan.reason,/deviates more than 5.5%/i);
+});
+
+test("quote-based exits reject adverse execution deviation above 5.5 percent", () => {
+  const price = token.priceSol * 0.94;
+  const quoteFill = { accepted:true, side:"sell", model:"jupiter_swap_v2_quote", quantity:50,
+    executionPriceSol:price, netProceedsSol:50*price, feeSol:null, quoteOnly:true };
+  const plan = preparePaperExit({ position, requestedQty:50, tokens:[token], executionFill:quoteFill, now:NOW });
+  assert.equal(plan.ok,false);
+  assert.match(plan.reason,/deviates more than 5.5%/i);
+});
+
+test("risk-exit metadata is committed atomically with the partial exit", () => {
+  const plan = preparePaperExit({ position, requestedQty:50, tokens:[token], positionUpdates:{tp1_hit:true,peak_price:0.012}, now:NOW });
+  assert.equal(plan.ok,true);
+  assert.equal(plan.position.tp1_hit,true);
+  assert.equal(plan.position.peak_price,0.012);
+  const state = { portfolio_config:{balance:5}, positions:[structuredClone(position)], ledger:[], events:[] };
+  const next = commitPaperExitPlan({currentState:state,plan,persist:()=>{}});
+  assert.equal(next.positions[0].tp1_hit,true);
+  assert.equal(next.positions[0].peak_price,0.012);
+  assert.equal(next.events[0].type,"paper_position_reduced");
+});
+
+test("exit commit rejects a risk metadata change while the quote is pending", () => {
+  const plan = preparePaperExit({position,requestedQty:50,tokens:[token],now:NOW});
+  const state = {portfolio_config:{balance:5},positions:[{...structuredClone(position),tp1_hit:true}],ledger:[],events:[]};
+  assert.throws(()=>commitPaperExitPlan({currentState:state,plan,persist:()=>{}}),/changed before exit/i);
+});
+
+test("entry commit refuses to proceed if kill switch activates during quote preparation", () => {
+  const plan = preparePaperTrade({token,source:"openbot-all-agent-consensus",portfolio,positions:[],ledger:[],tokens:[token],storageConfirmed:true,now:NOW,id:42});
+  const state = {portfolio_config:{...portfolio,trading_paused:true},positions:[],ledger:[],events:[]};
+  assert.throws(()=>commitPaperTradePlan({currentState:state,plan,persist:()=>{},eventId:"event-kill",createdAt:new Date(NOW).toISOString()}),/paused/i);
+});
