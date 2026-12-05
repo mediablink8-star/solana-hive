@@ -39,8 +39,10 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
     blockedReasons.push("RugCheck normalized risk score is 70 or higher");
   }
 
-  const insiderValue = report?.insiderNetworksDetected ?? report?.insiderNetworkCount;
-  const insiderCount = insiderValue === null || insiderValue === undefined || insiderValue === "" ? NaN : Number(insiderValue);
+  const insiderCounts = [report?.insiderNetworksDetected, report?.insiderNetworkCount]
+    .filter(value => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)))
+    .map(Number);
+  const insiderCount = insiderCounts.length ? Math.max(...insiderCounts) : NaN;
   if (!Number.isFinite(insiderCount) || insiderCount < 0) blockedReasons.push("Insider-network analysis could not be verified");
   else if (insiderCount > 0) blockedReasons.push("RugCheck detected insider wallet networks");
 
