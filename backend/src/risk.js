@@ -91,7 +91,7 @@ export function sizePaperTrade({ requested, portfolio = {}, positions = [], ledg
   const initialBalance = Math.max(0, number(portfolio.initial_balance, 1));
   const balance = Math.max(0, number(portfolio.balance));
   const stopLossPct = Math.max(0.01, Math.min(0.95, number(portfolio.stop_loss, 0.15)));
-  // Reserve for both sides: 5% max impact + 0.5% base slippage + 0.25% fee each way.
+  // Conservative reserve: up to 5.5% adverse quote/mark deviation plus a 0.25% fee buffer per side; network fees are not modeled.
   const effectiveLossPct = stopLossPct + 0.115;
   const riskSizedAmount = state.maxRiskPerTrade / effectiveLossPct;
   const exposureRemaining = Math.max(0, state.maxExposure - state.openExposure);
