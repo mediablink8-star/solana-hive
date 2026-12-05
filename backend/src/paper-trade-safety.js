@@ -69,7 +69,10 @@ export function preparePaperExit({ position, requestedQty, source = "manual", to
     if (!Number.isFinite(adverseDeviation) || adverseDeviation > 0.055) return reject("Jupiter exit quote deviates more than 5.5% below the fresh market reference");
   }
   if (!positionUpdates || typeof positionUpdates !== "object" || Array.isArray(positionUpdates)
-    || Object.keys(positionUpdates).some(key => !["exit_reason","tp1_hit","peak_price"].includes(key))) return reject("Paper exit metadata update is invalid");
+    || Object.keys(positionUpdates).some(key => !["exit_reason","tp1_hit","peak_price"].includes(key))
+    || (Object.hasOwn(positionUpdates,"tp1_hit") && typeof positionUpdates.tp1_hit !== "boolean")
+    || (Object.hasOwn(positionUpdates,"peak_price") && !(number(positionUpdates.peak_price) > 0))
+    || (Object.hasOwn(positionUpdates,"exit_reason") && (typeof positionUpdates.exit_reason !== "string" || !["stop_loss","take_profit","trailing_stop","breakeven_stop"].includes(positionUpdates.exit_reason)))) return reject("Paper exit metadata update is invalid");
   const proceeds = fill.netProceedsSol;
   const originalQty = Math.max(number(position.original_qty, currentQty), 1e-12);
   const allocatedEntry = number(position.sol_invested) * (qty / originalQty);
@@ -124,6 +127,7 @@ export function commitPaperTradePlan({ currentState, plan, persist, eventId, cre
   if (!revalidatedRisk.canOpenTrade || revalidatedRisk.amount + 1e-9 < plan.amount) throw new Error("Risk controls changed while the Jupiter quote was pending; entry was rejected");
   if (currentState.positions.some(item => item.id === plan.position.id)) throw new Error("Paper position ID already exists");
   if (currentState.ledger.some(item => item.id === plan.ledgerEntry.id)) throw new Error("Paper ledger entry ID already exists");
+  if ((currentState.events || []).some(item => item.id === eventId)) throw new Error("Paper entry event ID already exists");
   const nextState = structuredClone(currentState);
   nextState.portfolio_config.balance = plan.newBalance;
   nextState.positions.push(plan.position);
