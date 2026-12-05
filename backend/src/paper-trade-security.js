@@ -18,7 +18,7 @@ export function evaluatePaperTradeSecurity(report, { mint, now = Date.now(), max
   else if (holders >= 70) blockedReasons.push("Top ten holders control at least 70% of supply");
 
   const marketValues = Array.isArray(report?.markets) ? report.markets.map(market => market?.lpLockedPct) : [];
-  const lpMarketUnknown = marketValues.some(value => value === null || value === undefined || value === "");
+  const lpMarketUnknown = marketValues.some(value => value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100);
   const lpLocks = marketValues.filter(value => value !== null && value !== undefined && value !== "").map(Number).filter(Number.isFinite);
   const overallLpLocked = report?.lpLockedPct === null || report?.lpLockedPct === undefined || report?.lpLockedPct === ""
     ? NaN : Number(report.lpLockedPct);
