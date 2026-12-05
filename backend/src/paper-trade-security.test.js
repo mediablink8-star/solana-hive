@@ -6,7 +6,7 @@ const NOW=Date.parse("2026-12-05T12:00:00.000Z");
 const MINT="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const safeReport=()=>({
   status:"ok",source:"RugCheck",mint:MINT,checkedAt:new Date(NOW).toISOString(),
-  mintAuthorityDisabled:true,freezeAuthorityDisabled:true,topHoldersPercentage:32,
+  mintAuthorityDisabled:true,freezeAuthorityDisabled:true,topHoldersPercentage:32,normalizedScore:20,lpLockedPct:85,
   insiderNetworksDetected:0,tokenExtensions:[],risks:[],markets:[{lpLockedPct:85}],
 });
 
@@ -77,4 +77,19 @@ test("rejects out-of-range holder concentration and LP lock percentages",()=>{
   assert.ok(evaluatePaperTradeSecurity(holders,{mint:MINT,now:NOW}).blockedReasons.some(reason=>/Top-holder/.test(reason)));
   const lp=safeReport(); lp.markets=[{lpLockedPct:120}];
   assert.ok(evaluatePaperTradeSecurity(lp,{mint:MINT,now:NOW}).blockedReasons.some(reason=>/Liquidity-pool/.test(reason)));
+});
+
+
+test("blocks unknown or high normalized RugCheck risk scores",()=>{
+  const unknown=safeReport(); unknown.normalizedScore=null;
+  assert.ok(evaluatePaperTradeSecurity(unknown,{mint:MINT,now:NOW}).blockedReasons.some(reason=>/score is unavailable/.test(reason)));
+  const high=safeReport(); high.normalizedScore=70;
+  assert.ok(evaluatePaperTradeSecurity(high,{mint:MINT,now:NOW}).blockedReasons.some(reason=>/70 or higher/.test(reason)));
+});
+
+test("blocks incomplete LP market coverage even when the overall lock percentage looks acceptable",()=>{
+  const report=safeReport(); report.markets=[{lpLockedPct:85},{}];
+  const result=evaluatePaperTradeSecurity(report,{mint:MINT,now:NOW});
+  assert.equal(result.ok,false);
+  assert.ok(result.blockedReasons.some(reason=>/coverage is incomplete/.test(reason)));
 });
