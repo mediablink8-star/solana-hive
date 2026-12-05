@@ -229,6 +229,9 @@ test("atomic exit rejects tampered quantities, proceeds, realized P&L and event 
 
 test("atomic exit rejects a non-finite resulting balance before persistence", () => {
   const plan = preparePaperExit({ position, requestedQty:50, tokens:[token], now:NOW });
+  plan.proceeds = Number.MAX_VALUE;
+  plan.ledgerEntry.amount = Number.MAX_VALUE;
+  plan.event.payload.proceeds = Number.MAX_VALUE;
   const state = { portfolio_config:{ balance:Number.MAX_VALUE }, positions:[structuredClone(position)], ledger:[], events:[] };
   let persisted=false;
   assert.throws(() => commitPaperExitPlan({ currentState:state, plan, persist:() => { persisted=true; } }), /inconsistent/i);
