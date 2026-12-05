@@ -377,6 +377,7 @@ function selectSharedAgentCycleToken(tokens) {
 // cycles are deliberately not used to create trade decisions.
 let openBotAutoRunInterval = null;
 function startAgentAutoRun(agentId) {
+  if (db.portfolio_config.trading_paused === true || !durableStorageConfirmed) return false;
   if (!db.agents.some(agent => agent.id === agentId)) return false;
   if (!process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32 || !openBotRelayConnected()) return false;
   if (Date.parse(db.openbot_relay.rateLimitedUntil || "") > Date.now()) return false;
@@ -1308,6 +1309,8 @@ async function buildEnrichedCandidate(token) {
   };
 }
 async function startOpenBotDecisionCycle(mint) {
+  if (!durableStorageConfirmed) throw Object.assign(new Error("Persistent storage is not confirmed; paper decision cycles are disabled."), { status:503 });
+  if (db.portfolio_config.trading_paused === true) throw Object.assign(new Error("Paper trading is paused by the kill switch."), { status:423 });
   if (!process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32) throw Object.assign(new Error("OpenBot relay is not configured on the backend."), { status:503 });
   if (!openBotRelayConnected()) throw Object.assign(new Error("OpenBot relay heartbeat is not current. Connect the local relay before starting a decision cycle."), { status:503 });
   const lastRateLimitFailure = db.openbot_cycles.filter(item => /HTTP 429|requests in the last hour/i.test(item.error || "")).sort((a,b) => Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || ""))[0];
@@ -1673,14 +1676,19 @@ app.post("/partial-exit", async (req,res) => {
   res.json(result);
 });
 app.get("/risk/status", (_req,res) => {
-  const state = evaluateRiskState({
-    portfolio:db.portfolio_config,
-    positions:db.positions,
-    ledger:db.ledger,
-    tokens:freshTokens(),
-    storageConfirmed:durableStorageConfirmed,
+  const risk = currentRiskState(), cfg = db.portfolio_config, initial = num(cfg.initial_balance);
+  res.json({
+    ...risk,
+    totalExposurePct:initial > 0 ? round(risk.openExposure / initial * 100, 3) : 0,
+    positionCount:risk.openPositions,
+    maxAllocPct:round(num(cfg.max_alloc) * 100, 2),
+    stopLossPct:round(num(cfg.stop_loss) * 100, 2),
+    takeProfitPct:round(num(cfg.take_profit) * 100, 2),
+    breached:!risk.canOpenTrade,
+    breachedRules:risk.blockedReasons,
+    storageWritable,
+    durableStorageConfirmed,
   });
-  res.json({ ...state, storageWritable, durableStorageConfirmed, tradingPaused:db.portfolio_config.trading_paused === true });
 });
 app.post("/risk/kill-switch", (_req,res) => {
   const nextDb = structuredClone(db);
@@ -1732,41 +1740,26 @@ function currentRiskState() {
     storageConfirmed:durableStorageConfirmed
   });
 }
-app.get("/risk/status", (_req,res) => {
-  const risk=currentRiskState(), cfg=db.portfolio_config, initial=num(cfg.initial_balance);
-  res.json({
-    totalExposurePct:initial>0 ? round(risk.openExposure/initial*100,3) : 0,
-    positionCount:risk.openPositions,
-    maxPositions:risk.maxPositions,
-    maxAllocPct:round(num(cfg.max_alloc)*100,2),
-    stopLossPct:round(num(cfg.stop_loss)*100,2),
-    takeProfitPct:round(num(cfg.take_profit)*100,2),
-    breached:!risk.canOpenTrade,
-    breachedRules:risk.blockedReasons,
-    canOpenTrade:risk.canOpenTrade,
-    tradingPaused:risk.tradingPaused,
-    maxRiskPerTrade:risk.maxRiskPerTrade,
-    dailyLossLimitSol:risk.dailyLossLimitSol,
-    dailyNetPnl:risk.dailyNetPnl,
-    weeklyLossLimitSol:risk.weeklyLossLimitSol,
-    weeklyNetPnl:risk.weeklyNetPnl,
-    openExposure:risk.openExposure,
-    maxExposure:risk.maxExposure,
-    blockedReasons:risk.blockedReasons,
-    durableStorageConfirmed:risk.storageConfirmed
-  });
-});
 app.post("/kill-switch", (_req,res) => {
-  db.portfolio_config.trading_paused=true;
-  stopAllAgents();
-  saveDb();
-  res.json({ok:true,risk:currentRiskState()});
+  const nextDb = structuredClone(db);
+  nextDb.portfolio_config.trading_paused = true;
+  nextDb.agents = nextDb.agents.map(agent => ({ ...agent, status:"idle", autoRun:false, currentTask:null, lastActivity:now() }));
+  try { persistDbState(nextDb); db = nextDb; }
+  catch { return res.status(503).json({ error:"Could not persist the kill switch; verify storage before continuing." }); }
+  if (openBotAutoRunInterval) clearInterval(openBotAutoRunInterval);
+  openBotAutoRunInterval = null;
+  broadcast({ type:"hive_status", payload:{ status:"idle", reason:"Paper-trading kill switch" }, timestamp:now() });
+  res.json({ ok:true, risk:currentRiskState() });
 });
 app.post("/resume-paper-trading", (_req,res) => {
-  db.portfolio_config.trading_paused=false;
-  saveDb();
-  const risk=currentRiskState();
-  res.json({ok:true,canOpenTrade:risk.canOpenTrade,blockedReasons:risk.blockedReasons});
+  if (!durableStorageConfirmed) return res.status(503).json({ error:"Cannot resume: persistent storage is not confirmed." });
+  const nextDb = structuredClone(db);
+  nextDb.portfolio_config.trading_paused = false;
+  const risk = evaluateRiskState({ portfolio:nextDb.portfolio_config, positions:nextDb.positions, ledger:nextDb.ledger, tokens:freshTokens(), storageConfirmed:durableStorageConfirmed });
+  if (!risk.canOpenTrade) return res.status(409).json({ ok:false, canOpenTrade:false, blockedReasons:risk.blockedReasons });
+  try { persistDbState(nextDb); db = nextDb; }
+  catch { return res.status(503).json({ error:"Could not persist the resume state; paper entries remain paused." }); }
+  res.json({ ok:true, canOpenTrade:true, blockedReasons:[] });
 });
 app.get("/portfolio", (_req,res) => res.json({ config:db.portfolio_config, ...portfolioMark() }));
 app.get("/positions", (_req,res) => res.json(db.positions.map(publicPosition)));
