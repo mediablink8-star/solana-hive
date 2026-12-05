@@ -43,7 +43,7 @@ export function quoteToPaperFill({ side, quote, amountSol, quantity, tokenDecima
   }
   const expectedInputMint = side === "buy" ? WRAPPED_SOL_MINT : tokenMint;
   const expectedOutputMint = side === "buy" ? tokenMint : WRAPPED_SOL_MINT;
-  if ((quote.inputMint && quote.inputMint !== expectedInputMint) || (quote.outputMint && quote.outputMint !== expectedOutputMint)) {
+  if (quote.inputMint !== expectedInputMint || quote.outputMint !== expectedOutputMint) {
     return { accepted:false, reason:"Jupiter quote token pair does not match the requested trade" };
   }
   const inAmount = atomicInteger(quote.inAmount);
