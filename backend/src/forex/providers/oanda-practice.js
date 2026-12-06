@@ -1,4 +1,5 @@
-const REST_BASE="https://api-fxpractice.oanda.com";\nconst STREAM_BASE="https://stream-fxpractice.oanda.com";
+const REST_BASE="https://api-fxpractice.oanda.com";
+const STREAM_BASE="https://stream-fxpractice.oanda.com";
 const ALLOWED_GRANULARITIES=new Set(["M1","M5","M15","M30","H1","H4","D"]);
 const PAIR_PATTERN=/^[A-Z]{3}\/[A-Z]{3}$/;
 export function createOandaPracticeProvider({accessToken,accountId,fetchImpl=globalThis.fetch}={}){
@@ -36,7 +37,7 @@ const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="";
 try{
 while(!signal?.aborted){
 const part=await reader.read();if(part.done)break;buffer+=decoder.decode(part.value,{stream:true});
-let newline;while((newline=buffer.indexOf("\\n"))>=0){
+let newline;while((newline=buffer.indexOf("\n"))>=0){
 const line=buffer.slice(0,newline).trim();buffer=buffer.slice(newline+1);if(!line)continue;
 let item;try{item=JSON.parse(line);}catch{continue;}
 if(item.type!=="PRICE")continue;
