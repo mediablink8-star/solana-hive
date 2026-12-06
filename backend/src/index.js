@@ -13,7 +13,18 @@ import { createApiKeyMiddleware, safeSecretEqual } from "./api-auth.js";
 import { evaluatePaperTradeSecurity } from "./paper-trade-security.js";
 import { buildPaperValidationReport } from "./paper-validation.js";
 import { createJupiterQuoteProvider, createTokenDecimalsProvider, createPaperExecutionService } from "./jupiter-quotes.js";
+import { mountForexRoutes } from "./forex/routes.js";
+import { createOandaPracticeProvider } from "./forex/providers/oanda-practice.js";
+import { createForexPaperStore } from "./forex/paper-account-store.js";
+import { createForexPaperTradingService } from "./forex/paper-trading-service.js";
+import { getInstrument } from "./forex/instruments.js";
+import { normalizeQuote } from "./forex/market-data.js";
+import { getForexSessionState } from "./forex/sessions.js";
+import { createEmaTrendStrategy } from "./forex/strategies/ema-trend.js";
 
+const ACTIVE_TRADING_MARKET = String(process.env.ACTIVE_TRADING_MARKET || "forex").toLowerCase();
+if (!["forex","solana"].includes(ACTIVE_TRADING_MARKET)) throw new Error("ACTIVE_TRADING_MARKET must be forex or solana");
+const IS_FOREX_MODE = ACTIVE_TRADING_MARKET === "forex";
 const app = express();
 const marketData = createMarketData();
 const paperExecution = createPaperExecutionService({
@@ -378,7 +389,20 @@ function selectSharedAgentCycleToken(tokens) {
 // Auto-run requests go through the ten real OpenBot agents. The legacy local heuristic
 // cycles are deliberately not used to create trade decisions.
 let openBotAutoRunInterval = null;
+let forexAgentsEnabled = false;
 function startAgentAutoRun(agentId) {
+  if (IS_FOREX_MODE) {
+    if (!db.agents.some(agent => agent.id === agentId) || !durableStorageConfirmed || !forexPaperService.active ||
+        forexPaperService.getState().account.tradingPaused || process.env.FOREX_AUTONOMY_ENABLED !== "true" ||
+        !process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32 || !openBotRelayConnected()) return false;
+    forexAgentsEnabled = true;
+    startForexDecisionCycle("EUR/USD").catch(error => { if (error.status !== 422) recordEvent("forex_autonomy_cycle_skipped", { reason:String(error.message || error).slice(0,500) }); });
+    for (const agent of db.agents) {
+      update("agents", item => item.id === agent.id, { status:"active", autoRun:true, lastActivity:now() });
+      broadcastAgentStatus(agent.id, "active");
+    }
+    return true;
+  }
   if (db.portfolio_config.trading_paused === true || !durableStorageConfirmed) return false;
   if (!db.agents.some(agent => agent.id === agentId)) return false;
   if (!process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32 || !openBotRelayConnected()) return false;
@@ -401,6 +425,7 @@ function startAgentAutoRun(agentId) {
   return true;
 }
 function stopAgentAutoRun(_agentId) {
+  forexAgentsEnabled = false;
   if (openBotAutoRunInterval) clearInterval(openBotAutoRunInterval);
   openBotAutoRunInterval = null;
   for (const agent of db.agents) {
@@ -410,6 +435,13 @@ function stopAgentAutoRun(_agentId) {
   return true;
 }
 function startAllAgents() {
+  if (IS_FOREX_MODE) {
+    const first = db.agents[0];
+    if (!first || !startAgentAutoRun(first.id)) return false;
+    logAgentChat("SYSTEM", "Forex specialist agents and Jarvis enabled for gated paper decision cycles", "info");
+    broadcast({ type:"hive_status", payload:{ status:"active", market:"forex" }, timestamp:now() });
+    return true;
+  }
   const first = db.agents[0];
   if (!first || !startAgentAutoRun(first.id)) return false;
   logAgentChat("SYSTEM", "All ten OpenBot agents started for paper decision rounds", "info");
@@ -1110,6 +1142,20 @@ async function runAnalysis(mint) {
 }
 
 const requireApiKey = createApiKeyMiddleware(() => process.env.API_SECRET);
+const forexMarketDataProvider = createOandaPracticeProvider({ accessToken:process.env.OANDA_ACCESS_TOKEN, accountId:process.env.OANDA_ACCOUNT_ID });
+const forexPaperStore = createForexPaperStore({
+  filePath:process.env.FOREX_PAPER_DB_FILE || path.join(DATA_DIR, "forex_paper_account.json"),
+  operatorConfirmed:process.env.FOREX_PAPER_STORAGE_CONFIRMED === "true",
+  initialBalance:process.env.FOREX_PAPER_INITIAL_BALANCE || "10000",
+  currency:process.env.FOREX_PAPER_ACCOUNT_CURRENCY || "USD",
+});
+const forexPaperService = createForexPaperTradingService({
+  store:forexPaperStore,
+  marketDataProvider:forexMarketDataProvider,
+  enabled:process.env.FOREX_PAPER_TRADING_ENABLED === "true" && process.env.FOREX_STRATEGY_APPROVED === "true",
+});
+forexPaperService.startMonitor({ intervalMs:num(process.env.FOREX_PAPER_MONITOR_INTERVAL_MS, 5000) });
+mountForexRoutes(app, { requireApiKey, marketDataProvider:forexMarketDataProvider, paperStore:forexPaperStore, paperService:forexPaperService, startAgentCycle:startForexDecisionCycle });
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
 app.get("/health", (_req,res) => res.status(storageWritable ? 200 : 503).json({ status:storageWritable ? "ok" : "degraded", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), durableStorageConfirmed, storageWritable, storageMode:durableStorageConfirmed ? "operator-confirmed-persistent" : "unconfirmed", time:now() }));
 const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
@@ -1138,6 +1184,67 @@ function queueOpenBotCycleMessage(cycle, agent, text, stage) {
     status:"queued", answer:null, error:null, attempts:0, leaseUntil:null, createdAt, updatedAt:createdAt };
   db.openbot_messages.push(message);
 }
+async function startForexDecisionCycle(symbol){
+if(!IS_FOREX_MODE)throw Object.assign(new Error("Forex decision cycles are disabled because ACTIVE_TRADING_MARKET is not forex."),{status:409});
+if(!durableStorageConfirmed)throw Object.assign(new Error("Persistent OpenBot queue storage is not confirmed."),{status:503});
+if(!forexMarketDataProvider.configured||!forexPaperService.active)throw Object.assign(new Error("Forex practice data, streaming and confirmed paper storage must be configured."),{status:503});
+if(forexPaperService.getState().account.tradingPaused)throw Object.assign(new Error("Forex paper account is paused. Resume it explicitly before starting autonomous cycles."),{status:423});
+if(!process.env.OPENBOT_RELAY_KEY||process.env.OPENBOT_RELAY_KEY.length<32||!openBotRelayConnected())throw Object.assign(new Error("OpenBot local relay is not connected."),{status:503});
+const instrument=getInstrument(symbol);if(!instrument)throw Object.assign(new Error("Unsupported forex instrument."),{status:400});
+const session=getForexSessionState();if(!session.marketOpen)throw Object.assign(new Error("Forex market is closed."),{status:423});
+const lastRateLimitFailure=db.openbot_cycles.filter(item=>/HTTP 429|requests in the last hour/i.test(item.error||"")).sort((a,b)=>Date.parse(b.updatedAt||"")-Date.parse(a.updatedAt||""))[0];
+const storedCooldown=Date.parse(db.openbot_relay.rateLimitedUntil||""),derivedCooldown=lastRateLimitFailure?Date.parse(lastRateLimitFailure.updatedAt||"")+OPENBOT_RATE_LIMIT_COOLDOWN_MS:0;
+const rateLimitedUntil=Math.max(Number.isFinite(storedCooldown)?storedCooldown:0,Number.isFinite(derivedCooldown)?derivedCooldown:0);
+if(rateLimitedUntil>Date.now())throw Object.assign(new Error("OpenBot request limit reached until "+new Date(rateLimitedUntil).toISOString()),{status:429});
+const activeCycle=db.openbot_cycles.find(item=>["queued","awaiting-specialists","awaiting-jarvis"].includes(item.status));
+if(activeCycle)throw Object.assign(new Error("Another OpenBot decision cycle is already active."),{status:409});
+const lastCycle=db.openbot_cycles.slice().sort((a,b)=>Date.parse(b.createdAt||"")-Date.parse(a.createdAt||""))[0];
+if(lastCycle&&Date.now()-Date.parse(lastCycle.createdAt||"")<OPENBOT_MIN_CYCLE_GAP_MS)throw Object.assign(new Error("OpenBot decision cycles are rate limited. Try again later."),{status:429});
+const [rawQuote,m15History,h1History]=await Promise.all([
+forexMarketDataProvider.getQuote(instrument.symbol),
+forexMarketDataProvider.getCandles(instrument.symbol,{granularity:"M15",count:160,price:"MBA"}),
+forexMarketDataProvider.getCandles(instrument.symbol,{granularity:"H1",count:100,price:"MBA"})
+]);
+const m15=m15History.candles.filter(x=>x.complete===true),h1=h1History.candles.filter(x=>x.complete===true);
+const strategy=createEmaTrendStrategy(),signal=strategy.evaluate(m15);
+if(!signal)throw Object.assign(new Error("No validated EMA/ATR setup is present on the latest completed M15 candles."),{status:422});
+const initialQuote=normalizeQuote(rawQuote),entry=signal.side==="buy"?initialQuote.ask:initialQuote.bid;
+const stopLoss=(entry+(signal.side==="buy"?-1:1)*signal.stopDistance).toFixed(instrument.pricePrecision);
+const takeProfit=(entry+(signal.side==="buy"?1:-1)*signal.takeProfitDistance).toFixed(instrument.pricePrecision);
+const preview=await forexPaperService.previewOrder({symbol:instrument.symbol,side:signal.side,stopLoss,takeProfit});
+if(!preview.ok)throw Object.assign(new Error("Forex risk preview rejected the setup: "+preview.reason),{status:422});
+const account=forexPaperService.getState().account;
+const candidate={
+market:"forex",symbol:instrument.symbol,quote:preview.quote,session,
+strategy:{id:strategy.id,version:strategy.version,parameters:strategy.parameters},
+strategySignal:signal,stopLoss,takeProfit,
+sizing:{maxApprovedUnits:preview.maxApprovedUnits,estimatedRiskAtMinimumUnits:preview.estimatedRisk,maxApprovedRisk:preview.maxApprovedRisk,maxRiskAmount:preview.maxRiskAmount,stopPips:preview.stopPips},
+account:{currency:account.currency,equity:account.equity,freeMargin:account.freeMargin,openPositions:forexPaperService.getState().positions.filter(p=>p.status==="open").map(p=>({symbol:p.symbol,side:p.side,units:p.units,markPrice:p.markPrice}))},
+m15Candles:m15.slice(-8),h1Candles:h1.slice(-5),
+macroCalendar:{available:false,note:"No verified economic-calendar feed is connected. Do not invent upcoming or historical events."}
+};
+const cycle={id:crypto.randomUUID(),market:"forex",symbol:instrument.symbol,status:"awaiting-specialists",phase:"specialists",createdAt:now(),updatedAt:now(),votes:[],candidate};
+const roles={
+wallet_hunter:"Forex Opportunity Scout: assess quote quality, pair suitability, liquidity and market session using only supplied evidence.",
+rug_detector:"Market Anomaly Sentinel: identify stale/crossed quotes, abnormal spreads, data gaps and abnormal price behaviour. REJECT only on a concrete severe anomaly.",
+portfolio_manager:"Assess account equity, free margin, existing positions, concentration and the proposed position size. Flag correlated exposure.",
+execution_trader:"Assess whether the supplied bid/ask spread, quote freshness, stop distance and proposed units make a paper fill acceptable.",
+risk_manager:"Independent risk authority. Review the deterministic sizing, estimated risk, daily net P/L, drawdown and currency exposure. REJECT any hard risk breach.",
+strategy_analyst:"Evaluate whether the supplied versioned EMA/ATR signal is coherent. Do not claim profitability or validation that is not shown.",
+social_intelligence:"Macro and News Intelligence. Only use the supplied macroCalendar. It explicitly says no verified calendar is connected; do not invent news or events. State this limitation and vote HOLD if material event risk cannot be assessed.",
+technical_analyst:"Evaluate M15 and H1 completed candles, trend alignment, volatility and whether the deterministic EMA/ATR direction is technically coherent.",
+token_scout:"Forex Market Scout: independently assess the pair, session, current quote and supplied strategy setup. Do not use crypto or token assumptions."
+};
+db.openbot_cycles.push(cycle);
+const instruction="You are a specialist in JARVIS Forex paper trading. Use only the supplied quote, completed candles, account state and data-quality evidence. No live orders, no fabricated news, no changing settings. Return ONLY JSON: {\"recommendation\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"findings\":\"...\"}. A missing optional feed is a limitation, not evidence of safety.\\n";
+for(const agent of OPENBOT_TRADING_AGENTS){
+queueOpenBotCycleMessage(cycle,agent,instruction+"ROLE: "+roles[agent.role]+"\\nFOREX CANDIDATE:\\n"+JSON.stringify(candidate),"specialist");
+}
+if(db.openbot_messages.length>500)db.openbot_messages=db.openbot_messages.slice(-500);
+recordEvent("forex_agent_cycle_submitted",{cycleId:cycle.id,symbol:cycle.symbol,specialists:OPENBOT_TRADING_AGENTS.length});
+broadcast({type:"forex_agent_cycle",payload:{id:cycle.id,symbol:cycle.symbol,status:cycle.status},timestamp:now()});
+saveDb();return cycle;
+}
 function failOpenBotCycle(cycle, reason) {
   cycle.status = "failed"; cycle.error = String(reason).slice(0,1000); cycle.updatedAt = now();
   if (/HTTP 429|requests in the last hour/i.test(cycle.error)) {
@@ -1157,7 +1264,55 @@ function failOpenBotCycle(cycle, reason) {
   broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, error:cycle.error, retryAfter:cycle.retryAfter || null }, timestamp:now() });
   saveDb();
 }
+async function finalizeForexOpenBotCycle(cycle){
+const specialists=db.openbot_messages.filter(item=>item.cycleId===cycle.id&&item.stage==="specialist");
+if(specialists.some(item=>item.status==="failed"))return failOpenBotCycle(cycle,"A forex specialist delivery failed.");
+if(specialists.length!==OPENBOT_TRADING_AGENTS.length)return failOpenBotCycle(cycle,"Forex specialist roster mismatch.");
+if(specialists.some(item=>item.status!=="completed"))return;
+const roster=validateAgentRoster(specialists,OPENBOT_TRADING_AGENTS);if(!roster.ok)return failOpenBotCycle(cycle,roster.error);
+const votes=roster.ordered.map(item=>({item,vote:parseAgentVote(item.answer)}));if(votes.some(x=>!x.vote))return failOpenBotCycle(cycle,"A forex specialist returned an invalid decision schema.");
+if(cycle.phase==="specialists"){
+const summary=votes.map(({item,vote})=>({agent:item.agentName,role:item.role,...vote}));
+cycle.votes=summary;cycle.phase="jarvis";cycle.status="awaiting-jarvis";cycle.updatedAt=now();
+const strategyApproved=process.env.FOREX_STRATEGY_APPROVED==="true";
+const prompt="You are JARVIS, the final coordinator for an autonomous FOREX PAPER-TRADING cycle. Review the supplied market evidence and all nine specialist reports. Never invent macro news, data or validation results. The EMA/ATR strategy has not passed independent walk-forward validation unless the server explicitly marks strategyApproved=true. Risk Manager must vote BUY, Execution Trader must vote BUY, Technical Analyst must vote BUY, Strategy Analyst must vote BUY, and at least three specialists must vote BUY. Any missing mandatory approval means HOLD. A Risk Manager REJECT is an unconditional veto. Do not invent order size or price levels; the server controls those deterministically. Reply ONLY with JSON {\"recommendation\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"findings\":\"...\"}.\\n\\nSTRATEGY_APPROVED: "+strategyApproved+"\\nCANDIDATE:\\n"+JSON.stringify(cycle.candidate)+"\\nSPECIALIST_REPORTS:\\n"+JSON.stringify(summary);
+queueOpenBotCycleMessage(cycle,OPENBOT_JARVIS_AGENT,prompt,"jarvis");
+recordEvent("forex_jarvis_review_submitted",{cycleId:cycle.id,symbol:cycle.symbol,specialists:summary.length});
+saveDb();return;
+}
+if(cycle.phase!=="jarvis")return;
+const jarvisMessages=db.openbot_messages.filter(item=>item.cycleId===cycle.id&&item.stage==="jarvis");
+if(jarvisMessages.length!==1)return failOpenBotCycle(cycle,"Forex Jarvis response is missing or duplicated.");
+const jarvis=jarvisMessages[0];
+if(jarvis.agentId!==OPENBOT_JARVIS_AGENT.id||jarvis.role!==OPENBOT_JARVIS_AGENT.role||jarvis.agentName!==OPENBOT_JARVIS_AGENT.name)return failOpenBotCycle(cycle,"Forex Jarvis identity validation failed.");
+if(jarvis.status==="failed")return failOpenBotCycle(cycle,"Forex Jarvis delivery failed.");
+if(jarvis.status!=="completed")return;
+const finalVote=parseAgentVote(jarvis.answer);if(!finalVote)return failOpenBotCycle(cycle,"Forex Jarvis response did not match the decision schema.");
+const voteFor=role=>votes.find(x=>x.item.role===role)?.vote?.recommendation;
+const veto=voteFor("risk_manager")==="REJECT";
+const mandatory=voteFor("risk_manager")==="BUY"&&voteFor("execution_trader")==="BUY"&&voteFor("technical_analyst")==="BUY"&&voteFor("strategy_analyst")==="BUY";
+const buys=votes.filter(x=>x.vote.recommendation==="BUY").length;
+const strategyApproved=process.env.FOREX_STRATEGY_APPROVED==="true";
+const account=forexPaperService.getState().account;
+const canExecute=finalVote.recommendation==="BUY"&&mandatory&&buys>=3&&!veto&&strategyApproved&&forexPaperService.active&&account.tradingPaused===false;
+let trade={executed:false,status:"not_eligible",reason:!strategyApproved?"Strategy has not passed independent walk-forward validation; autonomous execution remains disabled.":!forexPaperService.active?"Paper service is not configured with confirmed storage, practice data and strategy approval.":veto?"Risk Manager veto.":!mandatory?"Mandatory Risk, Execution, Technical and Strategy approvals were not all BUY.":buys<3?"Fewer than three specialist BUY votes.":account.tradingPaused?"Forex paper kill switch is active.":"JARVIS did not approve."};
+if(canExecute){
+const candidate=cycle.candidate;
+const result=await forexPaperService.placeOrder({
+symbol:cycle.symbol,side:candidate.strategySignal.side,units:candidate.sizing.maxApprovedUnits,
+stopLoss:candidate.stopLoss,takeProfit:candidate.takeProfit,
+quoteToAccountRate:candidate.quote.quoteToAccountRate||undefined,
+idempotencyKey:"forex-cycle-"+cycle.id
+});
+trade=result.ok?{executed:true,status:"paper-traded",...result}:{executed:false,status:"rejected",reason:result.reason};
+}
+cycle.finalVote=finalVote;cycle.trade=trade;cycle.status=trade.executed?"paper-traded":"completed";cycle.updatedAt=now();
+recordEvent("forex_agent_cycle_completed",{cycleId:cycle.id,symbol:cycle.symbol,decision:finalVote.recommendation,buyVotes:buys,tradeStatus:trade.status,executionAllowed:canExecute});
+broadcast({type:"forex_agent_cycle",payload:{id:cycle.id,symbol:cycle.symbol,status:cycle.status,votes:cycle.votes,finalVote,trade},timestamp:now()});
+saveDb();
+}
 async function finalizeOpenBotCycle(cycle) {
+  if (cycle.market === "forex") return finalizeForexOpenBotCycle(cycle);
   const token = findToken(cycle.mint);
   if (!token || !(num(token.priceSol)>0)) return failOpenBotCycle(cycle, "Candidate no longer has fresh verified market data.");
   const specialists = db.openbot_messages.filter(item => item.cycleId === cycle.id && item.stage === "specialist");
@@ -1317,6 +1472,7 @@ async function buildEnrichedCandidate(token) {
   };
 }
 async function startOpenBotDecisionCycle(mint) {
+  if (IS_FOREX_MODE) throw Object.assign(new Error("Solana memecoin decision cycles are disabled in forex mode."), { status:409 });
   if (!durableStorageConfirmed) throw Object.assign(new Error("Persistent storage is not confirmed; paper decision cycles are disabled."), { status:503 });
   if (db.portfolio_config.trading_paused === true) throw Object.assign(new Error("Paper trading is paused by the kill switch."), { status:423 });
   if (!process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32) throw Object.assign(new Error("OpenBot relay is not configured on the backend."), { status:503 });
@@ -1568,7 +1724,7 @@ app.post("/openbot/messages", requireOpenBotChatKey, (req,res) => {
 app.get("/agents", (_req,res) => res.json(db.agents));
 
 // Agent control endpoints
-app.post("/agents/start", (_req,res) => { if (!startAllAgents()) return res.status(503).json({ error:"OpenBot relay is not connected/configured or the team is paused by its request limit. Check relay health and cooldown before starting." }); res.json({ ok:true, message:"All ten OpenBot agents started" }); });
+app.post("/agents/start", (_req,res) => { if (!startAllAgents()) return res.status(503).json({ error:IS_FOREX_MODE?"Forex autonomy is not ready. Verify the strategy approval, paper-storage attestation, OANDA practice data stream, OpenBot relay, paper-account resume and FOREX_AUTONOMY_ENABLED gate.":"OpenBot relay is not connected/configured or the team is paused by its request limit." }); res.json({ ok:true, message:"All ten OpenBot agents started" }); });
 app.post("/agents/stop", (_req,res) => { stopAllAgents(); res.json({ ok: true, message: "All agents stopped" }); });
 app.post("/agents/:id/start", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error:"Agent not found" }); if (!startAgentAutoRun(req.params.id)) return res.status(503).json({ error:"OpenBot relay is not connected/configured or the team is paused by its request limit. Check relay health and cooldown before starting." }); res.json({ ok:true, agent:{ ...agent, status:"active", autoRun:true } }); });
 app.post("/agents/:id/stop", (req,res) => { const agent = db.agents.find(a => a.id === req.params.id); if (!agent) return res.status(404).json({ error: "Agent not found" }); stopAgentAutoRun(req.params.id); res.json({ ok: true, agent: { ...agent, status: "idle", autoRun: false } }); });
@@ -1600,7 +1756,7 @@ app.get("/events", (req,res) => {
   const limit = Math.min(500, Math.max(1, num(req.query.limit, 200)));
   res.json(db.events.slice().reverse().slice(0, limit));
 });
-app.post("/scan", async (_req,res,next) => {
+app.post("/scan", async (_req,res,next) => { if (IS_FOREX_MODE) return res.status(409).json({ error:"Solana token scanning is disabled in forex mode. Use the /forex endpoints." });
   try {
     res.json({ scanned:await scanTokens() });
   } catch(e) {
@@ -1612,7 +1768,7 @@ app.post("/scan", async (_req,res,next) => {
   }
 });
 app.get("/decisions", (req,res) => { const limit=Math.min(500,Math.max(1,num(req.query.limit,200))); res.json(db.decisions.slice().reverse().slice(0,limit)); });
-app.post("/analysis-cycle", async (req,res,next) => {
+app.post("/analysis-cycle", async (req,res,next) => { if (IS_FOREX_MODE) return res.status(409).json({ error:"Solana memecoin analysis is disabled in forex mode. Use /forex/agent-cycle." });
   try {
     if(!req.body?.mint) return res.status(400).json({error:"mint is required"});
     const cycle = await startOpenBotDecisionCycle(String(req.body.mint));
@@ -1645,7 +1801,7 @@ app.get("/score/:mint", (req,res) => {
 });
 mountMarketDataRoutes(app, marketData);
 
-app.post("/paper-trade", (_req,res) => {
+app.post("/paper-trade", (_req,res) => { if (IS_FOREX_MODE) return res.status(409).json({ error:"Solana paper entries are disabled in forex mode." });
   return res.status(403).json({
     error:"Manual paper entries are disabled. Positions can only be opened by a completed, validated OpenBot consensus cycle."
   });
@@ -1829,16 +1985,31 @@ app.use((err,req,res,_next) => { console.error("API error",req.method,req.path,e
 
 const PORT=process.env.PORT || 4000;
 const HOST=process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
+function startForexAutonomyScheduler(){
+if(process.env.FOREX_AUTONOMY_ENABLED!=="true")return()=>{};
+let running=false,cursor=0;
+const symbols=["EUR/USD","GBP/USD","USD/JPY","AUD/USD"];
+const intervalMs=Math.max(60000,num(process.env.FOREX_AUTONOMY_INTERVAL_MS,900000));
+const timer=setInterval(async()=>{
+if(running||!forexAgentsEnabled||!forexPaperService.active||forexPaperService.getState().account.tradingPaused||process.env.FOREX_STRATEGY_APPROVED!=="true")return;
+running=true;
+try{const symbol=symbols[cursor%symbols.length];cursor=(cursor+1)%symbols.length;await startForexDecisionCycle(symbol);}
+catch(error){if(error.status!==422)recordEvent("forex_autonomy_cycle_skipped",{reason:String(error.message||error).slice(0,500)});}
+finally{running=false;}
+},intervalMs);
+timer.unref?.();return()=>clearInterval(timer);
+}
+const stopForexAutonomyScheduler = startForexAutonomyScheduler();
 const server=app.listen(PORT,HOST,()=>{
   console.log(`SOLANA HIVE API listening on ${PORT}`);
   console.log("API authentication configured:",Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32));
 });
 // WebSocket server for real-time agent/frontend communication
 const wss = new WebSocketServer({ server, path: "/ws" });
-if (process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
+if (!IS_FOREX_MODE && process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
   connectPumpPortal();
 } else {
-  console.log("PumpPortal discovery stream disabled on this backend instance.");
+  console.log("PumpPortal discovery stream disabled in forex mode or by configuration.");
 }
 
 const wsClients = new Set();
@@ -1910,10 +2081,12 @@ async function scheduledScan() {
     scanInProgress = false;
   }
 }
-if (process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
-  console.log("Scheduled scanner enabled for this backend instance.");
+if (!IS_FOREX_MODE && process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
+  console.log("Scheduled Solana scanner enabled for this backend instance.");
   setTimeout(scheduledScan,5000);
   setInterval(scheduledScan, 90000);
+}
+if (process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
   let positionPriceRefreshing = false;
   setInterval(async () => {
     const open = openPositions();
