@@ -1,6 +1,6 @@
 # Forex foundation — migration branch
 
-This is an additive migration of Solana Hive. Existing Solana execution modules, the frontend/theme/layout, OpenBot agent IDs and message contracts are preserved.
+This is an additive migration of Solana Hive. ACTIVE_TRADING_MARKET defaults to forex on this branch, which disables new Solana token scans, Solana analysis cycles and Solana paper entries while preserving their code and stored state. Set ACTIVE_TRADING_MARKET=solana to restore the legacy Solana workflow. Existing frontend/theme/layout, OpenBot agent IDs and message contracts are preserved.
 
 ## Implemented
 
