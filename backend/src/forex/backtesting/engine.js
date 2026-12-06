@@ -18,7 +18,7 @@ const wins=trades.filter(t=>Number(t.netPnl)>0),losses=trades.filter(t=>Number(t
 let peak=Number(initialBalance),maxDrawdown=0;for(const point of equityCurve){const value=Number(point.equity);peak=Math.max(peak,value);if(peak>0)maxDrawdown=Math.max(maxDrawdown,(peak-value)/peak);}
 return{tradeCount:trades.length,winRatePct:trades.length?wins.length/trades.length*100:0,profitFactor:grossLoss?grossProfit/grossLoss:grossProfit?null:0,netProfit:net,expectancy:trades.length?net/trades.length:0,maxDrawdownPct:maxDrawdown*100,grossProfit,grossLoss};
 }
-export function runBacktest({candles,strategy,instrument,initialBalance="10000",accountCurrency="USD",riskPerTradePct="0.005",quoteToAccountRateAt=null,commissionPerMillion="35",slippagePips="0.2",maxLeverage=10}){
+export function runBacktest({candles,strategy,instrument,initialBalance="10000",accountCurrency="USD",riskPerTradePct="0.005",quoteToAccountRateAt=null,commissionPerMillion="35",slippagePips="0.2",maxLeverage=10,startIndex=0,endIndex=candles?.length-1}){
 validateCandles(candles);if(!strategy||typeof strategy.evaluate!=="function")throw new TypeError("A deterministic strategy is required");if(!instrument)throw new TypeError("Instrument metadata is required");
 const pip=Number(instrument.pipSize),slip=number(slippagePips,"slippagePips");if(!(pip>0)||slip<0||slip>10)throw new RangeError("Invalid pip size or slippage");
 let balance=String(initialBalance);if(toScaled(balance)<=0n)throw new RangeError("Initial balance must be positive");
@@ -63,6 +63,6 @@ else if(takeHitNow){const raw=side==="buy"?Math.max(Number(candle.bid.o),Number(
 let equity=balance;if(position){const mark=position.side==="buy"?Number(candle.bid.c):Number(candle.ask.c),fx=conversionAt(executionIndex),pnl=calculateUnrealizedPnl({side:position.side,units:position.units,entryPrice:position.entryPrice,markPrice:price(mark,instrument.pricePrecision),quoteToAccountRate:fx});equity=addMoney(balance,pnl);}
 equityCurve.push({time:candle.time,equity});
 }
-if(position){const i=candles.length-1,c=candles[i],raw=position.side==="buy"?Number(c.bid.c):Number(c.ask.c);closePosition(i,raw,"end_of_test");equityCurve.push({time:c.time,equity:balance});}
+if(position){const i=lastIndex,c=candles[i],raw=position.side==="buy"?Number(c.bid.c):Number(c.ask.c);closePosition(i,raw,"end_of_test");equityCurve.push({time:c.time,equity:balance});}
 return{ok:true,mode:"historical-backtest",strategy:{id:strategy.id||"custom",version:strategy.version||"unversioned",parameters:strategy.parameters||{}},instrument:instrument.symbol,initialBalance:String(initialBalance),finalBalance:balance,trades,equityCurve,metrics:summarize(trades,String(initialBalance),balance,equityCurve),assumptions:{entryAtNextCandleOpen:true,bidAskExecution:true,slippagePips:slip,commissionPerMillion:String(commissionPerMillion),stopFirstWhenStopAndTargetHitSameCandle:true,lookAheadBiasControls:"Strategy receives only candles up to the signal close; execution occurs at the next candle open."}};
 }
