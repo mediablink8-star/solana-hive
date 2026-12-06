@@ -11,7 +11,7 @@ This is an additive migration of Solana Hive. ACTIVE_TRADING_MARKET defaults to 
 - Paper broker simulation with bid/ask execution, slippage, commissions, margin checks, quote-bound risk authorization and idempotency.
 - Operator-confirmed atomic forex paper-account persistence, order ledger, partial closes, margin reservation, mark-to-market and restart loading.
 - OANDA v20 practice-only market-data adapter for quotes, account-loss conversion factors, historical candles and streaming prices.
-- Authenticated API endpoints for forex status, instruments, quote/candle data, quote validation, risk preview and historical backtesting.
+- Authenticated API endpoints for forex status, instruments, quote/candle data, quote validation, risk preview, historical backtesting and expanding-window walk-forward research.
 - DST-aware London/New York session metadata and weekend market-hours guard.
 - Versioned EMA/ATR trend strategy and no-look-ahead backtesting. Strategy sees only candles available at signal close; entries occur at the next candle open. Bid/ask fills, slippage, commissions and conservative stop-first handling are modeled.
 - Paper-position stop/target monitoring from the OANDA practice pricing stream, with a polling fallback for monitoring existing positions.
