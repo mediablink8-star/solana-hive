@@ -70,7 +70,7 @@ return tx.result;
 async function closePosition({positionId,units,idempotencyKey}){
 if(!store.storageConfirmed||!provider?.configured)return reject("Paper close requires confirmed storage and OANDA practice market data");
 const key=String(idempotencyKey||"").trim();if(key.length<12)return reject("A stable close idempotencyKey is required");
-const before=store.getState(),candidate=before.positions.find(p=>p.id===positionId&&p.status==="open");if(!candidate)return reject("Open paper position not found");
+const before=store.getState(),existing=before.orders.find(o=>o.idempotencyKey===key);if(existing)return{ok:true,duplicate:true,order:existing};const candidate=before.positions.find(p=>p.id===positionId&&p.status==="open");if(!candidate)return reject("Open paper position not found");
 const instrument=getInstrument(candidate.symbol);let raw;try{raw=await provider.getQuote(instrument.symbol);}catch(e){return reject("Market-data provider error: "+e.message);}
 let quote;try{quote=normalizeQuote(raw);}catch(e){return reject(e.message);}
 const tx=await store.transact(async state=>{
@@ -95,6 +95,7 @@ return tx.result;
 async function monitorOpenPositions(){
 if(!ready)return reject("Paper monitor requires confirmed storage and OANDA practice data");
 const snapshot=store.getState(),results=[];
+if(!snapshot.positions.some(p=>p.status==="open"))return{ok:true,results};
 for(const position of snapshot.positions.filter(p=>p.status==="open")){
 const instrument=getInstrument(position.symbol);let quote;
 try{quote=normalizeQuote(await provider.getQuote(position.symbol));}catch(e){results.push({positionId:position.id,ok:false,reason:e.message});continue;}
