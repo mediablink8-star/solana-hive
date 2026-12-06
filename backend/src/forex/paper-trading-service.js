@@ -8,7 +8,7 @@ import{fromScaled,toScaled}from"./decimal.js";
 function maxBig(a,b){return a>b?a:b;}
 export function createForexPaperTradingService({store,marketDataProvider,enabled=false,riskConfig={},executionConfig={}}={}){
 if(!store||typeof store.transact!=="function"||typeof store.getState!=="function")throw new TypeError("Forex paper store is required");
-const provider=marketDataProvider,active=enabled===true&&store.storageConfirmed===true&&provider?.configured===true;
+const provider=marketDataProvider,ready=store.storageConfirmed===true&&provider?.configured===true,active=enabled===true&&ready;
 function reject(reason){return{ok:false,reason};}
 async function refreshState(state,now=Date.now()){
 const today=new Date(now).toISOString().slice(0,10);
@@ -17,7 +17,7 @@ let unrealized=0n;
 for(const position of state.positions.filter(p=>p.status==="open")){
 const instrument=getInstrument(position.symbol);if(!instrument)throw new Error("Open position references an unsupported instrument");
 const raw=await provider.getQuote(instrument.symbol),quote=normalizeQuote(raw,{now});
-const conversion=instrument.quoteCurrency===state.account.currency?"1":String(quote.quoteToAccountRate||"");
+const conversion=instrument.quoteCurrency===String(state.account.currency||"USD").toUpperCase()?"1":String(quote.quoteToAccountRate||"");
 if(!conversion)throw new Error("Missing current conversion rate for "+instrument.quoteCurrency+" to "+state.account.currency);
 const mark=position.side==="buy"?quote.bid:quote.ask;
 const pnl=calculateUnrealizedPnl({side:position.side,units:position.units,entryPrice:position.entryPrice,markPrice:String(mark),quoteToAccountRate:conversion});
@@ -93,7 +93,7 @@ return{ok:true,order:storedOrder,position,account:state.account};
 return tx.result;
 }
 async function monitorOpenPositions(){
-if(!active)return reject("Paper monitor is disabled");
+if(!ready)return reject("Paper monitor requires confirmed storage and OANDA practice data");
 const snapshot=store.getState(),results=[];
 for(const position of snapshot.positions.filter(p=>p.status==="open")){
 const instrument=getInstrument(position.symbol);let quote;
@@ -109,7 +109,7 @@ results.push({positionId:position.id,trigger:stop?"stop_loss":"take_profit",...r
 await refreshAccount();return{ok:true,results};
 }
 function startMonitor({intervalMs=5000}={}){
-if(!active)return()=>{};
+if(!ready)return()=>{};
 const timer=setInterval(()=>monitorOpenPositions().catch(()=>{}),Math.max(1000,intervalMs));timer.unref?.();return()=>clearInterval(timer);
 }
 return Object.freeze({active,storageConfirmed:store.storageConfirmed,getState:()=>store.getState(),refreshAccount,setTradingPaused,placeOrder,closePosition,monitorOpenPositions,startMonitor});
