@@ -53,6 +53,9 @@ if(Number(margin)<=Number(balance)){
 const entryFee=calculateCommission({units:sizing.units,commissionPerMillion,quoteToAccountRate:fx});
 balance=subtractMoney(balance,entryFee);
 position={side:signal.side,units:sizing.units,entryPrice:entry,stopLoss:stop,takeProfit:take,entryCommission:entryFee,entryTime:candle.time,margin,quoteToAccountRate:fx};
+const side=position.side,stopHitNow=side==="buy"?Number(candle.bid.l)<=Number(position.stopLoss):Number(candle.ask.h)>=Number(position.stopLoss),takeHitNow=side==="buy"?Number(candle.bid.h)>=Number(position.takeProfit):Number(candle.ask.l)<=Number(position.takeProfit);
+if(stopHitNow){const raw=side==="buy"?Math.min(Number(candle.bid.o),Number(position.stopLoss)):Math.max(Number(candle.ask.o),Number(position.stopLoss));closePosition(executionIndex,raw,"stop_loss");}
+else if(takeHitNow){const raw=side==="buy"?Math.max(Number(candle.bid.o),Number(position.takeProfit)):Math.min(Number(candle.ask.o),Number(position.takeProfit));closePosition(executionIndex,raw,"take_profit");}
 }
 }
 }
