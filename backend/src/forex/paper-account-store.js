@@ -6,7 +6,7 @@ return{schemaVersion:1,mode:"paper",account:{currency:String(currency||"USD").to
 }
 function validateState(state){
 if(!state||state.schemaVersion!==1||state.mode!=="paper"||state.account?.liveTradingEnabled!==false||!Array.isArray(state.positions)||!Array.isArray(state.orders)||!Array.isArray(state.ledger))throw new Error("Forex paper account file failed schema or safety validation");
-for(const key of ["initialBalance","balance","equity","peakEquity","dailyRealizedPnl","dailyNetPnl","marginUsed","freeMargin"])if(typeof state.account[key]!=="string"||!Number.isFinite(Number(state.account[key])))throw new Error("Forex paper account contains invalid "+key);
+if(!/^[A-Z]{3}$/.test(String(state.account.currency||"")))throw new Error("Forex paper account currency must be an ISO 4217 code");\nfor(const key of ["initialBalance","balance","equity","peakEquity","dailyRealizedPnl","dailyNetPnl","marginUsed","freeMargin"])if(typeof state.account[key]!=="string"||!Number.isFinite(Number(state.account[key])))throw new Error("Forex paper account contains invalid "+key);\nif(Number(state.account.initialBalance)<=0||Number(state.account.leverage)<=0||typeof state.account.tradingPaused!=="boolean")throw new Error("Forex paper account risk configuration is invalid");
 return state;
 }
 export function createForexPaperStore({filePath,operatorConfirmed=false,initialBalance="10000",currency="USD"}={}){
@@ -19,8 +19,8 @@ let state=validateState(existsSync(target)?JSON.parse(readFileSync(target,"utf8"
 let queue=Promise.resolve();
 function snapshot(){return JSON.parse(JSON.stringify(state));}
 function persist(next){
-const temp=target+"."+crypto.randomUUID()+".tmp",fd=null;
-try{writeFileSync(temp,JSON.stringify(next,null,2),{flag:"wx",mode:0o600});const handle=openSync(temp,"r");fsyncSync(handle);closeSync(handle);renameSync(temp,target);}
+const temp=target+"."+crypto.randomUUID()+".tmp";
+try{writeFileSync(temp,JSON.stringify(next,null,2),{flag:"wx",mode:0o600});const handle=openSync(temp,"r");fsyncSync(handle);closeSync(handle);renameSync(temp,target);const dirHandle=openSync(directory,"r");fsyncSync(dirHandle);closeSync(dirHandle);}
 catch(error){try{unlinkSync(temp);}catch{}throw error;}
 }
 function transact(mutator){
