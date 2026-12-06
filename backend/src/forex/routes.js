@@ -5,7 +5,7 @@ import{authorizeForexOrder}from"./risk.js";
 import{createEmaTrendStrategy}from"./strategies/ema-trend.js";
 import{runBacktest}from"./backtesting/engine.js";
 import{getForexSessionState}from"./sessions.js";
-export function mountForexRoutes(app,{requireApiKey,marketDataProvider=null,paperService=null}){
+export function mountForexRoutes(app,{requireApiKey,marketDataProvider=null,paperService=null,startAgentCycle=null}){
 if(!app||typeof app.use!=="function")throw new TypeError("Express app required");
 if(typeof requireApiKey!=="function")throw new TypeError("Authenticated API middleware required");
 const router=Router();
@@ -35,6 +35,11 @@ router.get("/candles",async(req,res)=>{
 if(!marketDataProvider?.configured||typeof marketDataProvider.getCandles!=="function")return res.status(503).json({error:"OANDA practice historical data is not configured"});
 const instrument=getInstrument(req.query?.symbol);if(!instrument)return res.status(400).json({error:"Unsupported forex instrument"});
 try{const result=await marketDataProvider.getCandles(instrument.symbol,{granularity:req.query?.granularity||"M5",count:req.query?.count||500,price:req.query?.price||"MBA"});return res.json(result);}catch(e){return res.status(502).json({error:"Historical market-data provider error",detail:e.message});}
+});
+router.post("/agent-cycle",async(req,res)=>{
+if(typeof startAgentCycle!=="function")return res.status(503).json({error:"Forex agent orchestration is unavailable"});
+try{const cycle=await startAgentCycle(req.body?.symbol||"EUR/USD");return res.status(202).json({ok:true,id:cycle.id,symbol:cycle.symbol,status:cycle.status,phase:cycle.phase,market:cycle.market});}
+catch(e){return res.status(e.status||500).json({error:e.message});}
 });
 router.get("/paper/status",(_req,res)=>{
 if(!paperService)return res.status(503).json({error:"Paper service is unavailable"});
