@@ -19,7 +19,7 @@ if(daily<=-(initial*toScaled(cfg.maxDailyLossPct)/100000000n))return reject("Dai
 if(peak-equity>=peak*toScaled(cfg.maxDrawdownPct)/100000000n)return reject("Maximum equity drawdown reached");
 const entry=order.side==="buy"?q.ask:q.bid,stop=Number(order.stopLoss);
 const accountCurrency=String(account.currency||"USD").toUpperCase();
-const quoteToAccountRate=instrument.quoteCurrency===accountCurrency?"1":String(order.quoteToAccountRate||"");
+const quoteToAccountRate=instrument.quoteCurrency===accountCurrency?"1":String(order.quoteToAccountRate||q.quoteToAccountRate||"");
 if(!quoteToAccountRate)return reject("A verified "+instrument.quoteCurrency+" to "+accountCurrency+" conversion rate is required");
 try{if(toScaled(quoteToAccountRate,"quoteToAccountRate")<=0n)return reject("Quote-to-account conversion rate must be positive");}catch(e){return reject(e.message);}
 if(!Number.isFinite(stop)||stop<=0)return reject("A valid stop loss is mandatory");
