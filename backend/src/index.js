@@ -396,6 +396,7 @@ function startAgentAutoRun(agentId) {
         forexPaperService.getState().account.tradingPaused || process.env.FOREX_AUTONOMY_ENABLED !== "true" ||
         !process.env.OPENBOT_RELAY_KEY || process.env.OPENBOT_RELAY_KEY.length < 32 || !openBotRelayConnected()) return false;
     forexAgentsEnabled = true;
+    startForexDecisionCycle("EUR/USD").catch(error => { if (error.status !== 422) recordEvent("forex_autonomy_cycle_skipped", { reason:String(error.message || error).slice(0,500) }); });
     for (const agent of db.agents) {
       update("agents", item => item.id === agent.id, { status:"active", autoRun:true, lastActivity:now() });
       broadcastAgentStatus(agent.id, "active");
