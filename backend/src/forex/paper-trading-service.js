@@ -38,7 +38,7 @@ return{ok:true,account:tx.state.account,positions:tx.state.positions.filter(p=>p
 }
 async function setTradingPaused(paused){
 if(paused!==true&&paused!==false)return reject("paused must be a boolean");
-if(!paused&&!active)return reject("Paper trading cannot resume: enable FOREX_PAPER_TRADING_ENABLED, confirm persistent storage and configure OANDA practice data");
+if(!paused&&!active)return reject("Paper trading cannot resume: enable FOREX_PAPER_TRADING_ENABLED and FOREX_STRATEGY_APPROVED, confirm persistent storage, configure OANDA practice data and its price stream");
 const tx=await store.transact(state=>{state.account.tradingPaused=paused;return{ok:true,paused};});
 return tx.result;
 }
