@@ -41,7 +41,7 @@ const key=String(idempotencyKey||"").trim();if(key.length<12)return reject("Clos
 if(idempotency.has(key))return{...idempotency.get(key),duplicate:true};
 let q;try{q=normalizeQuote(quote,{now,maxAgeMs:Number(executionConfig.maxQuoteAgeMs??30000)});}catch(e){return reject(e.message);}
 if(q.symbol!==instrument.symbol)return reject("Quote instrument mismatch");
-const accountCurrency=String(account.currency||"USD").toUpperCase(),conversion=instrument.quoteCurrency===accountCurrency?"1":String(q.quoteToAccountRate||"");
+const accountCurrency=String(account.currency||"USD").toUpperCase(),conversion=instrument.quoteCurrency===accountCurrency?"1":String(q.quoteToAccountRate||position.quoteToAccountRate||"");
 if(!conversion)return reject("A current quote-to-account conversion rate is required for position close");
 const closeSide=position.side==="buy"?"sell":"buy",raw=closeSide==="buy"?q.ask:q.bid,slipPips=Number(executionConfig.slippagePips??0.2);
 if(!Number.isFinite(slipPips)||slipPips<0||slipPips>10)return reject("Slippage outside permitted simulation range");
