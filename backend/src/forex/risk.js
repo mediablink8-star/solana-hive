@@ -28,7 +28,7 @@ let pips,size;try{pips=calculatePipDistance({fromPrice:entry,toPrice:stop,pipSiz
 if(!size.units)return reject(size.reason||"Position size below minimum");
 if(Number(order.units)>size.units)return reject("Requested units exceed deterministic risk-based size");
 const exposure=new Map(),add=(currency,value)=>exposure.set(currency,(exposure.get(currency)||0n)+value);
-const accountCurrency=String(account.currency||"USD").toUpperCase(),maxExposure=toScaled(cfg.maxCurrencyExposureAccount,"maxCurrencyExposureAccount");
+const maxExposure=toScaled(cfg.maxCurrencyExposureAccount,"maxCurrencyExposureAccount");
 try{
 for(const p of openPositions){
 const pair=String(p.symbol||"").split("/");if(pair.length!==2)continue;
@@ -43,6 +43,6 @@ add(instrument.baseCurrency,(price*qty*conversion/100000000n)*signed);
 add(instrument.quoteCurrency,(qty*conversion)*-signed);
 }catch(e){return reject(e.message);}
 for(const [currency,amount]of exposure)if((amount<0n?-amount:amount)>maxExposure)return reject("Currency exposure limit exceeded: "+currency);
-const actualRisk=Number(size.riskPerUnit)*Number(order.units);
-return{ok:true,approved:true,symbol:instrument.symbol,side:order.side,units:Number(order.units),maxApprovedUnits:size.units,entryReference:entry,stopLoss:stop,stopPips:Number(pips),estimatedRisk:String(actualRisk),riskPctOfEquity:actualRisk/(Number(equity)/100000000)*100,quoteTimestamp:q.timestamp,mode:"paper"};
+const actualRisk=fromScaled(toScaled(size.riskPerUnit)*BigInt(order.units));
+return{ok:true,approved:true,symbol:instrument.symbol,side:order.side,units:Number(order.units),maxApprovedUnits:size.units,entryReference:entry,stopLoss:stop,stopPips:Number(pips),estimatedRisk:actualRisk,riskPctOfEquity:Number(actualRisk)/(Number(equity)/100000000)*100,quoteToAccountRate,accountCurrency,quoteTimestamp:q.timestamp,mode:"paper"};
 }
