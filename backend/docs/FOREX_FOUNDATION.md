@@ -12,8 +12,8 @@ Included:
 
 Safety limitations:
 - No live broker API, live credentials or live-order route.
-- No external market-data provider configured.
-- No durable forex account/ledger integration; unattended paper trading is not enabled.
+- OANDA v20 practice-only market-data adapter is available when OANDA practice API credentials are configured. It never targets the live OANDA host and contains no order-submission methods.
+- No durable forex account/ledger integration; unattended paper trading is not enabled. Configure OANDA practice credentials only: OANDA_ACCESS_TOKEN and OANDA_ACCOUNT_ID. The adapter uses the fixed practice REST host.
 - Risk preview is advisory and does not create an order.
 - Existing Solana agent roster, OpenBot contracts, frontend and Solana paper trading remain unchanged.
 
