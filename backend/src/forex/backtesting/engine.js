@@ -7,7 +7,7 @@ let last=-Infinity;
 for(const candle of candles){
 const time=Date.parse(candle.time||"");if(!Number.isFinite(time)||time<=last)throw new TypeError("Candles must have valid, strictly increasing timestamps");last=time;
 if(candle.complete!==true)throw new TypeError("Incomplete candles cannot be used for backtesting");
-for(const component of ["mid","bid","ask"]){const p=candle[component];if(!p)throw new TypeError("Every candle requires mid, bid and ask OHLC");const o=number(p.o,component+".o"),h=number(p.h,component+".h"),l=number(p.l,component+".l"),c=number(p.c,component+".c");if(Math.min(o,h,l,c)<=0||h<Math.max(o,c,l)||l>Math.min(o,c))throw new TypeError("Invalid OHLC values in "+component+" candle");}
+for(const component of ["mid","bid","ask"]){const p=candle[component];if(!p)throw new TypeError("Every candle requires mid, bid and ask OHLC");const o=number(p.o,component+".o"),h=number(p.h,component+".h"),l=number(p.l,component+".l"),c=number(p.c,component+".c");if(Math.min(o,h,l,c)<=0||h<Math.max(o,c,l)||l>Math.min(o,c))throw new TypeError("Invalid OHLC values in "+component+" candle");}for(const key of ["o","h","l","c"])if(Number(candle.bid[key])>Number(candle.ask[key]))throw new TypeError("Crossed bid/ask candle");
 }
 }
 function price(value,precision){return Number(value).toFixed(precision);}
@@ -20,7 +20,7 @@ return{tradeCount:trades.length,winRatePct:trades.length?wins.length/trades.leng
 }
 export function runBacktest({candles,strategy,instrument,initialBalance="10000",accountCurrency="USD",riskPerTradePct="0.005",quoteToAccountRateAt=null,commissionPerMillion="35",slippagePips="0.2",maxLeverage=10,startIndex=0,endIndex=candles?.length-1}){
 validateCandles(candles);if(!strategy||typeof strategy.evaluate!=="function")throw new TypeError("A deterministic strategy is required");if(!instrument)throw new TypeError("Instrument metadata is required");
-const pip=Number(instrument.pipSize),slip=number(slippagePips,"slippagePips");if(!(pip>0)||slip<0||slip>10)throw new RangeError("Invalid pip size or slippage");
+const pip=Number(instrument.pipSize),slip=number(slippagePips,"slippagePips"),riskPct=number(riskPerTradePct,"riskPerTradePct"),leverage=number(maxLeverage,"maxLeverage");if(!(pip>0)||slip<0||slip>10||riskPct<0.001||riskPct>0.02||leverage<1||leverage>10||Number(commissionPerMillion)<0||!Number.isFinite(Number(commissionPerMillion)))throw new RangeError("Invalid pip size, risk, leverage, commission or slippage");
 let balance=String(initialBalance);if(toScaled(balance)<=0n)throw new RangeError("Initial balance must be positive");
 const trades=[],equityCurve=[];let position=null,sequence=0;
 function conversionAt(index){if(instrument.quoteCurrency===accountCurrency)return"1";if(typeof quoteToAccountRateAt!=="function")throw new Error("Historical quote-to-account conversion series is required for "+instrument.quoteCurrency+"/"+accountCurrency);const rate=String(quoteToAccountRateAt(index,candles[index]));if(!(Number(rate)>0))throw new Error("Historical currency conversion is missing at candle "+index);return rate;}
@@ -32,7 +32,7 @@ balance=addMoney(balance,net);
 trades.push({id:++sequence,symbol:instrument.symbol,side:position.side,units:position.units,entryTime:position.entryTime,exitTime:candles[index].time,entryPrice:position.entryPrice,exitPrice,stopLoss:position.stopLoss,takeProfit:position.takeProfit,grossPnl:gross,entryCommission:position.entryCommission,exitCommission:exitFee,netPnl:subtractMoney(net,position.entryCommission),exitReason:reason,strategyId:strategy.id||"custom",strategyVersion:strategy.version||"unversioned"});
 position=null;
 }
-const firstIndex=Number(startIndex),lastIndex=Math.min(candles.length-1,Number(endIndex));if(!Number.isInteger(firstIndex)||firstIndex<0||!Number.isInteger(lastIndex)||lastIndex<0||lastIndex>=candles.length)throw new RangeError("Invalid backtest window bounds");
+const firstIndex=Number(startIndex),lastIndex=Math.min(candles.length-1,Number(endIndex));if(!Number.isInteger(firstIndex)||firstIndex<0||!Number.isInteger(lastIndex)||lastIndex<0||lastIndex>=candles.length||firstIndex>lastIndex)throw new RangeError("Invalid backtest window bounds");
 const minIndex=Math.max(1,Number(strategy.minimumCandles||2)-1,firstIndex-1);
 for(let signalIndex=minIndex;signalIndex<lastIndex;signalIndex++){
 const executionIndex=signalIndex+1,candle=candles[executionIndex];
@@ -49,7 +49,7 @@ const stopDistance=Number(signal.stopDistance),takeDistance=Number(signal.takePr
 const stopPips=(stopDistance/pip).toFixed(4),riskAmount=fromScaled(toScaled(balance)*toScaled(riskPerTradePct)/100000000n);
 const sizing=calculatePositionSize({riskAmount,stopPips,pipSize:instrument.pipSize,quoteToAccountRate:fx,minUnits:instrument.minUnits,stepUnits:instrument.stepUnits,contractSize:instrument.contractSize});
 if(sizing.units>0){
-const margin=calculateRequiredMargin({units:sizing.units,price:entry,quoteToAccountRate:fx,leverage:String(Math.min(Number(maxLeverage),10))});
+const margin=calculateRequiredMargin({units:sizing.units,price:entry,quoteToAccountRate:fx,leverage:String(leverage)});
 if(Number(margin)<=Number(balance)){
 const entryFee=calculateCommission({units:sizing.units,commissionPerMillion,quoteToAccountRate:fx});
 balance=subtractMoney(balance,entryFee);
