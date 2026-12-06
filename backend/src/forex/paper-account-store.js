@@ -7,7 +7,7 @@ return{schemaVersion:1,mode:"paper",account:{currency:String(currency||"USD").to
 function validateState(state){
 if(!state||state.schemaVersion!==1||state.mode!=="paper"||state.account?.liveTradingEnabled!==false||!Array.isArray(state.positions)||!Array.isArray(state.orders)||!Array.isArray(state.ledger))throw new Error("Forex paper account file failed schema or safety validation");
 if(!/^[A-Z]{3}$/.test(String(state.account.currency||"")))throw new Error("Forex paper account currency must be an ISO 4217 code");
-for(const key of ["initialBalance","balance","equity","peakEquity","dailyRealizedPnl","dailyNetPnl","marginUsed","freeMargin"])if(typeof state.account[key]!=="string"||!/^[-]?\\d+(?:\\.\\d{1,8})?$/.test(state.account[key])||!Number.isFinite(Number(state.account[key])))throw new Error("Forex paper account contains invalid "+key);
+for(const key of ["initialBalance","balance","equity","peakEquity","dailyRealizedPnl","dailyNetPnl","marginUsed","freeMargin"])if(typeof state.account[key]!=="string"||!/^[-]?\d+(?:\.\d{1,8})?$/.test(state.account[key])||!Number.isFinite(Number(state.account[key])))throw new Error("Forex paper account contains invalid "+key);
 if(Number(state.account.initialBalance)<=0||Number(state.account.leverage)<=0||typeof state.account.tradingPaused!=="boolean")throw new Error("Forex paper account risk configuration is invalid");
 return state;
 }
