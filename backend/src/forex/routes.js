@@ -2,12 +2,30 @@ import{Router}from"express";
 import{getInstrument,listInstruments}from"./instruments.js";
 import{normalizeQuote}from"./market-data.js";
 import{authorizeForexOrder}from"./risk.js";
+import{createEmaTrendStrategy}from"./strategies/ema-trend.js";
+import{runBacktest}from"./backtesting/engine.js";
+import{getForexSessionState}from"./sessions.js";
 export function mountForexRoutes(app,{requireApiKey,marketDataProvider=null}){
 if(!app||typeof app.use!=="function")throw new TypeError("Express app required");
 if(typeof requireApiKey!=="function")throw new TypeError("Authenticated API middleware required");
 const router=Router();
 router.get("/status",(_req,res)=>res.json({market:"forex",mode:"paper-only",liveTradingEnabled:false,tradingEnabled:false,providerConfigured:Boolean(marketDataProvider?.configured),note:"Only OANDA practice market data is supported. Persistent paper-account integration is not configured; no orders can be placed."}));
 router.get("/instruments",(_req,res)=>res.json({instruments:listInstruments()}));
+router.get("/sessions",(_req,res)=>res.json(getForexSessionState()));
+router.post("/backtest",async(req,res)=>{
+if(!marketDataProvider?.configured||typeof marketDataProvider.getCandles!=="function")return res.status(503).json({error:"OANDA practice historical data is not configured"});
+const instrument=getInstrument(req.body?.symbol);if(!instrument)return res.status(400).json({error:"Unsupported forex instrument"});
+const granularity=String(req.body?.granularity||"H1"),count=Number(req.body?.count||2000),accountCurrency=String(req.body?.accountCurrency||"USD").toUpperCase();
+if(instrument.quoteCurrency!==accountCurrency)return res.status(422).json({error:"Historical quote-to-account conversion series is required for this account currency. This endpoint currently backtests pairs quoted in the account currency only."});
+const riskPct=Number(req.body?.riskPerTradePct??0.005);if(!Number.isFinite(riskPct)||riskPct<0.001||riskPct>0.02)return res.status(400).json({error:"Backtest risk per trade must be between 0.1% and 2%"});
+try{
+const history=await marketDataProvider.getCandles(instrument.symbol,{granularity,count,price:"MBA"});
+const complete=history.candles.filter(x=>x.complete===true);
+const strategy=createEmaTrendStrategy({fastPeriod:Number(req.body?.strategy?.fastPeriod??20),slowPeriod:Number(req.body?.strategy?.slowPeriod??50),atrPeriod:Number(req.body?.strategy?.atrPeriod??14),stopAtrMultiple:Number(req.body?.strategy?.stopAtrMultiple??1.5),rewardRisk:Number(req.body?.strategy?.rewardRisk??2)});
+const result=runBacktest({candles:complete,strategy,instrument,initialBalance:String(req.body?.initialBalance??"10000"),accountCurrency,riskPerTradePct:String(riskPct),commissionPerMillion:String(req.body?.commissionPerMillion??"35"),slippagePips:String(req.body?.slippagePips??"0.2"),maxLeverage:10});
+return res.json({...result,data:{provider:"oanda-practice",granularity,requestedCandles:history.candles.length,completeCandles:complete.length}});
+}catch(e){return res.status(422).json({error:"Backtest could not be completed",detail:e.message});}
+});
 router.get("/quote",async(req,res)=>{
 if(!marketDataProvider?.configured)return res.status(503).json({error:"OANDA practice market data is not configured"});
 const instrument=getInstrument(req.query?.symbol);if(!instrument)return res.status(400).json({error:"Unsupported forex instrument"});
