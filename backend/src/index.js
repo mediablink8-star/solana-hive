@@ -1160,6 +1160,66 @@ function queueOpenBotCycleMessage(cycle, agent, text, stage) {
     status:"queued", answer:null, error:null, attempts:0, leaseUntil:null, createdAt, updatedAt:createdAt };
   db.openbot_messages.push(message);
 }
+async function startForexDecisionCycle(symbol){
+if(!durableStorageConfirmed)throw Object.assign(new Error("Persistent OpenBot queue storage is not confirmed."),{status:503});
+if(!forexMarketDataProvider.configured||!forexPaperService.active)throw Object.assign(new Error("Forex practice data, streaming and confirmed paper storage must be configured."),{status:503});
+if(forexPaperService.getState().account.tradingPaused)throw Object.assign(new Error("Forex paper account is paused. Resume it explicitly before starting autonomous cycles."),{status:423});
+if(!process.env.OPENBOT_RELAY_KEY||process.env.OPENBOT_RELAY_KEY.length<32||!openBotRelayConnected())throw Object.assign(new Error("OpenBot local relay is not connected."),{status:503});
+const instrument=getInstrument(symbol);if(!instrument)throw Object.assign(new Error("Unsupported forex instrument."),{status:400});
+const session=getForexSessionState();if(!session.marketOpen)throw Object.assign(new Error("Forex market is closed."),{status:423});
+const lastRateLimitFailure=db.openbot_cycles.filter(item=>/HTTP 429|requests in the last hour/i.test(item.error||"")).sort((a,b)=>Date.parse(b.updatedAt||"")-Date.parse(a.updatedAt||""))[0];
+const storedCooldown=Date.parse(db.openbot_relay.rateLimitedUntil||""),derivedCooldown=lastRateLimitFailure?Date.parse(lastRateLimitFailure.updatedAt||"")+OPENBOT_RATE_LIMIT_COOLDOWN_MS:0;
+const rateLimitedUntil=Math.max(Number.isFinite(storedCooldown)?storedCooldown:0,Number.isFinite(derivedCooldown)?derivedCooldown:0);
+if(rateLimitedUntil>Date.now())throw Object.assign(new Error("OpenBot request limit reached until "+new Date(rateLimitedUntil).toISOString()),{status:429});
+const activeCycle=db.openbot_cycles.find(item=>["queued","awaiting-specialists","awaiting-jarvis"].includes(item.status));
+if(activeCycle)throw Object.assign(new Error("Another OpenBot decision cycle is already active."),{status:409});
+const lastCycle=db.openbot_cycles.slice().sort((a,b)=>Date.parse(b.createdAt||"")-Date.parse(a.createdAt||""))[0];
+if(lastCycle&&Date.now()-Date.parse(lastCycle.createdAt||"")<OPENBOT_MIN_CYCLE_GAP_MS)throw Object.assign(new Error("OpenBot decision cycles are rate limited. Try again later."),{status:429});
+const [rawQuote,m15History,h1History]=await Promise.all([
+forexMarketDataProvider.getQuote(instrument.symbol),
+forexMarketDataProvider.getCandles(instrument.symbol,{granularity:"M15",count:160,price:"MBA"}),
+forexMarketDataProvider.getCandles(instrument.symbol,{granularity:"H1",count:100,price:"MBA"})
+]);
+const m15=m15History.candles.filter(x=>x.complete===true),h1=h1History.candles.filter(x=>x.complete===true);
+const strategy=createEmaTrendStrategy(),signal=strategy.evaluate(m15);
+if(!signal)throw Object.assign(new Error("No validated EMA/ATR setup is present on the latest completed M15 candles."),{status:422});
+const initialQuote=normalizeQuote(rawQuote),entry=signal.side==="buy"?initialQuote.ask:initialQuote.bid;
+const stopLoss=(entry+(signal.side==="buy"?-1:1)*signal.stopDistance).toFixed(instrument.pricePrecision);
+const takeProfit=(entry+(signal.side==="buy"?1:-1)*signal.takeProfitDistance).toFixed(instrument.pricePrecision);
+const preview=await forexPaperService.previewOrder({symbol:instrument.symbol,side:signal.side,stopLoss,takeProfit});
+if(!preview.ok)throw Object.assign(new Error("Forex risk preview rejected the setup: "+preview.reason),{status:422});
+const account=forexPaperService.getState().account;
+const candidate={
+market:"forex",symbol:instrument.symbol,quote:preview.quote,session,
+strategy:{id:strategy.id,version:strategy.version,parameters:strategy.parameters},
+strategySignal:signal,stopLoss,takeProfit,
+sizing:{maxApprovedUnits:preview.maxApprovedUnits,estimatedRisk:preview.estimatedRisk,maxRiskAmount:preview.maxRiskAmount,stopPips:preview.stopPips,riskPctOfEquity:preview.riskPctOfEquity},
+account:{currency:account.currency,equity:account.equity,freeMargin:account.freeMargin,openPositions:forexPaperService.getState().positions.filter(p=>p.status==="open").map(p=>({symbol:p.symbol,side:p.side,units:p.units,markPrice:p.markPrice}))},
+m15Candles:m15.slice(-12),h1Candles:h1.slice(-8),
+macroCalendar:{available:false,note:"No verified economic-calendar feed is connected. Do not invent upcoming or historical events."}
+};
+const cycle={id:crypto.randomUUID(),market:"forex",symbol:instrument.symbol,status:"awaiting-specialists",phase:"specialists",createdAt:now(),updatedAt:now(),votes:[],candidate};
+const roles={
+wallet_hunter:"Forex Opportunity Scout: assess quote quality, pair suitability, liquidity and market session using only supplied evidence.",
+rug_detector:"Market Anomaly Sentinel: identify stale/crossed quotes, abnormal spreads, data gaps and abnormal price behaviour. REJECT only on a concrete severe anomaly.",
+portfolio_manager:"Assess account equity, free margin, existing positions, concentration and the proposed position size. Flag correlated exposure.",
+execution_trader:"Assess whether the supplied bid/ask spread, quote freshness, stop distance and proposed units make a paper fill acceptable.",
+risk_manager:"Independent risk authority. Review the deterministic sizing, estimated risk, daily net P/L, drawdown and currency exposure. REJECT any hard risk breach.",
+strategy_analyst:"Evaluate whether the supplied versioned EMA/ATR signal is coherent. Do not claim profitability or validation that is not shown.",
+social_intelligence:"Macro and News Intelligence. Only use the supplied macroCalendar. It explicitly says no verified calendar is connected; do not invent news or events. State this limitation and vote HOLD if material event risk cannot be assessed.",
+technical_analyst:"Evaluate M15 and H1 completed candles, trend alignment, volatility and whether the deterministic EMA/ATR direction is technically coherent.",
+token_scout:"Forex Market Scout: independently assess the pair, session, current quote and supplied strategy setup. Do not use crypto or token assumptions."
+};
+db.openbot_cycles.push(cycle);
+const instruction="You are a specialist in JARVIS Forex paper trading. Use only the supplied quote, completed candles, account state and data-quality evidence. No live orders, no fabricated news, no changing settings. Return ONLY JSON: {\"recommendation\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"findings\":\"...\"}. A missing optional feed is a limitation, not evidence of safety.\\n";
+for(const agent of OPENBOT_TRADING_AGENTS){
+queueOpenBotCycleMessage(cycle,agent,instruction+"ROLE: "+roles[agent.role]+"\\nFOREX CANDIDATE:\\n"+JSON.stringify(candidate),"specialist");
+}
+if(db.openbot_messages.length>500)db.openbot_messages=db.openbot_messages.slice(-500);
+recordEvent("forex_agent_cycle_submitted",{cycleId:cycle.id,symbol:cycle.symbol,specialists:OPENBOT_TRADING_AGENTS.length});
+broadcast({type:"forex_agent_cycle",payload:{id:cycle.id,symbol:cycle.symbol,status:cycle.status},timestamp:now()});
+saveDb();return cycle;
+}
 function failOpenBotCycle(cycle, reason) {
   cycle.status = "failed"; cycle.error = String(reason).slice(0,1000); cycle.updatedAt = now();
   if (/HTTP 429|requests in the last hour/i.test(cycle.error)) {
