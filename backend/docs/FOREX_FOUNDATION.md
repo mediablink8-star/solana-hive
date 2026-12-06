@@ -19,7 +19,7 @@ An isolated FX domain is added without changing Solana execution modules, the ex
 - The OANDA adapter uses the fixed practice REST host and contains no order-submission methods.
 - Configure OANDA practice credentials only: OANDA_ACCESS_TOKEN and OANDA_ACCOUNT_ID.
 - Operator-confirmed atomic forex paper-account persistence, order ledger, idempotent entry/partial-close accounting, mark-to-market, margin reservation and automatic stop/target monitoring are implemented.
-- Paper entries remain disabled by default. To enable the guarded paper-only service, configure FOREX_PAPER_STORAGE_CONFIRMED=true, FOREX_PAPER_TRADING_ENABLED=true, OANDA_ACCESS_TOKEN, OANDA_ACCOUNT_ID, and optionally FOREX_PAPER_DB_FILE, FOREX_PAPER_INITIAL_BALANCE and FOREX_PAPER_ACCOUNT_CURRENCY. The account starts paused; an authenticated POST to /forex/paper/resume is still required.
+- Paper entries remain disabled by default. To enable the guarded paper-only service, configure FOREX_PAPER_STORAGE_CONFIRMED=true, FOREX_PAPER_TRADING_ENABLED=true, FOREX_STRATEGY_APPROVED=true (only after independent walk-forward validation), OANDA_ACCESS_TOKEN, OANDA_ACCOUNT_ID, and optionally FOREX_PAPER_DB_FILE, FOREX_PAPER_INITIAL_BALANCE and FOREX_PAPER_ACCOUNT_CURRENCY. The account starts paused; an authenticated POST to /forex/paper/resume is still required. FOREX_STRATEGY_APPROVED defaults to false and prevents all new paper entries until an operator explicitly attests that the strategy passed independent validation.
 - No live order endpoint or live broker adapter exists.
 - Risk preview is advisory and does not create an order.
 - Backtesting is research-only and does not establish a profitable edge. Results require out-of-sample and walk-forward validation.
