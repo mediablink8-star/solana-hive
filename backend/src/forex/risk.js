@@ -44,5 +44,5 @@ add(instrument.quoteCurrency,(qty*conversion)*-signed);
 }catch(e){return reject(e.message);}
 for(const [currency,amount]of exposure)if((amount<0n?-amount:amount)>maxExposure)return reject("Currency exposure limit exceeded: "+currency);
 const actualRisk=fromScaled(toScaled(size.riskPerUnit)*BigInt(order.units));
-return{ok:true,approved:true,symbol:instrument.symbol,side:order.side,units:Number(order.units),maxApprovedUnits:size.units,entryReference:entry,stopLoss:stop,stopPips:Number(pips),estimatedRisk:actualRisk,maxRiskAmount:riskBudget,riskPctOfEquity:Number(actualRisk)/(Number(equity)/100000000)*100,quoteToAccountRate,accountCurrency,quoteTimestamp:q.timestamp,mode:"paper"};
+return{ok:true,approved:true,symbol:instrument.symbol,side:order.side,units:Number(order.units),maxApprovedUnits:size.units,entryReference:entry,stopLoss:stop,stopPips:Number(pips),estimatedRisk:actualRisk,maxApprovedRisk:fromScaled(toScaled(size.riskPerUnit)*BigInt(size.units)),riskPerUnit:size.riskPerUnit,maxRiskAmount:riskBudget,riskPctOfEquity:Number(actualRisk)/(Number(equity)/100000000)*100,quoteToAccountRate,accountCurrency,quoteTimestamp:q.timestamp,mode:"paper"};
 }
