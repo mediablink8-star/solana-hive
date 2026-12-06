@@ -17,6 +17,10 @@ import { mountForexRoutes } from "./forex/routes.js";
 import { createOandaPracticeProvider } from "./forex/providers/oanda-practice.js";
 import { createForexPaperStore } from "./forex/paper-account-store.js";
 import { createForexPaperTradingService } from "./forex/paper-trading-service.js";
+import { getInstrument } from "./forex/instruments.js";
+import { normalizeQuote } from "./forex/market-data.js";
+import { getForexSessionState } from "./forex/sessions.js";
+import { createEmaTrendStrategy } from "./forex/strategies/ema-trend.js";
 
 const app = express();
 const marketData = createMarketData();
