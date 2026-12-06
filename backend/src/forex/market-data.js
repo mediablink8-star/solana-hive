@@ -9,6 +9,8 @@ if(!Number.isFinite(timestamp))throw new TypeError("Quote timestamp must be vali
 if(timestamp>now+5000)throw new TypeError("Future-dated quote rejected");
 if(now-timestamp>maxAgeMs)throw new TypeError("Stale quote rejected");
 if(!source)throw new TypeError("Quote source is required");
-const quoteToAccountRate=input.quoteToAccountRate==null?null:String(input.quoteToAccountRate);\nif(quoteToAccountRate!==null&&(!Number.isFinite(Number(quoteToAccountRate))||Number(quoteToAccountRate)<=0))throw new TypeError("Quote-to-account conversion rate must be positive");\nreturn Object.freeze({symbol,bid,ask,mid:(bid+ask)/2,spread:ask-bid,timestamp:new Date(timestamp).toISOString(),source,quoteToAccountRate});
+const quoteToAccountRate=input.quoteToAccountRate==null?null:String(input.quoteToAccountRate);
+if(quoteToAccountRate!==null&&(!Number.isFinite(Number(quoteToAccountRate))||Number(quoteToAccountRate)<=0))throw new TypeError("Quote-to-account conversion rate must be positive");
+return Object.freeze({symbol,bid,ask,mid:(bid+ask)/2,spread:ask-bid,timestamp:new Date(timestamp).toISOString(),source,quoteToAccountRate});
 }
 export function createMarketDataProvider({getQuote}){if(typeof getQuote!=="function")throw new TypeError("A getQuote provider function is required");return Object.freeze({async getQuote(symbol,options={}){const raw=await getQuote(String(symbol).toUpperCase(),options);return normalizeQuote({...raw,symbol:String(symbol).toUpperCase()},options);}});}
