@@ -1,0 +1,12 @@
+import{divScaled,fromScaled,mulScaled,roundDownToStep,toScaled}from"./decimal.js";
+export function calculatePipDistance({fromPrice,toPrice,pipSize}){const d=toScaled(toPrice,"toPrice")-toScaled(fromPrice,"fromPrice"),p=toScaled(pipSize,"pipSize");if(p<=0n)throw new RangeError("pipSize must be positive");return fromScaled(divScaled(d<0n?-d:d,p));}
+export function calculatePositionSize({riskAmount,stopPips,pipSize,quoteToAccountRate="1",minUnits=1000,stepUnits=1000,contractSize=100000}){
+const risk=toScaled(riskAmount,"riskAmount"),pips=toScaled(stopPips,"stopPips"),pip=toScaled(pipSize,"pipSize"),fx=toScaled(quoteToAccountRate,"quoteToAccountRate");
+if(risk<=0n||pips<=0n||pip<=0n||fx<=0n)throw new RangeError("Risk, stop distance, pip size and conversion rate must be positive");
+const perUnit=mulScaled(mulScaled(pip,pips),fx);if(perUnit<=0n)throw new RangeError("Risk per unit invalid");
+const units=roundDownToStep(risk/perUnit,stepUnits);if(units<BigInt(minUnits))return{units:0,lots:"0",riskAmount:"0",riskPerUnit:fromScaled(perUnit),reason:"Calculated size is below instrument minimum"};
+return{units:Number(units),lots:(Number(units)/Number(contractSize)).toFixed(2),riskAmount:fromScaled(perUnit*units),riskPerUnit:fromScaled(perUnit),reason:null};
+}
+export function calculateUnrealizedPnl({side,units,entryPrice,markPrice,quoteToAccountRate="1"}){if(!["buy","sell"].includes(side))throw new TypeError("side must be buy or sell");const q=BigInt(units);if(q<=0n)throw new RangeError("units must be positive");const a=toScaled(entryPrice,"entryPrice"),b=toScaled(markPrice,"markPrice"),fx=toScaled(quoteToAccountRate,"quoteToAccountRate"),move=side==="buy"?b-a:a-b;return fromScaled(mulScaled(move*q,fx));}
+export function calculateRequiredMargin({units,price,quoteToAccountRate="1",leverage}){const q=BigInt(units),p=toScaled(price,"price"),fx=toScaled(quoteToAccountRate,"quoteToAccountRate"),lev=toScaled(leverage,"leverage");if(q<=0n||p<=0n||fx<=0n||lev<=0n)throw new RangeError("Margin inputs must be positive");return fromScaled(divScaled(mulScaled(p*q,fx),lev));}
+export function calculateCommission({units,commissionPerMillion="0",quoteToAccountRate="1"}){const q=BigInt(units),rate=toScaled(commissionPerMillion,"commissionPerMillion"),fx=toScaled(quoteToAccountRate,"quoteToAccountRate");if(q<0n||rate<0n||fx<=0n)throw new RangeError("Commission inputs invalid");return fromScaled(mulScaled(q*rate/1000000n,fx));}
