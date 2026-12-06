@@ -1,5 +1,5 @@
 import crypto from"node:crypto";
-import{getInstrument}from"./instruments.js";
+import{getInstrument,listInstruments}from"./instruments.js";
 import{normalizeQuote}from"./market-data.js";
 import{authorizeForexOrder}from"./risk.js";
 import{executePaperClose,executePaperOrder}from"./execution/paper-broker.js";
@@ -9,7 +9,8 @@ import{fromScaled,toScaled}from"./decimal.js";
 function maxBig(a,b){return a>b?a:b;}
 export function createForexPaperTradingService({store,marketDataProvider,enabled=false,riskConfig={},executionConfig={},clock=()=>Date.now()}={}){
 if(!store||typeof store.transact!=="function"||typeof store.getState!=="function")throw new TypeError("Forex paper store is required");
-const provider=marketDataProvider,ready=store.storageConfirmed===true&&provider?.configured===true,active=enabled===true&&ready;
+const provider=marketDataProvider,ready=store.storageConfirmed===true&&provider?.configured===true,active=enabled===true&&ready&&typeof provider?.streamQuotes==="function";
+const latestQuotes=new Map();
 function reject(reason){return{ok:false,reason};}
 async function refreshState(state,now=Date.now()){
 const today=new Date(now).toISOString().slice(0,10);
@@ -17,7 +18,7 @@ if(state.account.dailyPnlDate!==today){state.account.dailyPnlDate=today;state.ac
 let unrealized=0n;
 for(const position of state.positions.filter(p=>p.status==="open")){
 const instrument=getInstrument(position.symbol);if(!instrument)throw new Error("Open position references an unsupported instrument");
-const raw=await provider.getQuote(instrument.symbol),quote=normalizeQuote(raw,{now});
+const cached=latestQuotes.get(instrument.symbol),raw=cached&&now-Date.parse(cached.timestamp)<=30000?cached:await provider.getQuote(instrument.symbol),quote=normalizeQuote(raw,{now});
 const conversion=instrument.quoteCurrency===String(state.account.currency||"USD").toUpperCase()?"1":String(quote.quoteToAccountRate||"");
 if(!conversion)throw new Error("Missing current conversion rate for "+instrument.quoteCurrency+" to "+state.account.currency);
 const mark=position.side==="buy"?quote.bid:quote.ask;
@@ -68,11 +69,11 @@ return{ok:true,order:storedOrder,position,risk,account:state.account};
 });
 return tx.result;
 }
-async function closePosition({positionId,units,idempotencyKey}){
+async function closePosition({positionId,units,idempotencyKey,quoteOverride=null}){
 if(!store.storageConfirmed||!provider?.configured)return reject("Paper close requires confirmed storage and OANDA practice market data");
 const now=clock(),key=String(idempotencyKey||"").trim();if(key.length<12)return reject("A stable close idempotencyKey is required");
 const before=store.getState(),existing=before.orders.find(o=>o.idempotencyKey===key);if(existing)return{ok:true,duplicate:true,order:existing};const candidate=before.positions.find(p=>p.id===positionId&&p.status==="open");if(!candidate)return reject("Open paper position not found");
-const instrument=getInstrument(candidate.symbol);let raw;try{raw=await provider.getQuote(instrument.symbol);}catch(e){return reject("Market-data provider error: "+e.message);}
+const instrument=getInstrument(candidate.symbol);let raw;try{raw=quoteOverride||await provider.getQuote(instrument.symbol);}catch(e){return reject("Market-data provider error: "+e.message);}
 let quote;try{quote=normalizeQuote(raw,{now});}catch(e){return reject(e.message);}
 const tx=await store.transact(async state=>{
 const duplicate=state.orders.find(o=>o.idempotencyKey===key);if(duplicate)return{ok:true,duplicate:true,order:duplicate};
@@ -112,7 +113,33 @@ await refreshAccount();return{ok:true,results};
 }
 function startMonitor({intervalMs=5000}={}){
 if(!ready)return()=>{};
-const timer=setInterval(()=>monitorOpenPositions().catch(()=>{}),Math.max(1000,intervalMs));timer.unref?.();return()=>clearInterval(timer);
+let stopped=false,controller=null,lastRefresh=0;
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function runStream(){
+const symbols=listInstruments().map(x=>x.symbol);
+while(!stopped){
+controller=new AbortController();
+try{
+for await(const raw of provider.streamQuotes(symbols,{signal:controller.signal})){
+if(stopped)break;
+const now=clock();let quote;try{quote=normalizeQuote(raw,{now});}catch{continue;}
+latestQuotes.set(quote.symbol,quote);
+const open=store.getState().positions.filter(p=>p.status==="open"&&p.symbol===quote.symbol);
+for(const position of open){
+const mark=position.side==="buy"?quote.bid:quote.ask;
+const stop=position.side==="buy"?Number(mark)<=Number(position.stopLoss):Number(mark)>=Number(position.stopLoss);
+const take=position.takeProfit!=null&&(position.side==="buy"?Number(mark)>=Number(position.takeProfit):Number(mark)<=Number(position.takeProfit));
+if(stop||take)await closePosition({positionId:position.id,units:position.units,idempotencyKey:"auto-exit-"+position.id+"-"+quote.timestamp,quoteOverride:quote});
+}
+if(now-lastRefresh>=Math.max(1000,intervalMs)){await refreshAccount();lastRefresh=now;}
+}
+}catch{}
+if(!stopped)await wait(1000);
+}
+}
+async function runPolling(){while(!stopped){try{await monitorOpenPositions();}catch{}await wait(Math.max(1000,intervalMs));}}
+runStream().catch(()=>{if(!stopped)runPolling().catch(()=>{});});
+return()=>{stopped=true;controller?.abort();};
 }
 return Object.freeze({active,storageConfirmed:store.storageConfirmed,getState:()=>store.getState(),refreshAccount,setTradingPaused,placeOrder,closePosition,monitorOpenPositions,startMonitor});
 }
