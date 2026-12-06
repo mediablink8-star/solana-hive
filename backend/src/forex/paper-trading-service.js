@@ -50,11 +50,11 @@ let quote;try{quote=normalizeQuote(raw,{now});}catch(e){return reject(e.message)
 const tx=await store.transact(async state=>{
 const duplicate=state.orders.find(o=>o.idempotencyKey===key);if(duplicate)return{ok:true,duplicate:true,order:duplicate};
 if(state.account.tradingPaused)return reject("Forex paper trading is paused by the kill switch");
-await refreshState(state);
+await refreshState(state,now);
 const order={...input,symbol:instrument.symbol,mode:"paper",quoteToAccountRate:input.quoteToAccountRate||quote.quoteToAccountRate||undefined};
-const risk=authorizeForexOrder({order,instrument,quote,account:state.account,openPositions:state.positions.filter(p=>p.status==="open"),riskConfig});
+const risk=authorizeForexOrder({order,instrument,quote,account:state.account,openPositions:state.positions.filter(p=>p.status==="open"),riskConfig,now});
 if(!risk.ok)return reject(risk.reason);
-const fill=executePaperOrder({order,instrument,quote,riskApproval:risk,account:state.account,executionConfig});
+const fill=executePaperOrder({order,instrument,quote,riskApproval:risk,account:state.account,executionConfig,now});
 if(!fill.accepted)return reject(fill.reason);
 const fee=toScaled(fill.commission),margin=toScaled(fill.requiredMargin);
 state.account.balance=fromScaled(toScaled(state.account.balance)-fee);state.account.marginUsed=fromScaled(toScaled(state.account.marginUsed)+margin);
@@ -63,7 +63,7 @@ const position={id:crypto.randomUUID(),orderId:fill.orderId,symbol:instrument.sy
 const storedOrder={...fill,idempotencyKey:key,positionId:position.id};
 state.positions.push(position);state.orders.push(storedOrder);
 state.ledger.push({id:crypto.randomUUID(),type:"entry",positionId:position.id,orderId:fill.orderId,commission:fill.commission,amount:"-"+fill.commission,createdAt:fill.filledAt});
-await refreshState(state);
+await refreshState(state,now);
 return{ok:true,order:storedOrder,position,risk,account:state.account};
 });
 return tx.result;
@@ -88,7 +88,7 @@ state.account.dailyRealizedPnl=fromScaled(toScaled(state.account.dailyRealizedPn
 state.account.marginUsed=fromScaled(toScaled(state.account.marginUsed)-toScaled(fill.marginRelease));
 const storedOrder={...fill,idempotencyKey:key};state.orders.push(storedOrder);
 state.ledger.push({id:crypto.randomUUID(),type:"exit",positionId,orderId:fill.orderId||null,grossPnl:fill.grossPnl,commission:fill.commission,netPnl:fill.netPnl,units:closedUnits,createdAt:fill.closedAt});
-await refreshState(state);
+await refreshState(state,now);
 return{ok:true,order:storedOrder,position,account:state.account};
 });
 return tx.result;
