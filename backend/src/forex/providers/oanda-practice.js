@@ -15,12 +15,12 @@ return Object.freeze({
 configured,
 async getQuote(symbol){
 const pair=String(symbol||"").toUpperCase();if(!PAIR_PATTERN.test(pair))throw new TypeError("Invalid FX pair");
-const code=pair.replace("/","_"),data=await request("/v3/accounts/"+encodeURIComponent(accountId)+"/pricing",{instruments:code});
+const code=pair.replace("/","_"),data=await request("/v3/accounts/"+encodeURIComponent(accountId)+"/pricing",{instruments:code,includeHomeConversions:"true"});
 const item=(data.prices||[]).find(x=>x.instrument===code);
 if(!item||item.status!=="tradeable")throw new Error("OANDA has no tradeable price for "+pair);
 const bids=(item.bids||[]).map(x=>Number(x.price)).filter(Number.isFinite),asks=(item.asks||[]).map(x=>Number(x.price)).filter(Number.isFinite);
 if(!bids.length||!asks.length)throw new Error("OANDA returned an incomplete bid/ask quote");
-return{symbol:pair,bid:String(Math.max(...bids)),ask:String(Math.min(...asks)),timestamp:item.time,source:"oanda-practice"};
+const quoteCurrency=pair.split("/")[1],conversion=(data.homeConversions||[]).find(x=>x.currency===quoteCurrency);\nreturn{symbol:pair,bid:String(Math.max(...bids)),ask:String(Math.min(...asks)),timestamp:item.time,source:"oanda-practice",quoteToAccountRate:conversion?.accountLoss||null};
 },
 async getCandles(symbol,{granularity="M5",count=500,price="MBA"}={}){
 const pair=String(symbol||"").toUpperCase();if(!PAIR_PATTERN.test(pair))throw new TypeError("Invalid FX pair");
