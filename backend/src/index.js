@@ -1239,7 +1239,55 @@ function failOpenBotCycle(cycle, reason) {
   broadcast({ type:"openbot_decision_cycle", payload:{ id:cycle.id, mint:cycle.mint, status:cycle.status, error:cycle.error, retryAfter:cycle.retryAfter || null }, timestamp:now() });
   saveDb();
 }
+async function finalizeForexOpenBotCycle(cycle){
+const specialists=db.openbot_messages.filter(item=>item.cycleId===cycle.id&&item.stage==="specialist");
+if(specialists.some(item=>item.status==="failed"))return failOpenBotCycle(cycle,"A forex specialist delivery failed.");
+if(specialists.length!==OPENBOT_TRADING_AGENTS.length)return failOpenBotCycle(cycle,"Forex specialist roster mismatch.");
+if(specialists.some(item=>item.status!=="completed"))return;
+const roster=validateAgentRoster(specialists,OPENBOT_TRADING_AGENTS);if(!roster.ok)return failOpenBotCycle(cycle,roster.error);
+const votes=roster.ordered.map(item=>({item,vote:parseAgentVote(item.answer)}));if(votes.some(x=>!x.vote))return failOpenBotCycle(cycle,"A forex specialist returned an invalid decision schema.");
+if(cycle.phase==="specialists"){
+const summary=votes.map(({item,vote})=>({agent:item.agentName,role:item.role,...vote}));
+cycle.votes=summary;cycle.phase="jarvis";cycle.status="awaiting-jarvis";cycle.updatedAt=now();
+const strategyApproved=process.env.FOREX_STRATEGY_APPROVED==="true";
+const prompt="You are JARVIS, the final coordinator for an autonomous FOREX PAPER-TRADING cycle. Review the supplied market evidence and all nine specialist reports. Never invent macro news, data or validation results. The EMA/ATR strategy has not passed independent walk-forward validation unless the server explicitly marks strategyApproved=true. Risk Manager must vote BUY, Execution Trader must vote BUY, Technical Analyst must vote BUY, Strategy Analyst must vote BUY, and at least three specialists must vote BUY. Any missing mandatory approval means HOLD. A Risk Manager REJECT is an unconditional veto. Do not invent order size or price levels; the server controls those deterministically. Reply ONLY with JSON {\"recommendation\":\"BUY|HOLD|REJECT\",\"confidence\":0,\"findings\":\"...\"}.\\n\\nSTRATEGY_APPROVED: "+strategyApproved+"\\nCANDIDATE:\\n"+JSON.stringify(cycle.candidate)+"\\nSPECIALIST_REPORTS:\\n"+JSON.stringify(summary);
+queueOpenBotCycleMessage(cycle,OPENBOT_JARVIS_AGENT,prompt,"jarvis");
+recordEvent("forex_jarvis_review_submitted",{cycleId:cycle.id,symbol:cycle.symbol,specialists:summary.length});
+saveDb();return;
+}
+if(cycle.phase!=="jarvis")return;
+const jarvisMessages=db.openbot_messages.filter(item=>item.cycleId===cycle.id&&item.stage==="jarvis");
+if(jarvisMessages.length!==1)return failOpenBotCycle(cycle,"Forex Jarvis response is missing or duplicated.");
+const jarvis=jarvisMessages[0];
+if(jarvis.agentId!==OPENBOT_JARVIS_AGENT.id||jarvis.role!==OPENBOT_JARVIS_AGENT.role||jarvis.agentName!==OPENBOT_JARVIS_AGENT.name)return failOpenBotCycle(cycle,"Forex Jarvis identity validation failed.");
+if(jarvis.status==="failed")return failOpenBotCycle(cycle,"Forex Jarvis delivery failed.");
+if(jarvis.status!=="completed")return;
+const finalVote=parseAgentVote(jarvis.answer);if(!finalVote)return failOpenBotCycle(cycle,"Forex Jarvis response did not match the decision schema.");
+const voteFor=role=>votes.find(x=>x.item.role===role)?.vote?.recommendation;
+const veto=voteFor("risk_manager")==="REJECT";
+const mandatory=voteFor("risk_manager")==="BUY"&&voteFor("execution_trader")==="BUY"&&voteFor("technical_analyst")==="BUY"&&voteFor("strategy_analyst")==="BUY";
+const buys=votes.filter(x=>x.vote.recommendation==="BUY").length;
+const strategyApproved=process.env.FOREX_STRATEGY_APPROVED==="true";
+const account=forexPaperService.getState().account;
+const canExecute=finalVote.recommendation==="BUY"&&mandatory&&buys>=3&&!veto&&strategyApproved&&forexPaperService.active&&account.tradingPaused===false;
+let trade={executed:false,status:"not_eligible",reason:!strategyApproved?"Strategy has not passed independent walk-forward validation; autonomous execution remains disabled.":veto?"Risk Manager veto.":!mandatory?"Mandatory Risk, Execution, Technical and Strategy approvals were not all BUY.":buys<3?"Fewer than three specialist BUY votes.":account.tradingPaused?"Forex paper kill switch is active.":"JARVIS did not approve."};
+if(canExecute){
+const candidate=cycle.candidate;
+const result=await forexPaperService.placeOrder({
+symbol:cycle.symbol,side:candidate.strategySignal.side,units:candidate.sizing.maxApprovedUnits,
+stopLoss:candidate.stopLoss,takeProfit:candidate.takeProfit,
+quoteToAccountRate:candidate.quote.quoteToAccountRate||undefined,
+idempotencyKey:"forex-cycle-"+cycle.id
+});
+trade=result.ok?{executed:true,status:"paper-traded",...result}:{executed:false,status:"rejected",reason:result.reason};
+}
+cycle.finalVote=finalVote;cycle.trade=trade;cycle.status=trade.executed?"paper-traded":"completed";cycle.updatedAt=now();
+recordEvent("forex_agent_cycle_completed",{cycleId:cycle.id,symbol:cycle.symbol,decision:finalVote.recommendation,buyVotes:buys,tradeStatus:trade.status,executionAllowed:canExecute});
+broadcast({type:"forex_agent_cycle",payload:{id:cycle.id,symbol:cycle.symbol,status:cycle.status,votes:cycle.votes,finalVote,trade},timestamp:now()});
+saveDb();
+}
 async function finalizeOpenBotCycle(cycle) {
+  if (cycle.market === "forex") return finalizeForexOpenBotCycle(cycle);
   const token = findToken(cycle.mint);
   if (!token || !(num(token.priceSol)>0)) return failOpenBotCycle(cycle, "Candidate no longer has fresh verified market data.");
   const specialists = db.openbot_messages.filter(item => item.cycleId === cycle.id && item.stage === "specialist");
