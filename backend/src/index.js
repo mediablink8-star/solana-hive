@@ -1959,6 +1959,21 @@ app.use((err,req,res,_next) => { console.error("API error",req.method,req.path,e
 
 const PORT=process.env.PORT || 4000;
 const HOST=process.env.HOST || (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
+function startForexAutonomyScheduler(){
+if(process.env.FOREX_AUTONOMY_ENABLED!=="true")return()=>{};
+let running=false,cursor=0;
+const symbols=["EUR/USD","GBP/USD","USD/JPY","AUD/USD"];
+const intervalMs=Math.max(60000,num(process.env.FOREX_AUTONOMY_INTERVAL_MS,900000));
+const timer=setInterval(async()=>{
+if(running||!forexPaperService.active||forexPaperService.getState().account.tradingPaused||process.env.FOREX_STRATEGY_APPROVED!=="true")return;
+running=true;
+try{await startForexDecisionCycle(symbols[cursor%symbols.length]);cursor=(cursor+1)%symbols.length;}
+catch(error){if(error.status!==422)recordEvent("forex_autonomy_cycle_skipped",{reason:String(error.message||error).slice(0,500)});}
+finally{running=false;}
+},intervalMs);
+timer.unref?.();return()=>clearInterval(timer);
+}
+const stopForexAutonomyScheduler = startForexAutonomyScheduler();
 const server=app.listen(PORT,HOST,()=>{
   console.log(`SOLANA HIVE API listening on ${PORT}`);
   console.log("API authentication configured:",Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32));
