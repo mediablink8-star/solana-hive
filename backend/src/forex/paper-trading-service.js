@@ -153,7 +153,7 @@ if(!stopped)await wait(1000);
 }
 }
 async function runPolling(){while(!stopped){try{await monitorOpenPositions();}catch{}await wait(Math.max(1000,intervalMs));}}
-runStream().catch(()=>{if(!stopped)runPolling().catch(()=>{});});
+if(typeof provider.streamQuotes!=="function")runPolling().catch(()=>{});else runStream().catch(()=>{if(!stopped)runPolling().catch(()=>{});});
 return()=>{stopped=true;controller?.abort();};
 }
 return Object.freeze({active,storageConfirmed:store.storageConfirmed,getState:()=>store.getState(),refreshAccount,setTradingPaused,previewOrder,placeOrder,closePosition,monitorOpenPositions,startMonitor});
