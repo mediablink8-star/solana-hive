@@ -1,7 +1,7 @@
 import{calculatePositionSize,calculatePipDistance}from"./accounting.js";
 import{fromScaled,toScaled}from"./decimal.js";
 import{normalizeQuote}from"./market-data.js";
-export const DEFAULT_FOREX_RISK=Object.freeze({riskPerTradePct:"0.005",maxDailyLossPct:"0.02",maxDrawdownPct:"0.08",maxOpenPositions:3,maxQuoteAgeMs:30000,maxCurrencyExposureAccount:"200000"});
+export const DEFAULT_FOREX_RISK=Object.freeze({riskPerTradePct:"0.005",maxDailyLossPct:"0.02",maxDrawdownPct:"0.08",maxOpenPositions:3,maxQuoteAgeMs:30000,maxCurrencyExposureAccount:"200000",slippageBufferPips:"0.5"});
 export function authorizeForexOrder({order,instrument,quote,account,openPositions=[],riskConfig={},now=Date.now()}){
 const cfg={...DEFAULT_FOREX_RISK,...riskConfig},reject=reason=>({ok:false,approved:false,reason});
 if(!order||!instrument||!account)return reject("Order, instrument and account are required");
@@ -24,7 +24,7 @@ if(!quoteToAccountRate)return reject("A verified "+instrument.quoteCurrency+" to
 try{if(toScaled(quoteToAccountRate,"quoteToAccountRate")<=0n)return reject("Quote-to-account conversion rate must be positive");}catch(e){return reject(e.message);}
 if(!Number.isFinite(stop)||stop<=0)return reject("A valid stop loss is mandatory");
 if((order.side==="buy"&&stop>=entry)||(order.side==="sell"&&stop<=entry))return reject("Stop loss is on the wrong side of entry");
-let pips,size;try{pips=calculatePipDistance({fromPrice:entry,toPrice:stop,pipSize:instrument.pipSize});size=calculatePositionSize({riskAmount:String(Number(equity)/100000000*Number(cfg.riskPerTradePct)),stopPips:pips,pipSize:instrument.pipSize,quoteToAccountRate,minUnits:instrument.minUnits,stepUnits:instrument.stepUnits,contractSize:instrument.contractSize});}catch(e){return reject(e.message);}
+let pips,size,riskBudget;try{pips=calculatePipDistance({fromPrice:entry,toPrice:stop,pipSize:instrument.pipSize});riskBudget=fromScaled(equity*toScaled(cfg.riskPerTradePct)/100000000n);const sizingStopPips=fromScaled(toScaled(pips)+toScaled(cfg.slippageBufferPips));size=calculatePositionSize({riskAmount:riskBudget,stopPips:sizingStopPips,pipSize:instrument.pipSize,quoteToAccountRate,minUnits:instrument.minUnits,stepUnits:instrument.stepUnits,contractSize:instrument.contractSize});}catch(e){return reject(e.message);}
 if(!size.units)return reject(size.reason||"Position size below minimum");
 if(Number(order.units)>size.units)return reject("Requested units exceed deterministic risk-based size");
 const exposure=new Map(),add=(currency,value)=>exposure.set(currency,(exposure.get(currency)||0n)+value);
@@ -44,5 +44,5 @@ add(instrument.quoteCurrency,(qty*conversion)*-signed);
 }catch(e){return reject(e.message);}
 for(const [currency,amount]of exposure)if((amount<0n?-amount:amount)>maxExposure)return reject("Currency exposure limit exceeded: "+currency);
 const actualRisk=fromScaled(toScaled(size.riskPerUnit)*BigInt(order.units));
-return{ok:true,approved:true,symbol:instrument.symbol,side:order.side,units:Number(order.units),maxApprovedUnits:size.units,entryReference:entry,stopLoss:stop,stopPips:Number(pips),estimatedRisk:actualRisk,riskPctOfEquity:Number(actualRisk)/(Number(equity)/100000000)*100,quoteToAccountRate,accountCurrency,quoteTimestamp:q.timestamp,mode:"paper"};
+return{ok:true,approved:true,symbol:instrument.symbol,side:order.side,units:Number(order.units),maxApprovedUnits:size.units,entryReference:entry,stopLoss:stop,stopPips:Number(pips),estimatedRisk:actualRisk,maxRiskAmount:riskBudget,riskPctOfEquity:Number(actualRisk)/(Number(equity)/100000000)*100,quoteToAccountRate,accountCurrency,quoteTimestamp:q.timestamp,mode:"paper"};
 }
