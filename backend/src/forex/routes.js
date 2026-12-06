@@ -4,6 +4,7 @@ import{normalizeQuote}from"./market-data.js";
 import{authorizeForexOrder}from"./risk.js";
 import{createEmaTrendStrategy}from"./strategies/ema-trend.js";
 import{runBacktest}from"./backtesting/engine.js";
+import{runWalkForward}from"./backtesting/walk-forward.js";
 import{getForexSessionState}from"./sessions.js";
 export function mountForexRoutes(app,{requireApiKey,marketDataProvider=null,paperService=null,startAgentCycle=null}){
 if(!app||typeof app.use!=="function")throw new TypeError("Express app required");
@@ -12,6 +13,17 @@ const router=Router();
 router.get("/status",(_req,res)=>{const account=paperService?.getState().account;return res.json({market:"forex",activeTradingMarket:String(process.env.ACTIVE_TRADING_MARKET||"forex").toLowerCase(),mode:"paper-only",liveTradingEnabled:false,tradingEnabled:Boolean(paperService?.active&&account?.tradingPaused===false),paperServiceEnabled:Boolean(paperService?.active),strategyApproved:process.env.FOREX_STRATEGY_APPROVED==="true",autonomyEnabled:process.env.FOREX_AUTONOMY_ENABLED==="true",storageConfirmed:Boolean(paperService?.storageConfirmed),providerConfigured:Boolean(marketDataProvider?.configured),tradingPaused:account?.tradingPaused??true,note:"Only OANDA practice data and explicitly enabled, operator-confirmed paper execution are supported. Live execution is unavailable."});});
 router.get("/instruments",(_req,res)=>res.json({instruments:listInstruments()}));
 router.get("/sessions",(_req,res)=>res.json(getForexSessionState()));
+router.post("/walk-forward",async(req,res)=>{
+if(!marketDataProvider?.configured||typeof marketDataProvider.getCandles!=="function")return res.status(503).json({error:"OANDA practice historical data is not configured"});
+const instrument=getInstrument(req.body?.symbol);if(!instrument)return res.status(400).json({error:"Unsupported forex instrument"});
+const granularity=String(req.body?.granularity||"H1"),count=Number(req.body?.count||5000),accountCurrency=String(req.body?.accountCurrency||"USD").toUpperCase();
+if(instrument.quoteCurrency!==accountCurrency)return res.status(422).json({error:"Historical quote-to-account conversion series is required for this account currency."});
+try{
+const history=await marketDataProvider.getCandles(instrument.symbol,{granularity,count,price:"MBA"}),complete=history.candles.filter(x=>x.complete===true);
+const result=runWalkForward({candles:complete,instrument,accountCurrency,initialBalance:String(req.body?.initialBalance??"10000"),riskPerTradePct:String(req.body?.riskPerTradePct??"0.005"),commissionPerMillion:String(req.body?.commissionPerMillion??"35"),slippagePips:String(req.body?.slippagePips??"0.2"),trainCandles:Number(req.body?.trainCandles??500),testCandles:Number(req.body?.testCandles??100),stepCandles:Number(req.body?.stepCandles??100)});
+return res.json({...result,data:{provider:"oanda-practice",granularity,requestedCandles:history.candles.length,completeCandles:complete.length}});
+}catch(e){return res.status(422).json({error:"Walk-forward validation could not be completed",detail:e.message});}
+});
 router.post("/backtest",async(req,res)=>{
 if(!marketDataProvider?.configured||typeof marketDataProvider.getCandles!=="function")return res.status(503).json({error:"OANDA practice historical data is not configured"});
 const instrument=getInstrument(req.body?.symbol);if(!instrument)return res.status(400).json({error:"Unsupported forex instrument"});
