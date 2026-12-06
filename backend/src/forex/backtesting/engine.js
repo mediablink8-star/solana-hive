@@ -32,8 +32,9 @@ balance=addMoney(balance,net);
 trades.push({id:++sequence,symbol:instrument.symbol,side:position.side,units:position.units,entryTime:position.entryTime,exitTime:candles[index].time,entryPrice:position.entryPrice,exitPrice,stopLoss:position.stopLoss,takeProfit:position.takeProfit,grossPnl:gross,entryCommission:position.entryCommission,exitCommission:exitFee,netPnl:subtractMoney(net,position.entryCommission),exitReason:reason,strategyId:strategy.id||"custom",strategyVersion:strategy.version||"unversioned"});
 position=null;
 }
-const minIndex=Math.max(1,Number(strategy.minimumCandles||2)-1);
-for(let signalIndex=minIndex;signalIndex<candles.length-1;signalIndex++){
+const firstIndex=Number(startIndex),lastIndex=Math.min(candles.length-1,Number(endIndex));if(!Number.isInteger(firstIndex)||firstIndex<0||!Number.isInteger(lastIndex)||lastIndex<0||lastIndex>=candles.length)throw new RangeError("Invalid backtest window bounds");
+const minIndex=Math.max(1,Number(strategy.minimumCandles||2)-1,firstIndex-1);
+for(let signalIndex=minIndex;signalIndex<lastIndex;signalIndex++){
 const executionIndex=signalIndex+1,candle=candles[executionIndex];
 if(position){
 const side=position.side,stopHit=side==="buy"?Number(candle.bid.l)<=Number(position.stopLoss):Number(candle.ask.h)>=Number(position.stopLoss);
