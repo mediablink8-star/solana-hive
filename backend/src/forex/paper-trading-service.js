@@ -7,7 +7,7 @@ import{calculateUnrealizedPnl}from"./accounting.js";
 import{getForexSessionState}from"./sessions.js";
 import{fromScaled,toScaled}from"./decimal.js";
 function maxBig(a,b){return a>b?a:b;}
-export function createForexPaperTradingService({store,marketDataProvider,enabled=false,riskConfig={},executionConfig={}}={}){
+export function createForexPaperTradingService({store,marketDataProvider,enabled=false,riskConfig={},executionConfig={},clock=()=>Date.now()}={}){
 if(!store||typeof store.transact!=="function"||typeof store.getState!=="function")throw new TypeError("Forex paper store is required");
 const provider=marketDataProvider,ready=store.storageConfirmed===true&&provider?.configured===true,active=enabled===true&&ready;
 function reject(reason){return{ok:false,reason};}
@@ -32,7 +32,7 @@ return{unrealizedPnl:fromScaled(unrealized),equity:state.account.equity};
 }
 async function refreshAccount(){
 if(!store.storageConfirmed)return reject("Forex paper storage is not operator-confirmed");
-const tx=await store.transact(state=>refreshState(state));
+const now=clock(),tx=await store.transact(state=>refreshState(state,now));
 return{ok:true,account:tx.state.account,positions:tx.state.positions.filter(p=>p.status==="open")};
 }
 async function setTradingPaused(paused){
@@ -43,10 +43,10 @@ return tx.result;
 }
 async function placeOrder(input){
 if(!active)return reject("Autonomous paper execution is disabled by configuration or storage/provider readiness");
-const instrument=getInstrument(input?.symbol);if(!instrument)return reject("Unsupported forex instrument");if(!getForexSessionState().marketOpen)return reject("Forex market is closed");
+const instrument=getInstrument(input?.symbol);if(!instrument)return reject("Unsupported forex instrument");const now=clock();if(!getForexSessionState(new Date(now)).marketOpen)return reject("Forex market is closed");
 const key=String(input?.idempotencyKey||"").trim();if(key.length<12)return reject("A stable idempotencyKey of at least 12 characters is required");
 let raw;try{raw=await provider.getQuote(instrument.symbol);}catch(e){return reject("Market-data provider error: "+e.message);}
-let quote;try{quote=normalizeQuote(raw);}catch(e){return reject(e.message);}
+let quote;try{quote=normalizeQuote(raw,{now});}catch(e){return reject(e.message);}
 const tx=await store.transact(async state=>{
 const duplicate=state.orders.find(o=>o.idempotencyKey===key);if(duplicate)return{ok:true,duplicate:true,order:duplicate};
 if(state.account.tradingPaused)return reject("Forex paper trading is paused by the kill switch");
@@ -70,14 +70,14 @@ return tx.result;
 }
 async function closePosition({positionId,units,idempotencyKey}){
 if(!store.storageConfirmed||!provider?.configured)return reject("Paper close requires confirmed storage and OANDA practice market data");
-const key=String(idempotencyKey||"").trim();if(key.length<12)return reject("A stable close idempotencyKey is required");
+const now=clock(),key=String(idempotencyKey||"").trim();if(key.length<12)return reject("A stable close idempotencyKey is required");
 const before=store.getState(),existing=before.orders.find(o=>o.idempotencyKey===key);if(existing)return{ok:true,duplicate:true,order:existing};const candidate=before.positions.find(p=>p.id===positionId&&p.status==="open");if(!candidate)return reject("Open paper position not found");
 const instrument=getInstrument(candidate.symbol);let raw;try{raw=await provider.getQuote(instrument.symbol);}catch(e){return reject("Market-data provider error: "+e.message);}
-let quote;try{quote=normalizeQuote(raw);}catch(e){return reject(e.message);}
+let quote;try{quote=normalizeQuote(raw,{now});}catch(e){return reject(e.message);}
 const tx=await store.transact(async state=>{
 const duplicate=state.orders.find(o=>o.idempotencyKey===key);if(duplicate)return{ok:true,duplicate:true,order:duplicate};
 const position=state.positions.find(p=>p.id===positionId&&p.status==="open");if(!position)return reject("Open paper position no longer exists");
-const fill=executePaperClose({position,instrument,quote,units,account:state.account,executionConfig,idempotencyKey:key});
+const fill=executePaperClose({position,instrument,quote,units,account:state.account,executionConfig,idempotencyKey:key,now});
 if(!fill.accepted)return reject(fill.reason);
 const oldUnits=Number(position.units),closedUnits=fill.units;
 position.units=oldUnits-closedUnits;position.margin=fromScaled(toScaled(position.margin)-toScaled(fill.marginRelease));
@@ -95,11 +95,11 @@ return tx.result;
 }
 async function monitorOpenPositions(){
 if(!ready)return reject("Paper monitor requires confirmed storage and OANDA practice data");
-const snapshot=store.getState(),results=[];
+const now=clock(),snapshot=store.getState(),results=[];
 if(!snapshot.positions.some(p=>p.status==="open"))return{ok:true,results};
 for(const position of snapshot.positions.filter(p=>p.status==="open")){
 const instrument=getInstrument(position.symbol);let quote;
-try{quote=normalizeQuote(await provider.getQuote(position.symbol));}catch(e){results.push({positionId:position.id,ok:false,reason:e.message});continue;}
+try{quote=normalizeQuote(await provider.getQuote(position.symbol),{now});}catch(e){results.push({positionId:position.id,ok:false,reason:e.message});continue;}
 const mark=position.side==="buy"?quote.bid:quote.ask;
 const stop=position.side==="buy"?Number(mark)<=Number(position.stopLoss):Number(mark)>=Number(position.stopLoss);
 const take=position.takeProfit!=null&&(position.side==="buy"?Number(mark)>=Number(position.takeProfit):Number(mark)<=Number(position.takeProfit));
