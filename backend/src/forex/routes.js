@@ -5,11 +5,11 @@ import{authorizeForexOrder}from"./risk.js";
 import{createEmaTrendStrategy}from"./strategies/ema-trend.js";
 import{runBacktest}from"./backtesting/engine.js";
 import{getForexSessionState}from"./sessions.js";
-export function mountForexRoutes(app,{requireApiKey,marketDataProvider=null}){
+export function mountForexRoutes(app,{requireApiKey,marketDataProvider=null,paperService=null}){
 if(!app||typeof app.use!=="function")throw new TypeError("Express app required");
 if(typeof requireApiKey!=="function")throw new TypeError("Authenticated API middleware required");
 const router=Router();
-router.get("/status",(_req,res)=>res.json({market:"forex",mode:"paper-only",liveTradingEnabled:false,tradingEnabled:false,providerConfigured:Boolean(marketDataProvider?.configured),note:"Only OANDA practice market data is supported. Persistent paper-account integration is not configured; no orders can be placed."}));
+router.get("/status",(_req,res)=>res.json({market:"forex",mode:"paper-only",liveTradingEnabled:false,tradingEnabled:false,providerConfigured:Boolean(marketDataProvider?.configured),note:"Only OANDA practice data and explicitly enabled, operator-confirmed paper execution are supported. Live execution is unavailable."}));
 router.get("/instruments",(_req,res)=>res.json({instruments:listInstruments()}));
 router.get("/sessions",(_req,res)=>res.json(getForexSessionState()));
 router.post("/backtest",async(req,res)=>{
@@ -35,6 +35,34 @@ router.get("/candles",async(req,res)=>{
 if(!marketDataProvider?.configured||typeof marketDataProvider.getCandles!=="function")return res.status(503).json({error:"OANDA practice historical data is not configured"});
 const instrument=getInstrument(req.query?.symbol);if(!instrument)return res.status(400).json({error:"Unsupported forex instrument"});
 try{const result=await marketDataProvider.getCandles(instrument.symbol,{granularity:req.query?.granularity||"M5",count:req.query?.count||500,price:req.query?.price||"MBA"});return res.json(result);}catch(e){return res.status(502).json({error:"Historical market-data provider error",detail:e.message});}
+});
+router.get("/paper/status",(_req,res)=>{
+if(!paperService)return res.status(503).json({error:"Paper service is unavailable"});
+const state=paperService.getState();return res.json({mode:"paper",liveTradingEnabled:false,serviceEnabled:paperService.active,storageConfirmed:paperService.storageConfirmed,account:state.account,openPositions:state.positions.filter(p=>p.status==="open"),openPositionCount:state.positions.filter(p=>p.status==="open").length});
+});
+router.get("/paper/orders",(_req,res)=>{
+if(!paperService)return res.status(503).json({error:"Paper service is unavailable"});
+return res.json(paperService.getState().orders.slice(-500).reverse());
+});
+router.post("/paper/resume",async(_req,res)=>{
+if(!paperService)return res.status(503).json({error:"Paper service is unavailable"});
+try{const result=await paperService.setTradingPaused(false);return result.ok?res.json(result):res.status(423).json(result);}catch(e){return res.status(503).json({error:e.message});}
+});
+router.post("/paper/kill-switch",async(_req,res)=>{
+if(!paperService)return res.status(503).json({error:"Paper service is unavailable"});
+try{const result=await paperService.setTradingPaused(true);return result.ok?res.json(result):res.status(503).json(result);}catch(e){return res.status(503).json({error:e.message});}
+});
+router.post("/paper/orders",async(req,res)=>{
+if(!paperService)return res.status(503).json({error:"Paper service is unavailable"});
+try{const result=await paperService.placeOrder(req.body||{});return result.ok?res.status(201).json(result):res.status(422).json(result);}catch(e){return res.status(503).json({error:e.message});}
+});
+router.post("/paper/positions/:id/close",async(req,res)=>{
+if(!paperService)return res.status(503).json({error:"Paper service is unavailable"});
+try{const result=await paperService.closePosition({positionId:req.params.id,units:req.body?.units,idempotencyKey:req.body?.idempotencyKey});return result.ok?res.json(result):res.status(422).json(result);}catch(e){return res.status(503).json({error:e.message});}
+});
+router.post("/paper/monitor",async(_req,res)=>{
+if(!paperService)return res.status(503).json({error:"Paper service is unavailable"});
+try{const result=await paperService.monitorOpenPositions();return result.ok?res.json(result):res.status(503).json(result);}catch(e){return res.status(503).json({error:e.message});}
 });
 router.post("/quotes/validate",(req,res)=>{const instrument=getInstrument(req.body?.symbol);if(!instrument)return res.status(400).json({error:"Unsupported forex instrument"});try{const quote=normalizeQuote(req.body);if(quote.symbol!==instrument.symbol)return res.status(400).json({error:"Quote instrument mismatch"});return res.json({ok:true,quote});}catch(e){return res.status(400).json({error:e.message});}});
 router.post("/risk/preview",(req,res)=>{const instrument=getInstrument(req.body?.symbol);if(!instrument)return res.status(400).json({error:"Unsupported forex instrument"});const result=authorizeForexOrder({order:req.body?.order,instrument,quote:req.body?.quote,account:req.body?.account,openPositions:req.body?.openPositions||[],riskConfig:req.body?.riskConfig||{}});if(!result.ok)return res.status(422).json(result);return res.json(result);});
