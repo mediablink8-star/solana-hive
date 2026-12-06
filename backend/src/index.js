@@ -2004,10 +2004,10 @@ const server=app.listen(PORT,HOST,()=>{
 });
 // WebSocket server for real-time agent/frontend communication
 const wss = new WebSocketServer({ server, path: "/ws" });
-if (process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
+if (!IS_FOREX_MODE && process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
   connectPumpPortal();
 } else {
-  console.log("PumpPortal discovery stream disabled on this backend instance.");
+  console.log("PumpPortal discovery stream disabled in forex mode or by configuration.");
 }
 
 const wsClients = new Set();
@@ -2079,10 +2079,12 @@ async function scheduledScan() {
     scanInProgress = false;
   }
 }
-if (process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
-  console.log("Scheduled scanner enabled for this backend instance.");
+if (!IS_FOREX_MODE && process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
+  console.log("Scheduled Solana scanner enabled for this backend instance.");
   setTimeout(scheduledScan,5000);
   setInterval(scheduledScan, 90000);
+}
+if (process.env.ENABLE_SCHEDULED_SCAN === "1" && process.env.DISABLE_SCHEDULED_SCAN !== "1") {
   let positionPriceRefreshing = false;
   setInterval(async () => {
     const open = openPositions();
