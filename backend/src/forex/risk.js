@@ -1,7 +1,7 @@
 import{calculatePositionSize,calculatePipDistance}from"./accounting.js";
 import{fromScaled,toScaled}from"./decimal.js";
 import{normalizeQuote}from"./market-data.js";
-export const DEFAULT_FOREX_RISK=Object.freeze({riskPerTradePct:"0.005",maxDailyLossPct:"0.02",maxDrawdownPct:"0.08",maxOpenPositions:3,maxQuoteAgeMs:30000,maxCurrencyExposureUnits:200000});
+export const DEFAULT_FOREX_RISK=Object.freeze({riskPerTradePct:"0.005",maxDailyLossPct:"0.02",maxDrawdownPct:"0.08",maxOpenPositions:3,maxQuoteAgeMs:30000,maxCurrencyExposureAccount:"200000"});
 export function authorizeForexOrder({order,instrument,quote,account,openPositions=[],riskConfig={},now=Date.now()}){
 const cfg={...DEFAULT_FOREX_RISK,...riskConfig},reject=reason=>({ok:false,approved:false,reason});
 if(!order||!instrument||!account)return reject("Order, instrument and account are required");
@@ -27,9 +27,22 @@ if((order.side==="buy"&&stop>=entry)||(order.side==="sell"&&stop<=entry))return 
 let pips,size;try{pips=calculatePipDistance({fromPrice:entry,toPrice:stop,pipSize:instrument.pipSize});size=calculatePositionSize({riskAmount:String(Number(equity)/100000000*Number(cfg.riskPerTradePct)),stopPips:pips,pipSize:instrument.pipSize,quoteToAccountRate,minUnits:instrument.minUnits,stepUnits:instrument.stepUnits,contractSize:instrument.contractSize});}catch(e){return reject(e.message);}
 if(!size.units)return reject(size.reason||"Position size below minimum");
 if(Number(order.units)>size.units)return reject("Requested units exceed deterministic risk-based size");
-const exposure=new Map();for(const p of openPositions){const pair=String(p.symbol||"").split("/");if(pair.length!==2)continue;const qty=Number(p.units)*(p.side==="buy"?1:-1);exposure.set(pair[0],(exposure.get(pair[0])||0)+qty);exposure.set(pair[1],(exposure.get(pair[1])||0)-qty*Number(p.markPrice||1));}
-const signed=Number(order.units)*(order.side==="buy"?1:-1);exposure.set(instrument.baseCurrency,(exposure.get(instrument.baseCurrency)||0)+signed);exposure.set(instrument.quoteCurrency,(exposure.get(instrument.quoteCurrency)||0)-signed*entry);
-for(const [currency,amount]of exposure)if(Math.abs(amount)>Number(cfg.maxCurrencyExposureUnits))return reject("Currency exposure limit exceeded: "+currency);
+const exposure=new Map(),add=(currency,value)=>exposure.set(currency,(exposure.get(currency)||0n)+value);
+const accountCurrency=String(account.currency||"USD").toUpperCase(),maxExposure=toScaled(cfg.maxCurrencyExposureAccount,"maxCurrencyExposureAccount");
+try{
+for(const p of openPositions){
+const pair=String(p.symbol||"").split("/");if(pair.length!==2)continue;
+const fx=pair[1]===accountCurrency?"1":String(p.quoteToAccountRate||"");
+if(!fx||!p.markPrice)return reject("Existing position is missing a currency conversion rate or fresh mark price");
+const conversion=toScaled(fx),qty=BigInt(p.units),mark=toScaled(p.markPrice),sign=p.side==="buy"?1n:-1n;
+add(pair[0],(mark*qty*conversion/100000000n)*sign);
+add(pair[1],(qty*conversion)*-sign);
+}
+const signed=order.side==="buy"?1n:-1n,qty=BigInt(order.units),conversion=toScaled(quoteToAccountRate),price=toScaled(entry);
+add(instrument.baseCurrency,(price*qty*conversion/100000000n)*signed);
+add(instrument.quoteCurrency,(qty*conversion)*-signed);
+}catch(e){return reject(e.message);}
+for(const [currency,amount]of exposure)if((amount<0n?-amount:amount)>maxExposure*100000000n)return reject("Currency exposure limit exceeded: "+currency);
 const actualRisk=Number(size.riskPerUnit)*Number(order.units);
 return{ok:true,approved:true,symbol:instrument.symbol,side:order.side,units:Number(order.units),maxApprovedUnits:size.units,entryReference:entry,stopLoss:stop,stopPips:Number(pips),estimatedRisk:String(actualRisk),riskPctOfEquity:actualRisk/(Number(equity)/100000000)*100,quoteTimestamp:q.timestamp,mode:"paper"};
 }
