@@ -1131,7 +1131,7 @@ const forexPaperService = createForexPaperTradingService({
   enabled:process.env.FOREX_PAPER_TRADING_ENABLED === "true",
 });
 forexPaperService.startMonitor({ intervalMs:num(process.env.FOREX_PAPER_MONITOR_INTERVAL_MS, 5000) });
-mountForexRoutes(app, { requireApiKey, marketDataProvider:forexMarketDataProvider, paperStore:forexPaperStore, paperService:forexPaperService });
+mountForexRoutes(app, { requireApiKey, marketDataProvider:forexMarketDataProvider, paperStore:forexPaperStore, paperService:forexPaperService, startAgentCycle:startForexDecisionCycle });
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
 app.get("/health", (_req,res) => res.status(storageWritable ? 200 : 503).json({ status:storageWritable ? "ok" : "degraded", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), durableStorageConfirmed, storageWritable, storageMode:durableStorageConfirmed ? "operator-confirmed-persistent" : "unconfirmed", time:now() }));
 const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
