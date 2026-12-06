@@ -159,7 +159,7 @@ export default function CommandCenterClient(){
     <div className="jarvis-readout"><span>MARKET UNIVERSE</span><b>{tokens.length.toString().padStart(2,'0')} <i>ASSETS</i></b></div>
     <div className="jarvis-readout"><span>OPEN POSITIONS</span><b>{open.length.toString().padStart(2,'0')} <i>/ {config?.max_positions??'—'}</i></b></div>
     <div className="jarvis-readout"><span>DECISIONS LOGGED</span><b>{decisions.length.toLocaleString()}</b></div>
-    <div className="jarvis-telemetry-foot"><span><i className={tele.scanner?.status==='running'?'is-live':''}/>{tele.scanner?.status?.toUpperCase()||'SCANNER UNKNOWN'}</span><span>{tele.ready?.liveExecutionEnabled===false?'LIVE EXECUTION LOCKED':'EXECUTION STATE UNKNOWN'}</span></div>
+    <div className="jarvis-telemetry-foot"><span><i className={(tele.scanner?.status==='healthy'||tele.scanner?.status==='scanning')?'is-live':''}/>{tele.scanner?.status?.toUpperCase()||'SCANNER UNKNOWN'}</span><span>{tele.ready?.liveExecutionEnabled===false?'LIVE EXECUTION LOCKED':'EXECUTION STATE UNKNOWN'}</span></div>
    </div>
   </div>
   <div className="jarvis-deck-bottom">
