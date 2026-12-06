@@ -1128,7 +1128,7 @@ const forexPaperStore = createForexPaperStore({
 const forexPaperService = createForexPaperTradingService({
   store:forexPaperStore,
   marketDataProvider:forexMarketDataProvider,
-  enabled:process.env.FOREX_PAPER_TRADING_ENABLED === "true",
+  enabled:process.env.FOREX_PAPER_TRADING_ENABLED === "true" && process.env.FOREX_STRATEGY_APPROVED === "true",
 });
 forexPaperService.startMonitor({ intervalMs:num(process.env.FOREX_PAPER_MONITOR_INTERVAL_MS, 5000) });
 mountForexRoutes(app, { requireApiKey, marketDataProvider:forexMarketDataProvider, paperStore:forexPaperStore, paperService:forexPaperService, startAgentCycle:startForexDecisionCycle });
