@@ -4,6 +4,7 @@ import{normalizeQuote}from"./market-data.js";
 import{authorizeForexOrder}from"./risk.js";
 import{executePaperClose,executePaperOrder}from"./execution/paper-broker.js";
 import{calculateUnrealizedPnl}from"./accounting.js";
+import{getForexSessionState}from"./sessions.js";
 import{fromScaled,toScaled}from"./decimal.js";
 function maxBig(a,b){return a>b?a:b;}
 export function createForexPaperTradingService({store,marketDataProvider,enabled=false,riskConfig={},executionConfig={}}={}){
@@ -42,7 +43,7 @@ return tx.result;
 }
 async function placeOrder(input){
 if(!active)return reject("Autonomous paper execution is disabled by configuration or storage/provider readiness");
-const instrument=getInstrument(input?.symbol);if(!instrument)return reject("Unsupported forex instrument");
+const instrument=getInstrument(input?.symbol);if(!instrument)return reject("Unsupported forex instrument");if(!getForexSessionState().marketOpen)return reject("Forex market is closed");
 const key=String(input?.idempotencyKey||"").trim();if(key.length<12)return reject("A stable idempotencyKey of at least 12 characters is required");
 let raw;try{raw=await provider.getQuote(instrument.symbol);}catch(e){return reject("Market-data provider error: "+e.message);}
 let quote;try{quote=normalizeQuote(raw);}catch(e){return reject(e.message);}
@@ -56,7 +57,7 @@ if(!risk.ok)return reject(risk.reason);
 const fill=executePaperOrder({order,instrument,quote,riskApproval:risk,account:state.account,executionConfig});
 if(!fill.accepted)return reject(fill.reason);
 const fee=toScaled(fill.commission),margin=toScaled(fill.requiredMargin);
-state.account.balance=fromScaled(toScaled(state.account.balance)-fee);
+state.account.balance=fromScaled(toScaled(state.account.balance)-fee);state.account.marginUsed=fromScaled(toScaled(state.account.marginUsed)+margin);
 state.account.dailyRealizedPnl=fromScaled(toScaled(state.account.dailyRealizedPnl)-fee);
 const position={id:crypto.randomUUID(),orderId:fill.orderId,symbol:instrument.symbol,side:fill.side,units:fill.units,entryPrice:String(fill.fillPrice),stopLoss:String(fill.stopLoss),takeProfit:fill.takeProfit==null?null:String(fill.takeProfit),margin:fill.requiredMargin,entryCommission:fill.commission,quoteToAccountRate:risk.quoteToAccountRate,markPrice:String(fill.fillPrice),status:"open",openedAt:fill.filledAt,markedAt:fill.quoteTimestamp};
 const storedOrder={...fill,idempotencyKey:key,positionId:position.id};
