@@ -13,7 +13,7 @@ if(!Number.isSafeInteger(Number(order.units))||Number(order.units)<=0)return rej
 if(openPositions.length>=Number(cfg.maxOpenPositions))return reject("Maximum open positions reached");
 let q;try{q=normalizeQuote(quote,{now,maxAgeMs:Number(cfg.maxQuoteAgeMs)});}catch(e){return reject(e.message);}
 if(q.symbol!==instrument.symbol)return reject("Quote instrument mismatch");
-let equity,initial,daily,peak;try{equity=toScaled(account.equity,"equity");initial=toScaled(account.initialBalance??account.equity,"initialBalance");daily=toScaled(account.dailyRealizedPnl??"0","dailyRealizedPnl");peak=toScaled(account.peakEquity??account.equity,"peakEquity");}catch(e){return reject(e.message);}
+let equity,initial,daily,peak;try{equity=toScaled(account.equity,"equity");initial=toScaled(account.initialBalance??account.equity,"initialBalance");daily=toScaled(account.dailyNetPnl??account.dailyRealizedPnl??"0","dailyNetPnl");peak=toScaled(account.peakEquity??account.equity,"peakEquity");}catch(e){return reject(e.message);}
 if(equity<=0n||initial<=0n||peak<=0n)return reject("Account balances must be positive");
 if(daily<=-(initial*toScaled(cfg.maxDailyLossPct)/100000000n))return reject("Daily loss limit reached");
 if(peak-equity>=peak*toScaled(cfg.maxDrawdownPct)/100000000n)return reject("Maximum equity drawdown reached");
