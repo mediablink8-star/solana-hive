@@ -28,7 +28,7 @@ This is an additive migration of Solana Hive. Existing Solana execution modules,
   - FOREX_PAPER_TRADING_ENABLED=true
   - FOREX_STRATEGY_APPROVED=true
   - OANDA_ACCESS_TOKEN and OANDA_ACCOUNT_ID for an OANDA practice account
-  - OPENBOT_RELAY_KEY and a connected local OpenBot relay for agent-driven trades
+  - SOLANA_HIVE_PERSISTENT_STORAGE_CONFIRMED=true, OPENBOT_RELAY_KEY and a connected local OpenBot relay for agent-driven trades
   - an authenticated POST to /forex/paper/resume
 - FOREX_STRATEGY_APPROVED defaults to false. It must not be enabled until independent out-of-sample and walk-forward validation supports the strategy. Current EMA/ATR implementation is a baseline research strategy, not a proven profitable system.
 - Optional recurring agent cycles additionally require FOREX_AUTONOMY_ENABLED=true. Interval is configurable with FOREX_AUTONOMY_INTERVAL_MS (default 900000).
