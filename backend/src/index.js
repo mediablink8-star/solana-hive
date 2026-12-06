@@ -1193,7 +1193,7 @@ const candidate={
 market:"forex",symbol:instrument.symbol,quote:preview.quote,session,
 strategy:{id:strategy.id,version:strategy.version,parameters:strategy.parameters},
 strategySignal:signal,stopLoss,takeProfit,
-sizing:{maxApprovedUnits:preview.maxApprovedUnits,estimatedRisk:preview.estimatedRisk,maxRiskAmount:preview.maxRiskAmount,stopPips:preview.stopPips,riskPctOfEquity:preview.riskPctOfEquity},
+sizing:{maxApprovedUnits:preview.maxApprovedUnits,estimatedRiskAtMinimumUnits:preview.estimatedRisk,maxApprovedRisk:preview.maxApprovedRisk,maxRiskAmount:preview.maxRiskAmount,stopPips:preview.stopPips},
 account:{currency:account.currency,equity:account.equity,freeMargin:account.freeMargin,openPositions:forexPaperService.getState().positions.filter(p=>p.status==="open").map(p=>({symbol:p.symbol,side:p.side,units:p.units,markPrice:p.markPrice}))},
 m15Candles:m15.slice(-12),h1Candles:h1.slice(-8),
 macroCalendar:{available:false,note:"No verified economic-calendar feed is connected. Do not invent upcoming or historical events."}
