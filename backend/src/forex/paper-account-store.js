@@ -1,0 +1,35 @@
+import{closeSync,existsSync,fsyncSync,mkdirSync,openSync,readFileSync,renameSync,unlinkSync,writeFileSync}from"node:fs";
+import path from"node:path";
+import crypto from"node:crypto";
+function freshState({initialBalance="10000",currency="USD"}={}){
+return{schemaVersion:1,mode:"paper",account:{currency,initialBalance:String(initialBalance),balance:String(initialBalance),equity:String(initialBalance),peakEquity:String(initialBalance),dailyRealizedPnl:"0",dailyNetPnl:"0",dailyPnlDate:new Date().toISOString().slice(0,10),marginUsed:"0",freeMargin:String(initialBalance),leverage:10,tradingPaused:true,liveTradingEnabled:false},positions:[],orders:[],ledger:[]};
+}
+function validateState(state){
+if(!state||state.schemaVersion!==1||state.mode!=="paper"||state.account?.liveTradingEnabled!==false||!Array.isArray(state.positions)||!Array.isArray(state.orders)||!Array.isArray(state.ledger))throw new Error("Forex paper account file failed schema or safety validation");
+for(const key of ["initialBalance","balance","equity","peakEquity","dailyRealizedPnl","dailyNetPnl","marginUsed","freeMargin"])if(typeof state.account[key]!=="string"||!Number.isFinite(Number(state.account[key])))throw new Error("Forex paper account contains invalid "+key);
+return state;
+}
+export function createForexPaperStore({filePath,operatorConfirmed=false,initialBalance="10000",currency="USD"}={}){
+if(typeof filePath!=="string"||!filePath)throw new TypeError("Forex paper store filePath is required");
+const target=path.resolve(filePath),directory=path.dirname(target);mkdirSync(directory,{recursive:true});
+let writable=false;const probe=target+"."+crypto.randomUUID()+".probe";
+try{writeFileSync(probe,"forex-paper-storage-probe",{flag:"wx",mode:0o600});writable=readFileSync(probe,"utf8")==="forex-paper-storage-probe";unlinkSync(probe);}catch{try{if(existsSync(probe))unlinkSync(probe);}catch{}}
+const storageConfirmed=operatorConfirmed===true&&writable;
+let state=existsSync(target)?validateState(JSON.parse(readFileSync(target,"utf8"))):freshState({initialBalance,currency});
+let queue=Promise.resolve();
+function snapshot(){return JSON.parse(JSON.stringify(state));}
+function persist(next){
+const temp=target+"."+crypto.randomUUID()+".tmp",fd=null;
+try{writeFileSync(temp,JSON.stringify(next,null,2),{flag:"wx",mode:0o600});const handle=openSync(temp,"r");fsyncSync(handle);closeSync(handle);renameSync(temp,target);}
+catch(error){try{unlinkSync(temp);}catch{}throw error;}
+}
+function transact(mutator){
+if(typeof mutator!=="function")return Promise.reject(new TypeError("A transaction callback is required"));
+const task=queue.then(async()=>{
+if(!storageConfirmed)throw new Error("Forex paper storage is not operator-confirmed; writes are disabled");
+const draft=snapshot(),result=await mutator(draft);validateState(draft);persist(draft);state=draft;return{result,state:snapshot()};
+});
+queue=task.catch(()=>{});return task;
+}
+return Object.freeze({filePath:target,storageConfirmed,getState:snapshot,transact});
+}
