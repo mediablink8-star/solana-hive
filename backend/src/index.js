@@ -23,6 +23,7 @@ import { getForexSessionState } from "./forex/sessions.js";
 import { createEmaTrendStrategy } from "./forex/strategies/ema-trend.js";
 
 const ACTIVE_TRADING_MARKET = String(process.env.ACTIVE_TRADING_MARKET || "forex").toLowerCase();
+if (!["forex","solana"].includes(ACTIVE_TRADING_MARKET)) throw new Error("ACTIVE_TRADING_MARKET must be forex or solana");
 const IS_FOREX_MODE = ACTIVE_TRADING_MARKET === "forex";
 const app = express();
 const marketData = createMarketData();
