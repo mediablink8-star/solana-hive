@@ -1270,7 +1270,7 @@ const buys=votes.filter(x=>x.vote.recommendation==="BUY").length;
 const strategyApproved=process.env.FOREX_STRATEGY_APPROVED==="true";
 const account=forexPaperService.getState().account;
 const canExecute=finalVote.recommendation==="BUY"&&mandatory&&buys>=3&&!veto&&strategyApproved&&forexPaperService.active&&account.tradingPaused===false;
-let trade={executed:false,status:"not_eligible",reason:!strategyApproved?"Strategy has not passed independent walk-forward validation; autonomous execution remains disabled.":veto?"Risk Manager veto.":!mandatory?"Mandatory Risk, Execution, Technical and Strategy approvals were not all BUY.":buys<3?"Fewer than three specialist BUY votes.":account.tradingPaused?"Forex paper kill switch is active.":"JARVIS did not approve."};
+let trade={executed:false,status:"not_eligible",reason:!strategyApproved?"Strategy has not passed independent walk-forward validation; autonomous execution remains disabled.":!forexPaperService.active?"Paper service is not configured with confirmed storage, practice data and strategy approval.":veto?"Risk Manager veto.":!mandatory?"Mandatory Risk, Execution, Technical and Strategy approvals were not all BUY.":buys<3?"Fewer than three specialist BUY votes.":account.tradingPaused?"Forex paper kill switch is active.":"JARVIS did not approve."};
 if(canExecute){
 const candidate=cycle.candidate;
 const result=await forexPaperService.placeOrder({
