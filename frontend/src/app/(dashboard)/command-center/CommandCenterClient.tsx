@@ -128,27 +128,55 @@ export default function CommandCenterClient(){
  const buckets=useMemo(()=>{const a=Array(12).fill(0);decisions.forEach(d=>{const i=11-Math.floor((Date.now()-new Date(d.created_at).getTime())/300000);if(i>=0&&i<12)a[i]++;});return a;},[decisions]),barMax=Math.max(1,...buckets);
 
  return <main className="hive-command-center hc hc-wallet-home">
- <header className="hc-dashboard-heading">
-  <div><small><i/> SOLANA HIVE <span>/</span> OPERATIONS</small><h1>Command Center</h1><p>Market activity, agent decisions, and your simulated portfolio at a glance.</p></div>
-  <nav aria-label="Command Center shortcuts"><Link href="/agent-hq" className="hc-dashboard-action hc-dashboard-action-primary">REVIEW WITH TEAM <ArrowUpRight size={14}/></Link><Link href="/open-positions" className="hc-dashboard-action">VIEW POSITIONS <ArrowUpRight size={14}/></Link></nav>
+ <header className="hc-dashboard-heading hc-command-heading">
+  <div><small><i/> J.A.R.V.I.S. SYSTEMS <span>/</span> COMMAND DECK</small><h1>Command Center</h1><p>One operational view. Verified market data, specialist intelligence, and paper-only execution.</p></div>
+  <nav aria-label="Command Center shortcuts"><Link href="/agent-hq" className="hc-dashboard-action hc-dashboard-action-primary"><BrainCircuit size={14}/> OPEN AGENT HQ <ArrowUpRight size={14}/></Link><Link href="/open-positions" className="hc-dashboard-action">POSITIONS <ArrowUpRight size={14}/></Link></nav>
  </header>
- <section className="wallet-home-card">
-  <div className="wallet-home-top"><span className="wallet-home-brand"><i>◈</i> SOLANA HIVE <em>AGENT WALLET</em></span><span className="wallet-home-network"><i/> SOLANA · PAPER MODE</span></div>
-  <div className="wallet-home-label">TOTAL PAPER PORTFOLIO VALUE <span>◉ LIVE DATA</span></div>
-  <div className="wallet-home-balance">{equity==null?'—':fmt(equity,4)} <small>SOL</small></div>
-  <div className="wallet-home-usd">{equity!=null&&solUsd!=null?`$${(equity*solUsd).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})} USD · @$${solUsd.toFixed(2)}/SOL`:'Resolving live SOL/USD quote…'}</div>
-  <div className="wallet-home-change"><span className={unreal>=0?'up':'down'}>{sol(unreal)} unrealized</span><span>{open.length} OPEN POSITIONS</span><span>{config?fmt(config.balance,4)+' SOL CASH':'CASH —'}</span></div>
-  <div className="wallet-home-actions"><a href="/wallet"><b>↗</b> Wallet</a><a href="/token-scanner"><b>⌕</b> Discover</a><a href="/agent-hq"><b>⌘</b> Agents</a><a href="/live-chat"><b>◌</b> Comms</a></div>
-  <div className="wallet-home-foot"><span><i className={ws?'connected':''}/>{ws?'LIVE CONNECTION':'POLLING CONNECTION'}</span><span>{active.length}/{agents.length} AGENTS ACTIVE</span><span>{tele.ready?.paperTradingOnly?'PAPER SAFETY VERIFIED':'SAFETY STATUS UNKNOWN'}</span></div>
+ <section className="jarvis-deck" aria-label="Jarvis command deck">
+  <div className="jarvis-deck-grid" aria-hidden="true"/>
+  <div className="jarvis-deck-top">
+   <div className="jarvis-system-id"><span className="jarvis-brand-glyph">H</span><span><b>J.A.R.V.I.S.</b><small>HIVE INTELLIGENCE CORE · BUILD 02.06</small></span></div>
+   <div className="jarvis-system-state"><i className={ws?'is-live':''}/><span>{ws?'UPLINK ESTABLISHED':'UPLINK DEGRADED'}</span><em>{tele.ready?.paperTradingOnly?'PAPER SAFETY VERIFIED':'SAFETY CHECK PENDING'}</em></div>
+  </div>
+  <div className="jarvis-deck-main">
+   <div className="jarvis-intel">
+    <small className="jarvis-overline">CENTRAL INTELLIGENCE</small>
+    <h2>THE HIVE<br/><em>IS THINKING.</em></h2>
+    <p>Jarvis coordinates specialist agents across discovery, threat analysis, strategy, risk, and simulated execution.</p>
+    <div className="jarvis-command-links"><Link href="/hive-network"><Radar size={14}/> NETWORK MAP <ArrowUpRight size={12}/></Link><Link href="/live-chat"><Activity size={14}/> TEAM COMMS <ArrowUpRight size={12}/></Link></div>
+    <div className="jarvis-feed-state"><span className={updated&&Date.now()-updated<45000?'fresh':''}/>{updated&&Date.now()-updated<45000?'DATA FEED FRESH':'AWAITING FRESH TELEMETRY'}<b>{updated?ago(new Date(updated).toISOString())+' AGO':'—'}</b></div>
+   </div>
+   <div className="jarvis-core" aria-label="Jarvis intelligence core visualization">
+    <div className="jarvis-core-halo halo-one"/><div className="jarvis-core-halo halo-two"/><div className="jarvis-core-halo halo-three"/>
+    <div className="jarvis-core-crosshair crosshair-x"/><div className="jarvis-core-crosshair crosshair-y"/>
+    <div className="jarvis-core-orb"><span>H</span><i/></div>
+    <div className="jarvis-core-caption"><b>JARVIS</b><small>CORE ONLINE · {active.length.toString().padStart(2,'0')} / {agents.length.toString().padStart(2,'0')} NODES ACTIVE</small></div>
+    <span className="jarvis-orbit-label orbit-a">ANALYZE</span><span className="jarvis-orbit-label orbit-b">PROTECT</span><span className="jarvis-orbit-label orbit-c">EXECUTE</span>
+   </div>
+   <div className="jarvis-telemetry">
+    <div className="jarvis-telemetry-head"><small>LIVE SYSTEM TELEMETRY</small><span>15S CYCLE</span></div>
+    <div className="jarvis-readout"><span>AGENT RUNTIME</span><b>{active.length.toString().padStart(2,'0')}<i> / {agents.length.toString().padStart(2,'0')}</i></b><div className="jarvis-meter"><i style={{width:agents.length?active.length/agents.length*100+'%':'0%'}}/></div></div>
+    <div className="jarvis-readout"><span>MARKET UNIVERSE</span><b>{tokens.length.toString().padStart(2,'0')} <i>ASSETS</i></b></div>
+    <div className="jarvis-readout"><span>OPEN POSITIONS</span><b>{open.length.toString().padStart(2,'0')} <i>/ {config?.max_positions??'—'}</i></b></div>
+    <div className="jarvis-readout"><span>DECISIONS LOGGED</span><b>{decisions.length.toLocaleString()}</b></div>
+    <div className="jarvis-telemetry-foot"><span><i className={(tele.scanner?.status==='healthy'||tele.scanner?.status==='scanning')?'is-live':''}/>{tele.scanner?.status?.toUpperCase()||'SCANNER UNKNOWN'}</span><span>{tele.ready?.liveExecutionEnabled===false?'LIVE EXECUTION LOCKED':'EXECUTION STATE UNKNOWN'}</span></div>
+   </div>
+  </div>
+  <div className="jarvis-deck-bottom">
+   <div><small>SIMULATED PORTFOLIO EQUITY</small><b>{equity==null?'—':fmt(equity,4)+' SOL'}</b><span>{equity!=null&&solUsd!=null?'$'+(equity*solUsd).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+' USD':'USD quote unavailable'}</span></div>
+   <div><small>UNREALIZED P&L</small><b className={unreal>=0?'up':'down'}>{priced.length===open.length?sol(unreal):'MARKS INCOMPLETE'}</b><span>{priced.length} / {open.length} positions priced</span></div>
+   <div><small>AVAILABLE PAPER CASH</small><b>{config?fmt(config.balance,4)+' SOL':'—'}</b><span>Paper wallet balance</span></div>
+   <div className="jarvis-deck-actions"><Link href="/wallet">WALLET <ArrowUpRight size={13}/></Link><Link href="/token-scanner">SCAN MARKETS <ArrowUpRight size={13}/></Link></div>
+  </div>
  </section>
- <div className="wallet-home-section-head"><div><small>YOUR AI-OPERATED WALLET</small><h2>Portfolio overview</h2></div><a href="/portfolio-analytics">Analytics ↗</a></div>
- <div className="wallet-home-assets">
-  <div><span className="wallet-asset-icon sol-icon">◎</span><span><b>Solana</b><small>Paper cash balance</small></span><strong>{config?fmt(config.balance,4)+' SOL':'—'}</strong></div>
-  <div><span className="wallet-asset-icon pos-icon">◈</span><span><b>Open positions</b><small>Marked positions only</small></span><strong>{open.length} <small>positions</small></strong></div>
-  <div><span className="wallet-asset-icon agent-icon">⌘</span><span><b>Agent team</b><small>Working for your wallet</small></span><strong>{active.length}<small> / {agents.length}</small></strong></div>
-  <div><span className="wallet-asset-icon trade-icon">⇄</span><span><b>Agent decisions</b><small>Recorded backend decisions</small></span><strong>{decisions.length}</strong></div>
+ <div className="jarvis-section-intro"><div><small>COMMAND DECK / OPERATIONAL SNAPSHOT</small><h2>System overview</h2><p>Live state from the backend. Missing telemetry stays visibly unavailable.</p></div><span><i className={ws?'is-live':''}/>{ws?'WEBSOCKET LINK':'POLLING / REST'}</span></div>
+ <div className="wallet-home-assets jarvis-quick-stats">
+  <div><span className="wallet-asset-icon sol-icon">◎</span><span><b>Paper cash</b><small>Available balance</small></span><strong>{config?fmt(config.balance,4)+' SOL':'—'}</strong></div>
+  <div><span className="wallet-asset-icon pos-icon">◈</span><span><b>Open positions</b><small>Current exposure</small></span><strong>{open.length} <small>positions</small></strong></div>
+  <div><span className="wallet-asset-icon agent-icon">⌘</span><span><b>Agent team</b><small>Non-idle specialists</small></span><strong>{active.length}<small> / {agents.length}</small></strong></div>
+  <div><span className="wallet-asset-icon trade-icon">⇄</span><span><b>Agent decisions</b><small>Recorded backend output</small></span><strong>{decisions.length}</strong></div>
  </div>
- <div className="hc-hero"><div className="hc-hero-copy"><small><i/> AUTONOMOUS INTELLIGENCE / SOLANA MAINNET DATA</small><h2>THE HIVE <em>IS THINKING.</em></h2><p>Market discovery. Agent reasoning. Risk authority. Paper execution. One operational picture.</p><div className="hc-chips"><span><ShieldCheck size={12}/> PAPER EXECUTION ONLY</span><span><i className={ws?'live':''}/>{ws?'WEBSOCKET CONNECTED':'REST / POLLING MODE'}</span><span><Clock3 size={12}/> UPDATED {updated?ago(new Date(updated).toISOString())+' AGO':'WAITING'}</span></div></div><div className="hc-orb"><div className="hc-orb-ring"/><div className="hc-orb-ring second"/><b>H</b></div><div className="hc-runtime"><small>AGENT RUNTIME</small><strong>{active.length.toString().padStart(2,'0')}<i> / {agents.length.toString().padStart(2,'0')}</i></strong><span>AGENTS CURRENTLY ACTIVE</span><div><i style={{width:agents.length?active.length/agents.length*100+'%':'0%'}}/></div><small>{tele.ready?.paperTradingOnly?'PAPER MODE VERIFIED':'EXECUTION MODE UNCONFIRMED'}</small></div></div>
+ <div className="hc-operational-heading jarvis-operational-heading"><div><small>INTELLIGENCE & EXECUTION LAYER</small><h2>Inside the Hive</h2><p>Agent reasoning, risk decisions, market intelligence, and portfolio performance.</p></div><span>TELEMETRY REFRESH · 15 SECONDS</span></div>
  <div className="hc-kpis"><div className="hc-kpi purple"><small>PORTFOLIO EQUITY <Wallet size={14}/></small><strong>{equity==null?'—':fmt(equity,4)+' SOL'}</strong><span>{equity==null?'Waiting for complete fresh marks':'Paper balance + marked positions'}</span><footer>UNREALIZED P&L <b className={unreal>=0?'up':'down'}>{sol(unreal)}</b></footer></div><div className="hc-kpi cyan"><small>MARKET UNIVERSE <Radar size={14}/></small><strong>{tokens.length}</strong><span>Assets in scanner state</span><footer>SCANNER <b><Status value={tele.scanner?.status||'waiting'}/></b></footer></div><div className="hc-kpi green"><small>OPEN EXPOSURE <Zap size={14}/></small><strong>{fmt(invested,3)} SOL</strong><span>{open.length} open paper positions</span><footer>UNPRICED <b>{open.length-priced.length}</b></footer></div><div className="hc-kpi gold"><small>AGENT DECISIONS <BrainCircuit size={14}/></small><strong>{decisions.length}</strong><span>{active.length} agents non-idle</span><footer>WIN RATE <b>{tele.metrics?fmt(tele.metrics.winRate,1)+'%':'—'}</b></footer></div></div>
  <div className="hc-operational-heading"><div><small>REAL-TIME OPERATIONS</small><h2>Inside the Hive</h2><p>Live portfolio state, agent activity, risk decisions and market intelligence.</p></div><span>REFRESHES EVERY 15 SECONDS</span></div>
  <div className="hc-grid">
