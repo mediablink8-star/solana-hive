@@ -1195,7 +1195,7 @@ strategy:{id:strategy.id,version:strategy.version,parameters:strategy.parameters
 strategySignal:signal,stopLoss,takeProfit,
 sizing:{maxApprovedUnits:preview.maxApprovedUnits,estimatedRiskAtMinimumUnits:preview.estimatedRisk,maxApprovedRisk:preview.maxApprovedRisk,maxRiskAmount:preview.maxRiskAmount,stopPips:preview.stopPips},
 account:{currency:account.currency,equity:account.equity,freeMargin:account.freeMargin,openPositions:forexPaperService.getState().positions.filter(p=>p.status==="open").map(p=>({symbol:p.symbol,side:p.side,units:p.units,markPrice:p.markPrice}))},
-m15Candles:m15.slice(-12),h1Candles:h1.slice(-8),
+m15Candles:m15.slice(-8),h1Candles:h1.slice(-5),
 macroCalendar:{available:false,note:"No verified economic-calendar feed is connected. Do not invent upcoming or historical events."}
 };
 const cycle={id:crypto.randomUUID(),market:"forex",symbol:instrument.symbol,status:"awaiting-specialists",phase:"specialists",createdAt:now(),updatedAt:now(),votes:[],candidate};
