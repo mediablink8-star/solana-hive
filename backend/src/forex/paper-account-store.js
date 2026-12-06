@@ -22,7 +22,7 @@ let queue=Promise.resolve();
 function snapshot(){return JSON.parse(JSON.stringify(state));}
 function persist(next){
 const temp=target+"."+crypto.randomUUID()+".tmp";
-try{writeFileSync(temp,JSON.stringify(next,null,2),{flag:"wx",mode:0o600});const handle=openSync(temp,"r");fsyncSync(handle);closeSync(handle);renameSync(temp,target);const dirHandle=openSync(directory,"r");fsyncSync(dirHandle);closeSync(dirHandle);}
+try{writeFileSync(temp,JSON.stringify(next,null,2),{flag:"wx",mode:0o600});const handle=openSync(temp,"r+");fsyncSync(handle);closeSync(handle);renameSync(temp,target);}
 catch(error){try{unlinkSync(temp);}catch{}throw error;}
 }
 function transact(mutator){
