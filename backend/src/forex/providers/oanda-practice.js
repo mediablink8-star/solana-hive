@@ -48,7 +48,6 @@ yield{symbol:pair,bid:String(Math.max(...bids)),ask:String(Math.min(...asks)),ti
 }
 }
 if(buffer.trim()){try{const item=JSON.parse(buffer.trim());if(item.type==="PRICE"){const pair=String(item.instrument||"").replace("_","/"),bids=(item.bids||[]).map(x=>Number(x.price)).filter(Number.isFinite),asks=(item.asks||[]).map(x=>Number(x.price)).filter(Number.isFinite);if(PAIR_PATTERN.test(pair)&&(item.tradeable===true||item.status==="tradeable")&&bids.length&&asks.length){const conversion=(item.homeConversions||[]).find(x=>x.currency===pair.split("/")[1]);yield{symbol:pair,bid:String(Math.max(...bids)),ask:String(Math.min(...asks)),timestamp:item.time,source:"oanda-practice-stream",quoteToAccountRate:conversion?.accountLoss||null};}}}catch{}}
-}
 }finally{try{await reader.cancel();}catch{}}
 },
 async getCandles(symbol,{granularity="M5",count=500,price="MBA"}={}){
