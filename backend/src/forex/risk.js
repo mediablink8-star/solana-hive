@@ -42,7 +42,7 @@ const signed=order.side==="buy"?1n:-1n,qty=BigInt(order.units),conversion=toScal
 add(instrument.baseCurrency,(price*qty*conversion/100000000n)*signed);
 add(instrument.quoteCurrency,(qty*conversion)*-signed);
 }catch(e){return reject(e.message);}
-for(const [currency,amount]of exposure)if((amount<0n?-amount:amount)>maxExposure*100000000n)return reject("Currency exposure limit exceeded: "+currency);
+for(const [currency,amount]of exposure)if((amount<0n?-amount:amount)>maxExposure)return reject("Currency exposure limit exceeded: "+currency);
 const actualRisk=Number(size.riskPerUnit)*Number(order.units);
 return{ok:true,approved:true,symbol:instrument.symbol,side:order.side,units:Number(order.units),maxApprovedUnits:size.units,entryReference:entry,stopLoss:stop,stopPips:Number(pips),estimatedRisk:String(actualRisk),riskPctOfEquity:actualRisk/(Number(equity)/100000000)*100,quoteTimestamp:q.timestamp,mode:"paper"};
 }
