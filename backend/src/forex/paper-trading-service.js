@@ -146,7 +146,7 @@ const stop=position.side==="buy"?Number(mark)<=Number(position.stopLoss):Number(
 const take=position.takeProfit!=null&&(position.side==="buy"?Number(mark)>=Number(position.takeProfit):Number(mark)<=Number(position.takeProfit));
 if(stop||take)await closePosition({positionId:position.id,units:position.units,idempotencyKey:"auto-exit-"+position.id+"-"+quote.timestamp,quoteOverride:quote});
 }
-if(now-lastRefresh>=Math.max(1000,intervalMs)){await refreshAccount();lastRefresh=now;}
+if(store.getState().positions.some(p=>p.status==="open")&&now-lastRefresh>=Math.max(1000,intervalMs)){await refreshAccount();lastRefresh=now;}
 }
 }catch{}
 if(!stopped)await wait(1000);
