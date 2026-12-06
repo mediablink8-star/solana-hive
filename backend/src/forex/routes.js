@@ -9,7 +9,7 @@ export function mountForexRoutes(app,{requireApiKey,marketDataProvider=null,pape
 if(!app||typeof app.use!=="function")throw new TypeError("Express app required");
 if(typeof requireApiKey!=="function")throw new TypeError("Authenticated API middleware required");
 const router=Router();
-router.get("/status",(_req,res)=>res.json({market:"forex",mode:"paper-only",liveTradingEnabled:false,tradingEnabled:false,providerConfigured:Boolean(marketDataProvider?.configured),note:"Only OANDA practice data and explicitly enabled, operator-confirmed paper execution are supported. Live execution is unavailable."}));
+router.get("/status",(_req,res)=>{const account=paperService?.getState().account;return res.json({market:"forex",mode:"paper-only",liveTradingEnabled:false,tradingEnabled:Boolean(paperService?.active&&account?.tradingPaused===false),paperServiceEnabled:Boolean(paperService?.active),storageConfirmed:Boolean(paperService?.storageConfirmed),providerConfigured:Boolean(marketDataProvider?.configured),tradingPaused:account?.tradingPaused??true,note:"Only OANDA practice data and explicitly enabled, operator-confirmed paper execution are supported. Live execution is unavailable."});});
 router.get("/instruments",(_req,res)=>res.json({instruments:listInstruments()}));
 router.get("/sessions",(_req,res)=>res.json(getForexSessionState()));
 router.post("/backtest",async(req,res)=>{
