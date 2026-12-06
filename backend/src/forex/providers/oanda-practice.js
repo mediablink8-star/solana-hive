@@ -17,7 +17,7 @@ async getQuote(symbol){
 const pair=String(symbol||"").toUpperCase();if(!PAIR_PATTERN.test(pair))throw new TypeError("Invalid FX pair");
 const code=pair.replace("/","_"),data=await request("/v3/accounts/"+encodeURIComponent(accountId)+"/pricing",{instruments:code,includeHomeConversions:"true"});
 const item=(data.prices||[]).find(x=>x.instrument===code);
-if(!item||item.status!=="tradeable")throw new Error("OANDA has no tradeable price for "+pair);
+if(!item||!(item.tradeable===true||item.status==="tradeable"))throw new Error("OANDA has no tradeable price for "+pair);
 const bids=(item.bids||[]).map(x=>Number(x.price)).filter(Number.isFinite),asks=(item.asks||[]).map(x=>Number(x.price)).filter(Number.isFinite);
 if(!bids.length||!asks.length)throw new Error("OANDA returned an incomplete bid/ask quote");
 const quoteCurrency=pair.split("/")[1],conversion=(data.homeConversions||[]).find(x=>x.currency===quoteCurrency);
