@@ -1967,7 +1967,7 @@ const intervalMs=Math.max(60000,num(process.env.FOREX_AUTONOMY_INTERVAL_MS,90000
 const timer=setInterval(async()=>{
 if(running||!forexPaperService.active||forexPaperService.getState().account.tradingPaused||process.env.FOREX_STRATEGY_APPROVED!=="true")return;
 running=true;
-try{await startForexDecisionCycle(symbols[cursor%symbols.length]);cursor=(cursor+1)%symbols.length;}
+try{const symbol=symbols[cursor%symbols.length];cursor=(cursor+1)%symbols.length;await startForexDecisionCycle(symbol);}
 catch(error){if(error.status!==422)recordEvent("forex_autonomy_cycle_skipped",{reason:String(error.message||error).slice(0,500)});}
 finally{running=false;}
 },intervalMs);
