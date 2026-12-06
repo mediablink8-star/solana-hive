@@ -42,6 +42,21 @@ if(!paused&&!active)return reject("Paper trading cannot resume: enable FOREX_PAP
 const tx=await store.transact(state=>{state.account.tradingPaused=paused;return{ok:true,paused};});
 return tx.result;
 }
+async function previewOrder(input){
+if(!active)return reject("Paper trading preview requires configured practice data, streaming and confirmed storage");
+const instrument=getInstrument(input?.symbol);if(!instrument)return reject("Unsupported forex instrument");
+const now=clock();let raw;try{raw=await provider.getQuote(instrument.symbol);}catch(e){return reject("Market-data provider error: "+e.message);}
+let quote;try{quote=normalizeQuote(raw,{now});}catch(e){return reject(e.message);}
+const tx=await store.transact(async state=>{
+if(state.account.tradingPaused)return reject("Forex paper trading is paused by the kill switch");
+await refreshState(state,now);
+const order={...input,symbol:instrument.symbol,units:instrument.minUnits,mode:"paper",quoteToAccountRate:input.quoteToAccountRate||quote.quoteToAccountRate||undefined};
+const risk=authorizeForexOrder({order,instrument,quote,account:state.account,openPositions:state.positions.filter(p=>p.status==="open"),riskConfig,now});
+if(!risk.ok)return reject(risk.reason);
+return{ok:true,...risk,quote,accountCurrency:state.account.currency};
+});
+return tx.result;
+}
 async function placeOrder(input){
 if(!active)return reject("Autonomous paper execution is disabled by configuration or storage/provider readiness");
 const instrument=getInstrument(input?.symbol);if(!instrument)return reject("Unsupported forex instrument");const now=clock();if(!getForexSessionState(new Date(now)).marketOpen)return reject("Forex market is closed");
@@ -141,5 +156,5 @@ async function runPolling(){while(!stopped){try{await monitorOpenPositions();}ca
 runStream().catch(()=>{if(!stopped)runPolling().catch(()=>{});});
 return()=>{stopped=true;controller?.abort();};
 }
-return Object.freeze({active,storageConfirmed:store.storageConfirmed,getState:()=>store.getState(),refreshAccount,setTradingPaused,placeOrder,closePosition,monitorOpenPositions,startMonitor});
+return Object.freeze({active,storageConfirmed:store.storageConfirmed,getState:()=>store.getState(),refreshAccount,setTradingPaused,previewOrder,placeOrder,closePosition,monitorOpenPositions,startMonitor});
 }
