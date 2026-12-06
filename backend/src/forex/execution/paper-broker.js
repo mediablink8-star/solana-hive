@@ -16,7 +16,7 @@ if(q.symbol!==instrument.symbol)return reject("Quote instrument mismatch");
 const marketEntry=order.side==="buy"?q.ask:q.bid;
 if(riskApproval.quoteTimestamp!==q.timestamp||toScaled(riskApproval.entryReference)!==toScaled(marketEntry))return reject("Market quote changed after risk authorization");
 const accountCurrency=String(account.currency||"USD").toUpperCase();
-const conversion=instrument.quoteCurrency===accountCurrency?"1":String(order.quoteToAccountRate||"");
+const conversion=instrument.quoteCurrency===accountCurrency?"1":String(order.quoteToAccountRate||q.quoteToAccountRate||"");
 if(!conversion||conversion!==riskApproval.quoteToAccountRate)return reject("Quote-to-account conversion does not match risk authorization");
 if(!["buy","sell"].includes(order.side)||!Number.isSafeInteger(Number(order.units))||Number(order.units)<=0)return reject("Invalid order side or units");
 const entry=marketEntry,slipPips=Number(executionConfig.slippagePips??0.2);
