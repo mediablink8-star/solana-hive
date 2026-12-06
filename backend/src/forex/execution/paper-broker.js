@@ -1,4 +1,5 @@
-import{calculateCommission,calculateRequiredMargin}from"../accounting.js";
+import{calculateCommission,calculatePipDistance,calculateRequiredMargin}from"../accounting.js";
+import{fromScaled,mulScaled,toScaled}from"../decimal.js";
 import{normalizeQuote}from"../market-data.js";
 const idempotency=new Map();
 export function resetPaperBrokerForTests(){idempotency.clear();}
@@ -12,14 +13,21 @@ const key=String(order.idempotencyKey||"").trim();if(key.length<12)return reject
 if(idempotency.has(key))return{...idempotency.get(key),duplicate:true};
 let q;try{q=normalizeQuote(quote,{now,maxAgeMs:Number(executionConfig.maxQuoteAgeMs??30000)});}catch(e){return reject(e.message);}
 if(q.symbol!==instrument.symbol)return reject("Quote instrument mismatch");
+const marketEntry=order.side==="buy"?q.ask:q.bid;
+if(riskApproval.quoteTimestamp!==q.timestamp||toScaled(riskApproval.entryReference)!==toScaled(marketEntry))return reject("Market quote changed after risk authorization");
+const accountCurrency=String(account.currency||"USD").toUpperCase();
+const conversion=instrument.quoteCurrency===accountCurrency?"1":String(order.quoteToAccountRate||"");
+if(!conversion||conversion!==riskApproval.quoteToAccountRate)return reject("Quote-to-account conversion does not match risk authorization");
 if(!["buy","sell"].includes(order.side)||!Number.isSafeInteger(Number(order.units))||Number(order.units)<=0)return reject("Invalid order side or units");
-const entry=order.side==="buy"?q.ask:q.bid,slipPips=Number(executionConfig.slippagePips??0.2);
+const entry=marketEntry,slipPips=Number(executionConfig.slippagePips??0.2);
 if(!Number.isFinite(slipPips)||slipPips<0||slipPips>10)return reject("Slippage outside permitted simulation range");
 const slip=slipPips*Number(instrument.pipSize),fill=order.side==="buy"?entry+slip:entry-slip,stop=Number(order.stopLoss),take=order.takeProfit==null?null:Number(order.takeProfit);
 if(!Number.isFinite(stop)||(order.side==="buy"?stop>=fill:stop<=fill))return reject("Invalid or missing stop loss");
 if(take!==null&&(!Number.isFinite(take)||(order.side==="buy"?take<=fill:take>=fill)))return reject("Take-profit on wrong side of entry");
-let margin,commission;try{const fx=String(order.quoteToAccountRate??"1");margin=calculateRequiredMargin({units:Number(order.units),price:String(fill),quoteToAccountRate:fx,leverage:String(Math.min(Number(account.leverage??1),Number(executionConfig.maxLeverage??10)))});commission=calculateCommission({units:Number(order.units),commissionPerMillion:String(executionConfig.commissionPerMillion??"0"),quoteToAccountRate:fx});}catch(e){return reject(e.message);}
+let actualRisk;
+try{const stopPips=calculatePipDistance({fromPrice:fill,toPrice:stop,pipSize:instrument.pipSize});const perUnit=mulScaled(mulScaled(toScaled(instrument.pipSize),toScaled(stopPips)),toScaled(conversion));actualRisk=fromScaled(perUnit*BigInt(order.units));if(toScaled(actualRisk)>toScaled(riskApproval.estimatedRisk))return reject("Simulated slippage increased stop risk beyond the approved risk budget");}catch(e){return reject(e.message);}
+let margin,commission;try{const fx=conversion;margin=calculateRequiredMargin({units:Number(order.units),price:String(fill),quoteToAccountRate:fx,leverage:String(Math.min(Number(account.leverage??1),Number(executionConfig.maxLeverage??10)))});commission=calculateCommission({units:Number(order.units),commissionPerMillion:String(executionConfig.commissionPerMillion??"0"),quoteToAccountRate:fx});}catch(e){return reject(e.message);}
 if(Number(margin)+Number(commission)>Number(account.freeMargin??account.equity))return reject("Insufficient free margin");
-const result=Object.freeze({accepted:true,status:"filled",mode:"paper",orderId:"paper-"+key,symbol:instrument.symbol,side:order.side,units:Number(order.units),requestedPrice:entry,fillPrice:fill,bid:q.bid,ask:q.ask,spread:q.spread,slippagePips:slipPips,commission,requiredMargin:margin,stopLoss:stop,takeProfit:take,quoteTimestamp:q.timestamp,quoteSource:q.source,filledAt:new Date(now).toISOString()});
+const result=Object.freeze({accepted:true,status:"filled",mode:"paper",orderId:"paper-"+key,symbol:instrument.symbol,side:order.side,units:Number(order.units),requestedPrice:entry,fillPrice:fill,bid:q.bid,ask:q.ask,spread:q.spread,slippagePips:slipPips,estimatedRisk:actualRisk,commission,requiredMargin:margin,stopLoss:stop,takeProfit:take,quoteTimestamp:q.timestamp,quoteSource:q.source,filledAt:new Date(now).toISOString()});
 idempotency.set(key,result);return result;
 }
