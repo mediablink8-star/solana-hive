@@ -15,6 +15,8 @@ import { buildPaperValidationReport } from "./paper-validation.js";
 import { createJupiterQuoteProvider, createTokenDecimalsProvider, createPaperExecutionService } from "./jupiter-quotes.js";
 import { mountForexRoutes } from "./forex/routes.js";
 import { createOandaPracticeProvider } from "./forex/providers/oanda-practice.js";
+import { createForexPaperStore } from "./forex/paper-account-store.js";
+import { createForexPaperTradingService } from "./forex/paper-trading-service.js";
 
 const app = express();
 const marketData = createMarketData();
@@ -1113,7 +1115,19 @@ async function runAnalysis(mint) {
 
 const requireApiKey = createApiKeyMiddleware(() => process.env.API_SECRET);
 const forexMarketDataProvider = createOandaPracticeProvider({ accessToken:process.env.OANDA_ACCESS_TOKEN, accountId:process.env.OANDA_ACCOUNT_ID });
-mountForexRoutes(app, { requireApiKey, marketDataProvider:forexMarketDataProvider });
+const forexPaperStore = createForexPaperStore({
+  filePath:process.env.FOREX_PAPER_DB_FILE || path.join(DATA_DIR, "forex_paper_account.json"),
+  operatorConfirmed:process.env.FOREX_PAPER_STORAGE_CONFIRMED === "true",
+  initialBalance:process.env.FOREX_PAPER_INITIAL_BALANCE || "10000",
+  currency:process.env.FOREX_PAPER_ACCOUNT_CURRENCY || "USD",
+});
+const forexPaperService = createForexPaperTradingService({
+  store:forexPaperStore,
+  marketDataProvider:forexMarketDataProvider,
+  enabled:process.env.FOREX_PAPER_TRADING_ENABLED === "true",
+});
+forexPaperService.startMonitor({ intervalMs:num(process.env.FOREX_PAPER_MONITOR_INTERVAL_MS, 5000) });
+mountForexRoutes(app, { requireApiKey, marketDataProvider:forexMarketDataProvider, paperStore:forexPaperStore, paperService:forexPaperService });
 app.get("/", (_req,res) => res.json({ status:"ok", service:"solana-hive-api", time:now() }));
 app.get("/health", (_req,res) => res.status(storageWritable ? 200 : 503).json({ status:storageWritable ? "ok" : "degraded", authConfigured:Boolean(process.env.API_SECRET && process.env.API_SECRET.length>=32), durableStorageConfirmed, storageWritable, storageMode:durableStorageConfirmed ? "operator-confirmed-persistent" : "unconfirmed", time:now() }));
 const OPENBOT_AGENT_ID = "agent-219320a1-8849-418f-ade4-0af69aadf256";
